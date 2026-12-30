@@ -1,6 +1,7 @@
 package announce
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -8,6 +9,8 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"runtime"
+	"syscall"
 	"testing"
 
 	"github.com/ethanpil/yamusi/internal/backup"
@@ -92,4 +95,30 @@ func TestBackupWithoutAFile(t *testing.T) {
 
 func writeFile(l *lab, name, content string) error {
 	return os.WriteFile(filepath.Join(l.dir, name), []byte(content), 0o600)
+}
+
+// A full disk isn't the fault of the recording, so nobody must hear that a backup is damaged.
+func TestFullDisk(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS != "linux" {
+		t.Skip("only Linux has /dev/full")
+	}
+	l := newLab(t)
+	l.add("Dinner", sound(t, "a.wav", "sine=d=1"))
+	file, err := l.backups().Create(t.Context())
+	must(t, err)
+	defer file.Close()
+	// This FFmpeg writes every recording to a full disk.
+	script := "#!/bin/sh\nfor last; do :; done\ncase $last in *.flac) set -- \"$@\" -c:a flac -f flac -y file:/dev/full;; esac\nexec ffmpeg \"$@\"\n"
+	l.FFmpeg = filepath.Join(t.TempDir(), "ffmpeg")
+	must(t, os.WriteFile(l.FFmpeg, []byte(script), 0o700)) //nolint:gosec // It has to run.
+	if _, err := l.backups().Restore(t.Context(), file.File); !errors.Is(err, syscall.ENOSPC) || errors.Is(err, store.ErrInvalid) {
+		t.Errorf("restore: %v", err)
+	}
+	if _, err := l.Add(t.Context(), "Lunch", bytes.NewReader(sound(t, "b.wav", "sine=d=1"))); !errors.Is(err, syscall.ENOSPC) {
+		t.Errorf("add: %v", err)
+	}
+	if left := l.files(); len(left) != 1 {
+		t.Errorf("files %v", left)
+	}
 }

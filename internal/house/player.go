@@ -221,7 +221,7 @@ func (h *House) observe(d *device, w *world) Observation {
 	o := Observation{
 		ReceiverID: d.id, Online: d.online, Changing: d.busy, State: model.StateStopped,
 		Transport: d.live.media.state, URL: d.live.media.uri, Position: d.live.media.position, Duration: d.live.media.duration,
-		At: d.live.playAt, Error: sentence(d.live.playError), ZoneIDs: []string{},
+		At: d.live.playAt, Error: model.Sentence(d.live.playError), ZoneIDs: []string{},
 	}
 	if r := w.receiver(d.id); r != nil {
 		o.Input = r.player

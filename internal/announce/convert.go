@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/ethanpil/yamusi/internal/command"
@@ -38,6 +39,8 @@ const (
 	maxGain = 30.0
 	// silent is the loudness of silence.
 	silent = -69.0
+	// noSpace is what FFmpeg says about a full disk.
+	noSpace = "No space left on device"
 )
 
 // inputs are the formats that FFmpeg may read. Playlists aren't among them, because they can name other files.
@@ -172,6 +175,9 @@ func (s *Service) ffmpeg(ctx context.Context, path, filter string, output ...str
 	}
 	if _, refused := errors.AsType[*exec.ExitError](err); refused {
 		text := messages.String()
+		if strings.Contains(text, noSpace) { // The recording is fine. Without this, a restore would say that the backup is damaged.
+			return nil, fmt.Errorf("convert an announcement: %w", syscall.ENOSPC)
+		}
 		s.Log.Info("FFmpeg can't read a recording", "messages", text[:min(len(text), 2000)])
 		return nil, errUnreadable
 	}

@@ -1,10 +1,12 @@
 package schedule
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"time"
 
@@ -124,7 +126,7 @@ func (s *Service) due(ctx context.Context) []dueStart {
 				start = &o
 				continue
 			}
-			if !s.handled(ctx, one.ID, o) {
+			if !s.handled(ctx, one, o) {
 				return nil // Without a note, it could start again and again.
 			}
 		}
@@ -152,9 +154,15 @@ func (s *Service) due(ctx context.Context) []dueStart {
 
 func isAnnouncement(item *model.PlayItem) bool { return item != nil && item.Kind == kindAnnouncement }
 
-// handled notes that a start is done, so that it never happens twice. What runs once is off afterwards.
-func (s *Service) handled(ctx context.Context, id string, o occurrence) bool {
-	_, err := s.modify(ctx, id, func(one *store.Schedule) {
+// handled notes that a start is done, so that it never happens twice. What runs once is off afterwards. It returns false if
+// that didn't work, or if the schedule isn't as it was anymore, because people and restores can change it at any time. Then
+// the next look at the clock decides again.
+func (s *Service) handled(ctx context.Context, was store.Schedule, o occurrence) bool {
+	stale := false
+	_, err := s.modify(ctx, was.ID, func(one *store.Schedule) {
+		if stale = !one.HandledAt.Before(o.start) || !reflect.DeepEqual(one.Plan, was.Plan); stale {
+			return
+		}
 		one.HandledAt = later(one.HandledAt, o.start)
 		if one.Skip == dateOf(o.day).Format(time.DateOnly) {
 			one.Skip = ""
@@ -166,7 +174,7 @@ func (s *Service) handled(ctx context.Context, id string, o occurrence) bool {
 	if err != nil {
 		s.Log.Error("couldn't save the time of a schedule", "error", err)
 	}
-	return err == nil
+	return err == nil && !stale
 }
 
 // attempt is what a start saves before it does anything. If the program ends before the music plays, even without a chance
@@ -248,14 +256,22 @@ func (s *Service) startDue(ctx context.Context, d dueStart, house snapshot) {
 	if s.isOccupied(players) {
 		return
 	}
-	id, again := newID(), !isAnnouncement(d.Plan.Item) // Announcements clean up after a crash themselves.
+	s.mu.Lock()
+	id := cmp.Or(s.begun[d.ID], newID())
+	s.begun[d.ID] = id
+	s.mu.Unlock()
+	again := !isAnnouncement(d.Plan.Item) // Announcements clean up after a crash themselves.
 	if again {
 		s.try(ctx, id, d, house) // First, or a crash right now would lose the start.
 	}
-	if !s.handled(ctx, d.ID, d.occurrence) {
+	if !s.handled(ctx, d.Schedule, d.occurrence) {
+		if again { // If that fails, too, the next try writes over it. A leftover would start the schedule twice.
+			s.clearAttempt(ctx, id)
+		}
 		return
 	}
 	s.mu.Lock()
+	delete(s.begun, d.ID)
 	delete(s.waiting, d.ID)
 	s.mu.Unlock()
 	free := s.occupy(players)

@@ -101,6 +101,8 @@ type Service struct {
 	occupied map[*occupation]struct{}
 	// tried are the starts, by schedule, that the last program couldn't finish.
 	tried map[string]*attempt
+	// begun are the IDs, by schedule, of starts that couldn't be noted. The next try takes the same one.
+	begun map[string]string
 	// behind is since when the clock shows a time long before the last start. It is zero if it doesn't.
 	behind time.Time
 }
@@ -109,7 +111,7 @@ type Service struct {
 func New(ctx context.Context, o Options) (*Service, error) {
 	s := &Service{
 		Options: o, wake: make(chan struct{}, 1), waiting: map[string]time.Time{}, occupied: map[*occupation]struct{}{},
-		tried: map[string]*attempt{},
+		tried: map[string]*attempt{}, begun: map[string]string{},
 		// Without the monotonic clock, which stops while the computer sleeps.
 		now: func() time.Time { return time.Now().Round(0) },
 	}

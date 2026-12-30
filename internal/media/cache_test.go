@@ -2,6 +2,8 @@ package media
 
 import (
 	"context"
+	"errors"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -157,4 +159,24 @@ func TestDroppingFreesASlot(t *testing.T) {
 	close(finish)
 	eventually(t, "the others are forgotten", func() bool { return slices.Equal(c.keys(), []string{"wanted"}) })
 	c.release(wanted)
+}
+
+// A conversion can fail, and its file be gone, before the first reader opens it.
+func TestFollowAfterAFailure(t *testing.T) {
+	c := testCache(t, t.TempDir(), 100)
+	broken := errors.New("broken file")
+	c.run = func(context.Context, []string) error { return broken }
+	j, err := c.acquire("a", func(string) []string { return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.release(j)
+	<-j.done
+	eventually(t, "the file is gone", func() bool {
+		_, err := os.Stat(j.path)
+		return errors.Is(err, os.ErrNotExist)
+	})
+	if err := j.follow(t.Context(), io.Discard, func() {}); !errors.Is(err, broken) {
+		t.Errorf("got %v", err)
+	}
 }

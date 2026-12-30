@@ -34,9 +34,13 @@ func (l *lab) interruption(length time.Duration, zones ...string) InterruptReque
 func (l *lab) announcement(length time.Duration) Live {
 	return Live{
 		Now: model.NowPlaying{Kind: "announcement", Title: "Dinner"}, Duration: length,
-		Media: func(ctx context.Context, r LiveRequest) (media.Item, error) {
-			return l.media.Track(ctx, media.TrackRequest{ReceiverHost: r.ReceiverHost, TrackID: l.songs["two"], Listeners: r.Listeners, Tag: r.Tag})
-		},
+		Media: l.announcementOf("two"),
+	}
+}
+
+func (l *lab) announcementOf(song string) func(context.Context, LiveRequest) (media.Item, error) {
+	return func(ctx context.Context, r LiveRequest) (media.Item, error) {
+		return l.media.Track(ctx, media.TrackRequest{ReceiverHost: r.ReceiverHost, TrackID: l.songs[song], Listeners: r.Listeners, Tag: r.Tag})
 	}
 }
 
@@ -457,4 +461,45 @@ func TestOldInterruption(t *testing.T) {
 	l.wantParked("one", "Yamusi restarted")
 	l.wantLevel(quiet, "a.main")
 	l.wantHears("", "a.main")
+}
+
+// The time that an announcement has begins when its zones are free, and not when it was asked for.
+func TestInterruptionAfterALongWait(t *testing.T) {
+	l := newLab(t, labOptions{songs: []float64{4000, 160, 20}}, sim.RXS602)
+	l.play("one", "a.main")
+	first := l.interrupt(l.interruption(160*time.Second, "a.main")) // 8 seconds.
+	l.mu.Lock()
+	l.pace.begin = 2 * time.Second // So the second one has 7 seconds.
+	l.mu.Unlock()
+	req := l.interruption(20*time.Second, "a.main")
+	req.Live.Media = l.announcementOf("three")
+	second := l.interrupt(req)
+	l.wantDone(first, true)
+	l.wantDone(second, true)
+	l.wantHears("one", "a.main")
+}
+
+// Whoever waits looks at what the others do meanwhile. Only the race detector sees a problem with that.
+func TestInterruptionsAreWatched(t *testing.T) {
+	l := newLab(t, labOptions{songs: []float64{4000, 20}}, sim.RXS602)
+	l.play("one", "a.main")
+	stop, stopped := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(stopped)
+		for {
+			select {
+			case <-stop:
+				return
+			case <-time.After(time.Millisecond):
+			}
+			l.mu.Lock()
+			for _, i := range l.interruptions {
+				_, _, _, _ = i.before.zones(), i.said, len(i.heard), i.until
+			}
+			l.mu.Unlock()
+		}
+	}()
+	l.wantDone(l.interrupt(l.interruption(20*time.Second, "a.main")), true)
+	close(stop)
+	<-stopped
 }

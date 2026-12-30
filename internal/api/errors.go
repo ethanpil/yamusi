@@ -8,8 +8,6 @@ import (
 	"net/http"
 	"reflect"
 	"strings"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -122,8 +120,7 @@ func invalidReason(err error) string {
 	if !ok {
 		return "Check what you entered and try again."
 	}
-	first, size := utf8.DecodeRuneInString(reason)
-	return string(unicode.ToUpper(first)) + reason[size:] + "."
+	return model.Sentence(reason)
 }
 
 // writeProblem sends an error from outside of Huma in the same format.

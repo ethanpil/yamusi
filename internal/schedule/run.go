@@ -208,6 +208,8 @@ func (r *run) observe(now snapshot, at time.Time) (announcing bool) {
 		case zone.StreamID == "" && (network || !r.Owned):
 		case r.Owned:
 			z.Used = true // It gets the music back if people undo that.
+		case z.Fading: // It goes once it has its volume.
+			z.Used = true
 		default:
 			gone[z.ID] = true
 		}
@@ -353,14 +355,15 @@ func (s *Service) moveEnd(one store.Schedule) {
 	}
 }
 
-// levels returns the volumes that zones need now. Zones whose volume somebody changed get none anymore. mu is
-// held.
+// levels returns the volumes that zones need now. Zones whose volume somebody changed get none anymore. If somebody chose
+// something else during a fade-in, that must be as loud as the zone would have been in the end. mu is held.
 func (r *run) levels(now snapshot, at time.Time) map[string]int {
 	levels := map[string]int{}
 	for i := range r.Zones {
 		z := &r.Zones[i]
 		zone := now.zones[z.ID]
-		if !zone.online || !zone.Power || z.Used || !z.Late && !z.Fading || zone.StreamID != r.StreamID {
+		other := z.Used && z.Fading
+		if !zone.online || !zone.Power || !z.Late && !z.Fading || !other && (z.Used || zone.StreamID != r.StreamID) {
 			continue
 		}
 		if z.Fading && (zone.Muted || zone.Volume != z.Set) {
@@ -370,13 +373,13 @@ func (r *run) levels(now snapshot, at time.Time) map[string]int {
 		}
 		z.odd = false
 		level, done := z.Target, at.Sub(r.FadeFrom)
-		if r.Fade > 0 && done < r.Fade {
+		if r.Fade > 0 && done < r.Fade && !other {
 			level = int(int64(z.Target) * int64(max(done, 0)) / int64(r.Fade))
 		}
 		if z.Late || level != z.Set {
 			levels[z.ID] = level
 		}
-		if !z.Late && done >= r.Fade {
+		if !z.Late && (done >= r.Fade || other) {
 			z.Fading = false
 		}
 	}

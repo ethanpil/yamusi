@@ -185,9 +185,7 @@ var optionNames = map[string]string{
 func words(id string) string {
 	parts := strings.Split(id, "_")
 	for i, part := range parts {
-		if part != "" {
-			parts[i] = strings.ToUpper(part[:1]) + part[1:]
-		}
+		parts[i] = model.Capitalized(part)
 	}
 	return strings.Join(parts, " ")
 }

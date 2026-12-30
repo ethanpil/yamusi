@@ -91,8 +91,8 @@ type foldersPart struct {
 }
 
 type savedFolder struct {
-	Path string `json:"path"`
-	Name string `json:"name"`
+	Path store.DiskPath `json:"path"`
+	Name string         `json:"name"`
 }
 
 func (foldersPart) Name() string { return "folders" }
@@ -101,7 +101,7 @@ func (p foldersPart) Export(ctx context.Context, out Out) error {
 	folders, err := p.store.MusicFolders(ctx)
 	list := make([]savedFolder, len(folders))
 	for i, f := range folders {
-		list[i] = savedFolder{f.Path, f.Name}
+		list[i] = savedFolder{store.DiskPath(f.Path), f.Name}
 	}
 	if err != nil {
 		return err
@@ -122,19 +122,19 @@ func (p foldersPart) Prepare(ctx context.Context, in In) (Restore, error) {
 		return Restore{}, Damaged("too many music folders")
 	}
 	list = slices.DeleteFunc(list, func(f savedFolder) bool {
-		return slices.ContainsFunc(known, func(k model.MusicFolder) bool { return k.Path == f.Path })
+		return slices.ContainsFunc(known, func(k model.MusicFolder) bool { return store.SamePath(k.Path, string(f.Path)) })
 	})
 	ctx = context.WithoutCancel(ctx)
 	return Restore{
 		Apply: func(context.Context, *store.Tx) error { return nil },
 		// Checking a folder can take a while, so it doesn't belong in the transaction.
-		Finish: then(func() {
+		Last: func() {
 			for _, f := range list {
-				if err := p.add(ctx, f.Path, store.CleanName(f.Name, longestName)); err != nil {
-					in.Warn("Yamusi can't use the music folder " + store.CleanName(f.Path, longestName) + ". Add its new place in the settings.")
+				if err := p.add(ctx, string(f.Path), store.CleanName(f.Name, longestName)); err != nil {
+					in.Warn("Yamusi can't use the music folder " + store.CleanName(store.ReadablePath(string(f.Path)), longestName) + ". Add its new place in the settings.")
 				}
 			}
-		}),
+		},
 	}, nil
 }
 

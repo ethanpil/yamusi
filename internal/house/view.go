@@ -130,15 +130,12 @@ func (d *device) inputName(id string) string {
 		return name
 	}
 	words := strings.ReplaceAll(id, "_", " ")
-	if words == "" {
-		return ""
-	}
 	for _, short := range []string{"hdmi", "av", "tv", "usb", "cd"} {
 		if strings.HasPrefix(words, short) {
 			return strings.ToUpper(words)
 		}
 	}
-	return strings.ToUpper(words[:1]) + words[1:]
+	return model.Capitalized(words)
 }
 
 // Sources lists everything that plays now, and yamusi's own music also while it is paused.
@@ -169,7 +166,7 @@ func (d *device) source(s source, w *world) Source {
 			out.Stream.Position, out.Stream.PositionAt = at.Seconds(), d.live.playAt
 		}
 		out.Stream.CanSkip, out.Stream.CanPause = play.Can(yxc.CanNext), play.Can(yxc.CanPause)
-		out.Stream.Error = sentence(d.live.playError)
+		out.Stream.Error = model.Sentence(d.live.playError)
 		if play.Can(yxc.CanShuffle) {
 			out.Stream.Shuffle = play.Shuffle
 		}
@@ -235,14 +232,6 @@ func firstText(texts ...string) string {
 		}
 	}
 	return ""
-}
-
-// sentence turns the text of an error into one for people.
-func sentence(text string) string {
-	if text == "" {
-		return ""
-	}
-	return strings.ToUpper(text[:1]) + text[1:] + "."
 }
 
 // scale converts between raw volumes and percent.

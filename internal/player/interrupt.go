@@ -80,7 +80,7 @@ type savedStream struct {
 //
 // It returns when the zones are ready.
 func (p *Player) Interrupt(ctx context.Context, req InterruptRequest) (*Outcome, error) {
-	i := &interruption{id: newID(), before: &Moment{}, done: req.Done, until: p.now().Add(p.longest(req.Live.Duration))}
+	i := &interruption{id: newID(), before: &Moment{}, done: req.Done}
 	if err := p.queueInterruption(ctx, i, req.ZoneIDs); err != nil {
 		return nil, err
 	}
@@ -93,6 +93,7 @@ func (p *Player) Interrupt(ctx context.Context, req InterruptRequest) (*Outcome,
 	before := a.moment(req.ZoneIDs)
 	p.mu.Lock()
 	i.before = before
+	i.until = p.now().Add(p.longest(req.Live.Duration)) // For a restart from now on. It counts anew when it begins.
 	p.mu.Unlock()
 	changed := false
 	result, err := p.house.Connect(a.ctx, house.ConnectRequest{ //nolint:contextcheck // a.ctx comes from ctx.
@@ -119,10 +120,13 @@ func (p *Player) Interrupt(ctx context.Context, req InterruptRequest) (*Outcome,
 	}
 	defer a.end()
 	if !changed {
-		i.before.saved = result.Before // Nothing had to change for the zones to hear it.
-		if len(i.before.saved.Zones) == 0 {
-			i.before.saved = p.house.Save(union(req.ZoneIDs, result.Route.ZoneIDs))
+		now := result.Before // Nothing had to change for the zones to hear it.
+		if len(now.Zones) == 0 {
+			now = p.house.Save(union(req.ZoneIDs, result.Route.ZoneIDs))
 		}
+		p.mu.Lock()
+		i.before.saved = now
+		p.mu.Unlock()
 		p.saveInterruption(ctx, i)
 	}
 	out := newOutcome(result)
@@ -134,7 +138,10 @@ func (p *Player) Interrupt(ctx context.Context, req InterruptRequest) (*Outcome,
 	}
 	p.raise(a.ctx, i, req, union(result.Route.ZoneIDs, result.Route.Late), out) //nolint:contextcheck // As above.
 	s := newStream(req.Item, &Program{Live: &req.Live}, *result.Route, p.now())
+	p.mu.Lock()
 	i.said, i.heard = s, without(result.Route.ZoneIDs, result.Route.Late)
+	i.until = p.now().Add(p.longest(req.Live.Duration)) // Only now, because the way here can take long.
+	p.mu.Unlock()
 	p.note(ctx, i, s.id)
 	p.replace(s)
 	out.StreamID = s.id

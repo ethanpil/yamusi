@@ -1,6 +1,7 @@
 package store
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"database/sql"
@@ -13,6 +14,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"golang.org/x/text/unicode/norm"
+
+	"github.com/ethanpil/yamusi/internal/charset"
 	"github.com/ethanpil/yamusi/internal/model"
 )
 
@@ -21,15 +25,54 @@ import (
 
 // BackupSong describes a song so that another installation can find it.
 type BackupSong struct {
-	MusicFolder string  `json:"musicFolder"`
-	Path        string  `json:"path"` // In the music folder, with slashes.
-	Title       string  `json:"title"`
-	Artist      string  `json:"artist"`
-	Album       string  `json:"album"`
-	Duration    float64 `json:"duration"` // Seconds.
+	MusicFolder DiskPath `json:"musicFolder"`
+	Path        DiskPath `json:"path"` // In the music folder, with slashes.
+	Title       string   `json:"title"`
+	Artist      string   `json:"artist"`
+	Album       string   `json:"album"`
+	Duration    float64  `json:"duration"` // Seconds.
 	// Content recognizes the file by its size and tags. It is the content_key of a track.
 	Content []byte `json:"content"`
 }
+
+// DiskPath is a path as the disk has it. Names on old disks may not be UTF-8, and JSON can't hold those in a text. So
+// JSON has an object with their bytes instead.
+type DiskPath string
+
+type pathBytes struct {
+	Bytes []byte `json:"bytes"`
+}
+
+// MarshalJSON implements json.Marshaler.
+func (p DiskPath) MarshalJSON() ([]byte, error) {
+	if utf8.ValidString(string(p)) {
+		return json.Marshal(string(p))
+	}
+	return json.Marshal(pathBytes{[]byte(p)})
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (p *DiskPath) UnmarshalJSON(data []byte) error {
+	if !bytes.HasPrefix(data, []byte("{")) {
+		return json.Unmarshal(data, (*string)(p))
+	}
+	var raw pathBytes
+	err := json.Unmarshal(data, &raw)
+	*p = DiskPath(raw.Bytes)
+	return err
+}
+
+// spelledAlike returns a path to compare, with accents in one piece. Each name in it can have its own encoding.
+func spelledAlike(p string) string {
+	names := strings.Split(p, "/")
+	for i, name := range names {
+		names[i] = norm.NFC.String(charset.Decode(name))
+	}
+	return strings.Join(names, "/")
+}
+
+// SamePath reports whether two paths have the same names, however a disk writes them.
+func SamePath(a, b string) bool { return a == b || spelledAlike(a) == spelledAlike(b) }
 
 // ContentSize is the length of BackupSong.Content.
 const ContentSize = 16
@@ -190,20 +233,25 @@ func (s *Store) SameSongs(ctx context.Context, songs []BackupSong, lost bool) ([
 	return ids, nil
 }
 
-// closeness orders copies of one file: the one at the same place is the likeliest.
+// closeness orders copies of one file: the one at the same place is the likeliest. Among those that look the same, it is
+// the one that is written the same.
 func (b BackupSong) closeness(f foundSong) int {
 	n := 0
 	if !f.missing {
-		n++
-	}
-	if path.Base(b.Path) == path.Base(f.Path) {
 		n += 2
 	}
-	if b.Path == f.Path {
+	here, there := string(b.Path), string(f.Path)
+	if SamePath(path.Base(here), path.Base(there)) {
 		n += 4
 	}
-	if b.MusicFolder == f.MusicFolder {
+	if SamePath(here, there) {
 		n += 8
+	}
+	if SamePath(string(b.MusicFolder), string(f.MusicFolder)) {
+		n += 16
+	}
+	if here == there && b.MusicFolder == f.MusicFolder {
+		n++
 	}
 	return n
 }
@@ -251,7 +299,7 @@ func replaceLibraryData(ctx context.Context, tx *sql.Tx, data LibraryData, songs
 		_, err := tx.ExecContext(ctx, `
 			INSERT INTO lost_tracks (id, content_key, music_folder, path, title, artist, album, duration)
 			SELECT ?1, ?, ?, ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM tracks WHERE id = ?1) AND NOT EXISTS (SELECT 1 FROM lost_tracks WHERE id = ?1)`,
-			id, song.Content, song.MusicFolder, song.Path, cleanText(song.Title), cleanText(song.Artist), cleanText(song.Album), song.Duration)
+			id, song.Content, string(song.MusicFolder), string(song.Path), cleanText(song.Title), cleanText(song.Artist), cleanText(song.Album), song.Duration)
 		if err != nil {
 			return err
 		}
@@ -441,29 +489,46 @@ func (s *Store) FolderPlace(ctx context.Context, folderID string) (musicFolder, 
 // FolderAt returns the ID of the folder at a place, or of the only one with the same path in another music folder. For a
 // music folder itself, one with the same name will do.
 func (s *Store) FolderAt(ctx context.Context, musicFolder, inside string) (string, error) {
-	type place struct{ id, root string }
+	type place struct{ id, root, path string }
 	found, err := queryAll(ctx, s.read, func(row scanner) (place, error) {
 		var (
 			p  place
 			id int64
 		)
-		err := row.Scan(&id, &p.root)
+		err := row.Scan(&id, &p.root, &p.path)
 		p.id = formatID(id)
 		return p, err
-	}, "SELECT d.id, m.path FROM directories d JOIN music_folders m ON m.id = d.music_folder_id WHERE d.path = ?", inside)
+	}, `SELECT d.id, m.path, d.path FROM directories d JOIN music_folders m ON m.id = d.music_folder_id
+		WHERE d.path = ?1 OR d.path <> '' AND d.name = ?2`, inside, ReadableName(path.Base(inside)))
 	if err != nil {
 		return "", fmt.Errorf("find a folder: %w", err)
 	}
-	if i := slices.IndexFunc(found, func(p place) bool { return p.root == musicFolder }); i >= 0 {
-		return found[i].id, nil
+	best, id := -1, ""
+	for _, p := range found {
+		n := 0
+		switch same := SamePath(p.root, musicFolder); {
+		case !SamePath(p.path, inside), !same && inside == "" && !SamePath(baseName(p.root), baseName(musicFolder)):
+			continue
+		case same:
+			n = 4
+		}
+		if p.root == musicFolder {
+			n += 2
+		}
+		if p.path == inside { // Two folders can look the same.
+			n++
+		}
+		switch {
+		case n > best:
+			best, id = n, p.id
+		case n == best:
+			id = "" // That would be a guess.
+		}
 	}
-	if inside == "" {
-		found = slices.DeleteFunc(found, func(p place) bool { return baseName(p.root) != baseName(musicFolder) })
-	}
-	if len(found) != 1 {
+	if id == "" {
 		return "", fmt.Errorf("find a folder: %w", ErrNotFound)
 	}
-	return found[0].id, nil
+	return id, nil
 }
 
 // baseName is the last name of a path from any system.
@@ -486,7 +551,7 @@ func (s *Store) NamedID(ctx context.Context, kind, name string) (string, error) 
 func CleanName(name string, longest int) string {
 	name = cleanText(name)
 	if utf8.RuneCountInString(name) > longest {
-		name = cleanText(string([]rune(name)[:longest]))
+		name = cleanText(charset.Cut(name, longest))
 	}
 	return name
 }

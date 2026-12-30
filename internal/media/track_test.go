@@ -289,19 +289,24 @@ func TestFailedConversion(t *testing.T) {
 		t.Errorf("got %s", response.Status)
 	}
 	// The next attempt starts anew, and fails in the middle. The receiver has to notice.
-	go func() { steps <- "sound"; steps <- "fail" }()
+	go func() { steps <- "sound" }()
 	response := request(t, http.MethodGet, url)
 	defer func() { _ = response.Body.Close() }()
-	if data, err := io.ReadAll(response.Body); err == nil || string(data) != "sound" {
+	readString(t, response.Body, "sound")
+	steps <- "fail" // Not before the receiver has the sound, or it would get an error from the start.
+	if data, err := io.ReadAll(response.Body); err == nil || len(data) > 0 {
 		t.Errorf("got %q, %v", data, err)
 	}
 	eventually(t, "the files are gone", func() bool {
 		files, err := os.ReadDir(s.cache.dir)
 		return err == nil && len(files) == 0
 	})
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.results[0].Complete {
+	eventually(t, "both fetches are over", func() bool {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return len(s.results) == 2
+	})
+	if s.results[0].Complete || s.results[1].Complete {
 		t.Error("a failed fetch counts as complete")
 	}
 }

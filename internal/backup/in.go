@@ -39,7 +39,7 @@ func (s *Service) findSongs(ctx context.Context, songs []store.BackupSong) (*fou
 	var wanted []playlist.Wanted
 	for _, i := range f.open() {
 		song := songs[i]
-		wanted = append(wanted, playlist.Wanted{Path: song.MusicFolder + "/" + song.Path, Title: song.Title, Artist: song.Artist, Duration: song.Duration})
+		wanted = append(wanted, playlist.Wanted{Path: string(song.MusicFolder + "/" + song.Path), Title: song.Title, Artist: song.Artist, Duration: song.Duration})
 	}
 	if err := f.fill(false, func([]store.BackupSong) ([]string, error) { return s.FindSongs(ctx, wanted) }); err != nil {
 		return nil, err
@@ -152,7 +152,7 @@ func (s *Service) findItem(ctx context.Context, item Item, songs *foundSongs) (l
 		if item.MusicFolder == "" {
 			return local, store.ErrNotFound
 		}
-		local.ID, err = s.Store.FolderAt(ctx, item.MusicFolder, item.Folder)
+		local.ID, err = s.Store.FolderAt(ctx, string(item.MusicFolder), string(item.Folder))
 	}
 	return local, err
 }

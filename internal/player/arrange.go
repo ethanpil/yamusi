@@ -107,7 +107,7 @@ func (p *Player) setLevels(ctx context.Context, volumes map[string]int, out *Out
 		if errors.Is(errs[i], store.ErrInvalid) {
 			_, text, _ = strings.Cut(errs[i].Error(), store.ErrInvalid.Error()+": ")
 		}
-		out.Failed = append(out.Failed, house.ZoneProblem{ZoneID: id, Text: strings.ToUpper(text[:1]) + text[1:] + "."})
+		out.Failed = append(out.Failed, house.ZoneProblem{ZoneID: id, Text: model.Sentence(text)})
 	}
 	before.Zones = slices.DeleteFunc(before.Zones, func(z house.SavedZone) bool { return !changed[z.ID] })
 	if len(before.Zones) == 0 {

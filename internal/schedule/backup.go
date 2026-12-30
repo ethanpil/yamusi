@@ -79,10 +79,14 @@ func (p backupPart) Prepare(_ context.Context, in backup.In) (backup.Restore, er
 		}
 		items[i] = one
 	}
-	// Until Finish, nothing else changes schedules. Taking this lock in Apply would be too late: whoever has it can be
-	// waiting for the same transaction.
-	p.saving.Lock()
+	locked := false
 	return backup.Restore{
+		// Until Finish, nothing else changes schedules. Taking this lock in Apply would be too late: whoever has it can be
+		// waiting for the same transaction. In Prepare, it would be too early: the clock needs it to start and end schedules.
+		Begin: func() {
+			p.saving.Lock()
+			locked = true
+		},
 		Apply: func(ctx context.Context, tx *store.Tx) error {
 			now := p.now()
 			for i := range items {
@@ -100,7 +104,9 @@ func (p backupPart) Prepare(_ context.Context, in backup.In) (backup.Restore, er
 				clear(p.waiting)
 				p.mu.Unlock()
 			}
-			p.saving.Unlock()
+			if locked {
+				p.saving.Unlock()
+			}
 			if ok {
 				p.changed()
 			}

@@ -104,9 +104,11 @@ func (o *out) item(ctx context.Context, item model.PlayItem) (Item, error) {
 			return result, err
 		}
 	case "folder":
-		if result.MusicFolder, result.Folder, err = o.songs.store.FolderPlace(ctx, item.ID); err != nil {
+		musicFolder, inside, err := o.songs.store.FolderPlace(ctx, item.ID)
+		if err != nil {
 			return result, err
 		}
+		result.MusicFolder, result.Folder = store.DiskPath(musicFolder), store.DiskPath(inside)
 	}
 	if result.Songs, err = o.songs.add(ctx, songs); err != nil {
 		return result, err

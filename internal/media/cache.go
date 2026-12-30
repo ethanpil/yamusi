@@ -288,6 +288,9 @@ const (
 func (j *job) follow(ctx context.Context, w io.Writer, flush func()) error {
 	file, err := os.Open(j.path)
 	if err != nil {
+		if j.ended() && j.err != nil { // Then the file is gone.
+			return j.err
+		}
 		return err
 	}
 	defer func() { _ = file.Close() }() // It was only read.

@@ -13,3 +13,14 @@ func TestIsolated(t *testing.T) {
 		}
 	}
 }
+
+func TestSentence(t *testing.T) {
+	for text, want := range map[string]string{
+		"": "", "try again": "Try again.", "\u00e9lan is off": "\u00c9lan is off.", "\u05e1\u05dc\u05d5\u05df is off": "\u05e1\u05dc\u05d5\u05df is off.",
+		"\u2068\u05e1\u05dc\u05d5\u05df\u2069 is off": "\u2068\u05e1\u05dc\u05d5\u05df\u2069 is off.", "\u10d0\u10d1 is off": "\u10d0\u10d1 is off.",
+	} {
+		if got := Sentence(text); got != want {
+			t.Errorf("Sentence(%q) = %q, want %q", text, got, want)
+		}
+	}
+}

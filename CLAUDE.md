@@ -88,6 +88,11 @@ Self-hosted MusicCast server and controller. Go server with an embedded Svelte a
   is over. `player.followed` checks the address, or the zones would stay silent.
 - **Uploads are read with FFmpeg's `-format_whitelist`.** Otherwise, a playlist that claims to be audio reads other files of the
   server.
+- **A restore must not stop the clock.** Parts take locks in `backup.Restore.Begin`, right before the transaction, and do slow
+  things in `Last`. A lock in `Prepare` would hold up schedules during the safety copy.
+- **A due start is compared with the schedule once more when it is noted** (`handled`), because a restore or a person can change it in
+  between. Otherwise, the old plan plays, and a new date is turned off.
+- **Paths in backups are `store.DiskPath`**, because JSON turns names that aren't UTF-8 into U+FFFD.
 - **Tokens must be declared again where `color-scheme` changes.** The build turns `light-dark()` into
   variables that are worked out where they are declared, so `color-scheme: light` alone does nothing.
   Use the `.light` class. `npm run dev` doesn't show the problem.

@@ -38,6 +38,8 @@ func invalid(format string, args ...any) error {
 var (
 	errGone  = invalid("what this plays was deleted. Choose something else")
 	errNoEnd = invalid("this doesn't end by itself. Choose an end time")
+	// errUnsaved is for a recording that would be deleted before the schedule runs.
+	errUnsaved = invalid("this announcement isn't saved. Save it first")
 )
 
 // tidy checks everything about a plan that doesn't depend on the rest of yamusi, and removes what has no effect.
@@ -258,10 +260,14 @@ func (s *Service) contents(ctx context.Context, plan model.SchedulePlan) (conten
 
 // name checks that what a plan plays exists, and returns what it is called. It can ask receivers and Radio Browser.
 func (s *Service) name(ctx context.Context, plan model.SchedulePlan) (string, error) {
-	if known, name, err := s.savedName(ctx, plan); known {
-		return name, err
+	known, name, err := s.savedName(ctx, plan)
+	switch {
+	case !known:
+		return s.Player.Name(ctx, *plan.Item)
+	case err == nil && name == "" && isAnnouncement(plan.Item):
+		return "", errUnsaved
 	}
-	return s.Player.Name(ctx, *plan.Item)
+	return name, err
 }
 
 // currentName is name for lists: it asks nobody, and returns the last known name of what receivers and Radio Browser have.

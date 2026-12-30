@@ -35,13 +35,18 @@ type Part interface {
 
 // Restore replaces the data of a part.
 type Restore struct {
+	// Begin is optional. It is called right before the transaction, and takes the locks that Apply needs. Whatever they hold
+	// up must not wait for the slow steps before and after, so never take them in Prepare. Finish releases them.
+	Begin func()
 	// Apply replaces everything that the part has. All parts do this in one transaction. Use only methods of store that
 	// take a *store.Tx here, because others would wait forever.
 	Apply func(ctx context.Context, tx *store.Tx) error
 	// Finish is optional. It is called once after the transaction, or if it never came to that. With ok, everything is
 	// replaced: load the data again, tell clients, and delete old files. Without it, nothing has changed: delete the files
-	// that Prepare made.
+	// that Prepare made. It must be quick, because other parts may hold locks until theirs.
 	Finish func(ok bool)
+	// Last is optional. It is called after the Finish of all parts if everything is replaced, and may take long.
+	Last func()
 }
 
 // Out takes the data of one part.
@@ -79,6 +84,6 @@ type Item struct {
 	// Name is the name of an artist or a genre.
 	Name string `json:"name,omitempty"`
 	// Folder is the path of a folder, with slashes, and MusicFolder the full path of its music folder.
-	Folder      string `json:"folder,omitempty"`
-	MusicFolder string `json:"musicFolder,omitempty"`
+	Folder      store.DiskPath `json:"folder,omitempty"`
+	MusicFolder store.DiskPath `json:"musicFolder,omitempty"`
 }

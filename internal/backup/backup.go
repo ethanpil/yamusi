@@ -152,8 +152,14 @@ func (s *Service) Restore(ctx context.Context, file *os.File) (model.RestoreResu
 	if err != nil {
 		return result, s.failed(err)
 	}
-	if result.Copy, err = s.keepCopy(ctx); err != nil {
+	saved, err := s.keepCopy(ctx)
+	if err != nil {
 		return result, s.failed(err)
+	}
+	for _, part := range parts {
+		if part.Begin != nil {
+			part.Begin()
+		}
 	}
 	err = s.Store.Replace(ctx, func(tx *store.Tx) error {
 		for _, part := range parts {
@@ -164,10 +170,17 @@ func (s *Service) Restore(ctx context.Context, file *os.File) (model.RestoreResu
 		return nil
 	})
 	if err != nil {
+		s.deleteCopy(saved) // Everything is as it was.
 		return result, s.failed(err)
 	}
-	replaced = true
+	replaced, result.Copy = true, saved
 	finish(true)
+	for _, part := range parts {
+		if part.Last != nil {
+			part.Last()
+		}
+	}
+	s.deleteOldCopies(saved, filepath.Base(file.Name()))
 	s.Log.Info("restored a backup", "created", a.manifest.CreatedAt, "copy", result.Copy)
 	result.CreatedAt, result.Warnings = a.manifest.CreatedAt, warn.list
 	if result.Warnings == nil {
@@ -228,7 +241,7 @@ func (s *Service) prepare(ctx context.Context, a *archive, warn *warnings) (read
 	return ready, finish, nil
 }
 
-// keepCopy saves how everything is now, and deletes the oldest copies.
+// keepCopy saves how everything is now.
 func (s *Service) keepCopy(ctx context.Context) (name string, err error) {
 	file, err := s.Create(ctx)
 	if err != nil {
@@ -250,19 +263,27 @@ func (s *Service) keepCopy(ctx context.Context) (name string, err error) {
 	if err != nil {
 		return "", fmt.Errorf("copy the present state: %w", errors.Join(err, os.Remove(draft)))
 	}
+	return name, nil
+}
+
+// deleteOldCopies deletes the oldest copies, but none of keep: the one that was just made, and the one that was restored.
+func (s *Service) deleteOldCopies(keep ...string) {
 	copies, err := s.Copies()
 	if err != nil {
-		return "", err
+		s.Log.Warn("couldn't look for old copies", "error", err)
+		return
 	}
 	for _, old := range copies[min(len(copies), maxCopies):] {
-		if old.Name == name {
-			continue
-		}
-		if err := os.Remove(filepath.Join(s.Dir, old.Name)); err != nil {
-			s.Log.Warn("couldn't delete an old copy", "error", err)
+		if !slices.Contains(keep, old.Name) {
+			s.deleteCopy(old.Name)
 		}
 	}
-	return name, nil
+}
+
+func (s *Service) deleteCopy(name string) {
+	if err := os.Remove(filepath.Join(s.Dir, name)); err != nil {
+		s.Log.Warn("couldn't delete a copy", "error", err)
+	}
 }
 
 // Copies lists the copies that yamusi made before restores, the latest first.

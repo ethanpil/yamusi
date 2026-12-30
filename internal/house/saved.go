@@ -279,7 +279,7 @@ func (o *Restored) note(zones []string, result *Result, err error) error {
 		// Such as a receiver that is off. The others can still go back.
 		_, reason, _ := strings.Cut(err.Error(), ": ")
 		for _, id := range zones {
-			o.Failed = append(o.Failed, ZoneProblem{ZoneID: id, Text: sentence(reason)})
+			o.Failed = append(o.Failed, ZoneProblem{ZoneID: id, Text: model.Sentence(reason)})
 		}
 		return nil
 	}

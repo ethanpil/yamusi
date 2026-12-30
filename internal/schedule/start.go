@@ -7,8 +7,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/ethanpil/yamusi/internal/house"
 	"github.com/ethanpil/yamusi/internal/model"
@@ -93,6 +91,12 @@ func (s *Service) start(ctx context.Context, id string, one store.Schedule, what
 	}
 	before := newSnapshot(state)
 	s.recall(one.ID, o.start, before)
+	fading := s.fading(before)
+	for id, z := range fading { // As if the fade-in were over.
+		zone := before.zones[id]
+		zone.Volume = z.Target
+		before.zones[id] = zone
+	}
 	var fade time.Duration
 	var out *player.Outcome
 	volumes, targets := map[string]int{}, map[string]int{}
@@ -138,7 +142,7 @@ func (s *Service) start(ctx context.Context, id string, one store.Schedule, what
 	if plan.SceneID == "" { // First, because mute ends a fade-in.
 		s.unmute(ctx, what.zones, before)
 	}
-	s.follow(ctx, r, what.zones, before, targets, out)
+	s.follow(ctx, r, what.zones, before, targets, fading, out)
 	s.reportFailed(plan.Name, out, byHand)
 	return out, err
 }
@@ -171,8 +175,26 @@ func (s *Service) reportFailed(name string, out *player.Outcome, byHand bool) {
 	}
 }
 
-// follow finds out which zones a run has, and saves it.
-func (s *Service) follow(ctx context.Context, r *run, zones []string, before snapshot, targets map[string]int, out *player.Outcome) {
+// fading returns the zones whose volume still rises for a schedule, without those where somebody changed it.
+func (s *Service) fading(now snapshot) map[string]runZone {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	zones := map[string]runZone{}
+	for _, r := range s.runs {
+		for _, z := range r.Zones {
+			if zone := now.zones[z.ID]; z.Fading && zone.Volume == z.Set && !zone.Muted {
+				zones[z.ID] = z
+			}
+		}
+	}
+	return zones
+}
+
+// follow finds out which zones a run has, and saves it. targets are the volumes to reach, and fading are the zones that
+// still had one to reach for another run.
+func (s *Service) follow(ctx context.Context, r *run, zones []string, before snapshot, targets map[string]int, fading map[string]runZone,
+	out *player.Outcome,
+) {
 	state, err := s.State(ctx)
 	if err != nil {
 		s.Log.Error("couldn't look at the zones of a schedule", "error", err)
@@ -201,6 +223,8 @@ func (s *Service) follow(ctx context.Context, r *run, zones []string, before sna
 			z.Late = late || !zone.Power
 			z.Set = zone.Volume
 			z.Fading = r.Fade > 0 && !z.Late
+		} else if old, ok := fading[id]; ok && zone.Volume == old.Set { // Otherwise, a scene has set it.
+			z.Target, z.Late = old.Target, true
 		}
 		r.Zones = append(r.Zones, z)
 	}
@@ -270,8 +294,7 @@ func (s *Service) reportStart(name string, err error) {
 		reason = conflict.Title + "."
 	case errors.Is(err, store.ErrInvalid):
 		if _, text, ok := strings.Cut(err.Error(), store.ErrInvalid.Error()+": "); ok {
-			first, size := utf8.DecodeRuneInString(text) // It can be a name.
-			reason = string(unicode.ToUpper(first)) + text[size:] + "."
+			reason = model.Sentence(text)
 		}
 	default:
 		s.Log.Error("couldn't start a schedule", "schedule", name, "error", err)
