@@ -99,7 +99,7 @@
   function goTo(event: MouseEvent, { href }: NavItem) {
     if (href !== path || !main || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
-    router.go(location.pathname + location.search); // Closes what covers the page.
+    router.go(router.path + router.search); // Closes what covers the page.
     scrollTo(main, 0);
   }
 

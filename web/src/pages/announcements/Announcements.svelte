@@ -21,8 +21,6 @@
   let renaming = $state.raw<Announcement | null>(null);
   let louder = $state.raw<Announcement | null>(null);
 
-  $effect(() => () => preview.stop());
-
   async function rename({ id }: Announcement, name: string) {
     const params = { path: { id } };
     await call(api.PATCH('/api/v1/announcements/{id}', { params, body: { name } }));

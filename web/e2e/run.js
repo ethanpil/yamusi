@@ -454,6 +454,11 @@ const steps = {
     await inputs.getByRole('button', { name: /RX-A6A/ }).waitFor();
     assert.equal(await field.inputValue(), 'hdmi 1');
     assert.equal(await where.textContent(), 'Inputs');
+    // The browser gets the address later than the page, but not too late for a reload.
+    await field.press('End');
+    await page.keyboard.type('234', { delay: 5 });
+    await page.reload();
+    assert.equal(await field.inputValue(), 'hdmi 1234');
 
     await page.getByRole('link', { name: 'Radio' }).click();
     await field.fill('lighthouse');
@@ -463,6 +468,16 @@ const steps = {
     await page.getByText('Lighthouse FM').waitFor();
     assert.equal(await where.textContent(), 'Online stations');
     assert.equal(await field.inputValue(), 'lighthouse');
+    const asked = online.length;
+    await where.click();
+    await page.getByRole('menuitemradio', { name: 'Library' }).click();
+    await button('Clear').click();
+    await page.getByRole('heading', { name: 'Radio', level: 1 }).waitFor();
+    assert.equal(await where.textContent(), 'Library');
+    await field.fill('evening');
+    await page.getByRole('link', { name: 'Evening' }).waitFor();
+    assert(online.slice(asked).every((url) => !url.includes('evening')));
+    await page.keyboard.press('Escape');
     await page.getByRole('link', { name: 'My stations' }).click();
     await page.getByRole('heading', { name: 'Radio', level: 1 }).waitFor();
     const before = online.length;

@@ -13,13 +13,15 @@
   import PickRow from './PickRow.svelte';
   import {
     albumRow,
+    announcementRow,
     artistRow,
     dialRows,
-    loadAnnouncements,
+    inputRow,
     loadInputs,
-    loadScenes,
     places,
     playlistRow,
+    presetRows,
+    sceneRow,
     songRow,
     stationRow,
     type Dial,
@@ -50,46 +52,33 @@
   const text = $derived(words.trim());
   const finder = new Finder();
   let expanded = $state<string[]>([]);
-  /** What the library search doesn't know. */
-  let others = $state.raw<{ title: string; rows: Row[] }[]>([]);
+  let expanding = $state('');
+  /** What the server's search doesn't know. */
+  let presets = $state.raw<Row[]>([]);
   let dials = $state.raw<Dial[]>([]);
   let body = $state<HTMLElement>();
   let heading = $state<HTMLElement>();
 
   onMount(() => {
     void inputs.then((found) => {
-      dials = found.dials;
-      others = [...others, { title: 'Inputs and presets', rows: found.rows }];
+      ({ presets, dials } = found);
     });
-    if (all) {
-      // Without them, search finds less, and their own places say why.
-      void loadScenes().then((rows) => (others = [...others, { title: 'Scenes', rows }]), () => {});
-      void loadAnnouncements().then(
-        (rows) => (others = [...others, { title: 'Announcements', rows }]),
-        () => {},
-      );
-    }
   });
 
   const found = $derived.by(() => {
     if (!text) return [];
     const { result } = finder;
-    const wanted = text.toLowerCase();
-    const other = (title: string) =>
-      others
-        .find((list) => list.title === title)
-        ?.rows.filter((row) => row.title.toLowerCase().includes(wanted)) ?? [];
-    const inputs = other('Inputs and presets');
+    const stored = presetRows(text, presets);
     // A preset without a name is called like its frequency.
     const typed = dialRows(text, dials).filter(
-      (row) => !inputs.some(({ title, detail }) => title === row.title && detail === row.detail),
+      (row) => !stored.some(({ title, detail }) => title === row.title && detail === row.detail),
     );
     return [
       { title: 'Playlists', rows: result?.playlists.map(playlistRow) ?? [] },
       { title: 'Stations', rows: result?.stations.map(stationRow) ?? [] },
-      { title: 'Scenes', rows: other('Scenes') },
-      { title: 'Announcements', rows: other('Announcements') },
-      { title: 'Inputs and presets', rows: [...typed, ...inputs] },
+      { title: 'Scenes', rows: (all && result?.scenes.map(sceneRow)) || [] },
+      { title: 'Announcements', rows: (all && result?.announcements.map(announcementRow)) || [] },
+      { title: 'Inputs and presets', rows: [...typed, ...stored, ...(result?.inputs.map(inputRow) ?? [])] },
       { title: 'Artists', rows: result?.artists.map(artistRow) ?? [] },
       { title: 'Albums', rows: result?.albums.map(albumRow) ?? [] },
       { title: 'Songs', rows: result?.tracks.map(songRow) ?? [] },
@@ -125,6 +114,11 @@
 
   async function expand(title: string, event: MouseEvent) {
     const list = (event.currentTarget as HTMLElement).previousElementSibling;
+    const wanted = text;
+    expanding = title;
+    await finder.more();
+    expanding = '';
+    if (wanted !== text) return;
     expanded = [...expanded, title];
     await tick();
     list?.children[few]?.querySelector('button')?.focus();
@@ -159,6 +153,7 @@
         {#if section.rows.length > few && !expanded.includes(section.title)}
           <Button
             aria-label={`Show all ${section.title.toLowerCase()}`}
+            busy={expanding === section.title}
             onclick={(event) => expand(section.title, event)}>Show all</Button
           >
         {/if}
@@ -166,7 +161,7 @@
       <div role="status">
         {#if finder.problem}
           <EmptyState text={finder.problem}><Button onclick={finder.load}>Try again</Button></EmptyState>
-        {:else if finder.result && !found.length}
+        {:else if finder.covers(text) && !found.length}
           <EmptyState text="No matches" />
         {/if}
       </div>

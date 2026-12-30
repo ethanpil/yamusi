@@ -20,12 +20,13 @@
   // Keep in step with Shell, which has the field above the page.
   const wide = new MediaQuery('min-width: 1000px');
   const { text, scope } = $derived(searching);
-  const { result, words, problem } = $derived(finder);
+  const { result, problem } = $derived(finder);
   const settings = resource(() => call(api.GET('/api/v1/settings')), ['settings']);
 
   const filled = $derived(result ? scopes.filter((one) => countIn(result, one)) : []);
-  /** Letters that were added to words without a match don't find more. For others, the answer isn't here yet. */
-  const nothing = $derived(!!result && !filled.length && text.trim().startsWith(words));
+  /** Whether "No matches" is true for the words in the field. */
+  const certain = $derived(finder.covers(text));
+  const nothing = $derived(certain && !filled.length);
   /** The scope has nothing, but others do. Then those are on the screen at once. */
   const elsewhere = $derived(filled.length > 0 && scope !== 'everything' && !filled.includes(scope));
   const shown = $derived(scope === 'everything' || elsewhere ? filled : [scope]);
@@ -142,7 +143,8 @@
     <EmptyState text="No matches">{#if online}{@render findOnline()}{/if}</EmptyState>
   {:else if elsewhere}
     <div class="instead">
-      <p><strong>No matches in {scopeNames[scope]}.</strong> Found elsewhere:</p>
+      <!-- Only the sentence goes, so that the results below don't move. -->
+      <p>{#if certain}<strong>No matches in {scopeNames[scope]}.</strong> Found elsewhere:{/if}</p>
       {#if online}{@render findOnline()}{/if}
     </div>
   {:else if matches}

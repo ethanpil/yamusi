@@ -7,6 +7,14 @@ const pauseMs = 90;
 const few = 30;
 export const most = 100;
 
+/**
+ * What finds more with another letter. In Hebrew and Arabic, the server looks behind prefixes from the second letter
+ * on, and a Korean syllable changes while people type it. Signs alone find little.
+ */
+const growing = /(^[^\p{L}\p{N}]*|(^|[^\p{L}\p{M}])[\p{Script=Hebrew}\p{Script=Arabic}]\p{M}*|\p{Script=Hangul})$/u;
+/** The server leaves out an article as soon as a word follows, so "the b" can find more than "the". */
+const newWord = /[^\p{L}\p{M}\p{N}]/u;
+
 /** Searches while people type. Only the answer to the latest text counts. */
 export class Finder {
   /** The latest answer. It stays until the next one is here, so that nothing flickers. */
@@ -22,6 +30,17 @@ export class Finder {
   #timer: ReturnType<typeof setTimeout> | undefined;
   #request: AbortController | undefined;
   #limit = few;
+
+  /**
+   * Whether what the answer lacks is also missing for these words. Most letters that are added don't find more. For
+   * other words, the answer isn't here yet.
+   */
+  covers(text: string): boolean {
+    const now = text.trim();
+    if (!this.result || !now.startsWith(this.words)) return false;
+    const added = now.slice(this.words.length);
+    return !added || !(growing.test(this.words) || (newWord.test(added) && !/\s/.test(this.words)));
+  }
 
   find(text: string): void {
     const wanted = text.trim();

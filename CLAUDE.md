@@ -129,6 +129,8 @@ Self-hosted MusicCast server and controller. Go server with an embedded Svelte a
   second tap of a double tap, or it would hit another zone, a volume, or an answer in a dialog.
 - **The Announce button opens a dialog while a finger is still down**, so it listens for the end of the press on the window. A
   release sends only after a real hold. After a tap, a question for permission, or a canceled press, people must tap Send.
+- **The browser gets replaced addresses late** (`Router.go`), because Safari refuses more than 100 changes in 10 seconds, or 30
+  in older versions. So read the address from `router`, never from `location`.
 - **Playwright isn't an npm dependency**, because it downloads browsers. `make e2e` uses an installed one.
 - **`make e2e` must not contact Radio Browser**, which volunteers run. It turns the search off before it opens
   "Find stations".

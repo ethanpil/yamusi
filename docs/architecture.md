@@ -291,9 +291,11 @@ Everything is in `web/src`. Pages only use what `lib` offers:
 - **`automation`** opens the forms of schedules and scenes from any page. `Editors` in `App` shows them, as modals, so
   that nobody takes the zone list beside a page for the zones of the form.
   What opens above a form, such as `ContentPicker`, stands outside of its `<form>`. Otherwise, Enter in a search field sends the form.
-- **`pages/automation`** has what both forms share. `ContentPicker` finds everything that can play. `kinds.ts` knows what
-  each kind can do, such as shuffle, and `plan.ts` turns a form into a request and back. The server's sentences appear
-  next to the field that `placeOf` finds for them. A test compares it with `internal/schedule/check.go`.
+- **`pages/automation`** has what both forms share. `ContentPicker` finds everything that can play. Its words go to
+  `GET /search`. Only the presets of receivers are compared in the browser, because the server would have to ask the receivers.
+  `kinds.ts` knows what each kind can do, such as shuffle, and `plan.ts` turns a form into a request and back. The
+  server's sentences appear next to the field that `placeOf` finds for them. A test compares it with
+  `internal/schedule/check.go`.
   Lists of schedules and scenes load again for all `contentTopics`, because the server doesn't announce that
   something they play was renamed or deleted. Saving what someone else deleted meanwhile makes it anew (`saveOr`).
 - **`times.ts`** writes days and times. The words are English. The order, the first weekday, and 12 or 24 hours follow
@@ -308,7 +310,8 @@ Everything is in `web/src`. Pages only use what `lib` offers:
   scope from the address, `/search?q=…&in=playlists`, and `scopeOf` takes the first scope from the page. The answer holds
   every scope, so another one needs no request. To add a scope, add it to `scopes.ts` and `Results`.
 - **A page with a search of its own takes over the field** with `searching.take`, as Find stations does for Radio Browser.
-  No other page may send words there, and people get there only with a button that says "online".
+  No other page may send words there, and people get there only with a button that says "online". A scope that people
+  chose wins over the page's search, also after a return to the page.
 - **Page frame:** every page starts with `PageHeader`, which also names the browser tab. `Loaded`, `EmptyState`,
   and `Waiting` show single things, nothing, and slow answers.
 - **What covers the page**, such as the player, closes when `router.visits` changes. It counts each time that someone goes

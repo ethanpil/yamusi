@@ -18,6 +18,7 @@ export function found({ counts, ...lists }: { [K in keyof SearchResult]?: unknow
 
 export const song = (title: string, id = title) => ({ id, title, artist: 'Ann', album: 'X', duration: 9 });
 export const playlist = (name: string) => ({ id: name, name, trackCount: 2, duration: 9, automatic: false });
+export const announcement = (name: string) => ({ id: name, name, duration: 4, audioUrl: `/media/${name}` });
 export const foundInput = (name: string, receiverId: string, receiverName: string, id = 'hdmi1') => ({
   id,
   name,

@@ -10,8 +10,10 @@ import { selection } from '$lib/selection.svelte';
 import { toasts } from '$lib/toasts.svelte';
 import { fakeServer, json } from '../../test/fakes';
 import { household } from '../../test/house';
+import { announcement, found, foundInput } from '../../test/search';
 import SceneTile from '../scenes/SceneTile.svelte';
 import Schedules from '../schedules/Schedules.svelte';
+import ContentPicker from './ContentPicker.svelte';
 import Editors from './Editors.svelte';
 import ZonesDialog from './ZonesDialog.svelte';
 import { misfit, zonesFor } from './kinds';
@@ -303,6 +305,66 @@ describe('the form of a schedule', () => {
     dialog.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     questions.answer('discard');
     await expect.poll(() => automation.schedule).toBeNull();
+  });
+});
+
+describe('the search of the picker', () => {
+  const scenes = Array.from({ length: 40 }, (_, i) => ({ ...dinner, id: `d${i}`, name: `הערב ${i}` }));
+  const search = vi.fn();
+  /** Finds other spellings, as the server does. */
+  function server() {
+    search.mockClear();
+    vi.stubGlobal('fetch', async (request: Request) => {
+      const { pathname, searchParams } = new URL(request.url);
+      if (pathname === '/api/v1/search') {
+        search();
+        const limit = Number(searchParams.get('limit'));
+        return json(200, found({
+          inputs: [foundInput('Café', 'a', 'RX-A6A')],
+          scenes: scenes.slice(0, limit),
+          announcements: [announcement('Olá')],
+          schedules: [radio],
+          counts: { scenes: { total: scenes.length, more: false } },
+        }));
+      }
+      if (pathname === '/api/v1/receivers/a/presets') {
+        return json(200, { count: 2, items: [{ id: 'a:1', number: 1, name: 'Rádio Olá', input: 'net_radio', inputName: 'Net Radio' }, { id: 'a:2', number: 2, name: 'גלי צה״ל', input: 'net_radio', inputName: 'Net Radio' }] });
+      }
+      return json(404, {});
+    });
+  }
+  const titles = () => screen.queryAllByRole('heading', { level: 3 }).map((heading) => heading.textContent);
+
+  it('takes inputs, scenes, and announcements from the server', async () => {
+    server();
+    const state = household();
+    state.receivers[0]!.zones[0]!.inputs = [{ id: 'net_radio', name: 'Net Radio', network: true, linkable: true }];
+    house.update(state);
+    const onpick = vi.fn();
+    const { rerender } = render(ContentPicker, { all: true, onpick, onclose: () => {} });
+    await userEvent.type(screen.getByRole('textbox', { name: 'Search' }), 'ola');
+    await screen.findByRole('list', { name: 'Scenes' });
+    expect(titles()).toEqual(['Scenes', 'Announcements', 'Inputs and presets']);
+    await press(/^Olá/);
+    expect(onpick).toHaveBeenLastCalledWith({ item: { kind: 'announcement', id: 'Olá' }, title: 'Olá' });
+    await press(/^Rádio Olá/);
+    expect(onpick.mock.lastCall?.[0].item).toEqual({ kind: 'preset', id: 'a:1' });
+    await press(/^Café/);
+    expect(onpick).toHaveBeenLastCalledWith({ item: { kind: 'input', id: 'a.hdmi1' }, title: 'Café' });
+    expect(screen.getByRole('button', { name: /^Café/ })).toHaveTextContent('RX-A6A');
+
+    await press('Show all scenes');
+    const list = screen.getByRole('list', { name: 'Scenes' });
+    await expect.poll(() => list.children.length).toBe(40);
+    expect(list.children[4]?.querySelector('button')).toHaveFocus();
+
+    const field = screen.getByRole('textbox', { name: 'Search' });
+    await userEvent.clear(field);
+    await userEvent.type(field, 'צה"ל');
+    expect(await screen.findByRole('button', { name: /^גלי צה״ל/ })).toBeVisible();
+
+    await rerender({ all: false }); // A scene can't start scenes or announcements.
+    expect(titles()).toEqual(['Inputs and presets']);
   });
 });
 

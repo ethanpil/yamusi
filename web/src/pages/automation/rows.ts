@@ -5,6 +5,7 @@ import type {
   Announcement,
   Artist,
   Folder,
+  FoundInput,
   Genre,
   PageOf,
   Playlist,
@@ -120,7 +121,7 @@ const folderRow = (folder: Folder): Row => ({
   open: () => folderPlace(folder),
 });
 
-const sceneRow = ({ id, name, icon, itemName }: Scene): Row => ({
+export const sceneRow = ({ id, name, icon, itemName }: Scene): Row => ({
   key: `scene:${id}`,
   title: name,
   detail: itemName,
@@ -128,7 +129,7 @@ const sceneRow = ({ id, name, icon, itemName }: Scene): Row => ({
   pick: { sceneId: id, title: name },
 });
 
-const announcementRow = ({ id, name = '', duration }: Announcement): Row => ({
+export const announcementRow = ({ id, name = '', duration }: Announcement): Row => ({
   ...thing('announcement', id, name),
   detail: length(duration),
   icon: glyphs.announcement,
@@ -164,10 +165,10 @@ async function loadPlaylists(): Promise<Row[]> {
   return [...own.sort(newest), ...automatic].map(playlistRow);
 }
 
-export const loadScenes = async (): Promise<Row[]> =>
+const loadScenes = async (): Promise<Row[]> =>
   (await call(api.GET('/api/v1/scenes'))).items.map(sceneRow);
 
-export const loadAnnouncements = async (): Promise<Row[]> =>
+const loadAnnouncements = async (): Promise<Row[]> =>
   (await call(api.GET('/api/v1/announcements'))).items.map(announcementRow);
 
 /** A tuner that can play any frequency. */
@@ -179,9 +180,18 @@ export interface Dial {
 /** Yamusi's own music. */
 const own = 'server';
 
+const reachable = () => house.receivers.filter((receiver) => receiver.online);
+
+/** Names the receiver if there are others. */
+export const inputRow = (input: Omit<FoundInput, 'linkable'>): Row => ({
+  ...thing('input', `${input.receiverId}.${input.id}`, input.name),
+  detail: reachable().length > 1 ? input.receiverName : '',
+  icon: inputIcon(input),
+});
+
 /** The inputs and presets of all receivers. One that doesn't answer has none for now. */
-export async function loadInputs(): Promise<{ rows: Row[]; dials: Dial[] }> {
-  const receivers = house.receivers.filter((receiver) => receiver.online);
+export async function loadInputs(): Promise<{ rows: Row[]; presets: Row[]; dials: Dial[] }> {
+  const receivers = reachable();
   const many = receivers.length > 1;
   const found = await Promise.all(
     receivers.map(async ({ id, name, zones }) => {
@@ -202,7 +212,7 @@ export async function loadInputs(): Promise<{ rows: Row[]; dials: Dial[] }> {
           : null,
       ]);
       const where = many ? name : '';
-      const rows: Row[] = [
+      const presets: Row[] = [
         ...(tuner?.presets ?? []).map((preset) => ({
           ...thing('tuner', preset.id, preset.name),
           detail: facts('Tuner', where),
@@ -214,18 +224,27 @@ export async function loadInputs(): Promise<{ rows: Row[]; dials: Dial[] }> {
           detail: facts(preset.inputName, where),
           icon: inputIcon({ id: preset.input, network: true }),
         })),
-        ...[...inputs.values()]
-          .sort((a, b) => Number(a.network) - Number(b.network))
-          .map((input) => ({
-            ...thing('input', `${id}.${input.id}`, input.name),
-            detail: where,
-            icon: inputIcon(input),
-          })),
       ];
-      return { rows, dials: tuner ? [{ receiverId: id, bands: tuner.bands }] : [] };
+      const sources = [...inputs.values()]
+        .sort((a, b) => Number(a.network) - Number(b.network))
+        .map((input) => inputRow({ ...input, receiverId: id, receiverName: name }));
+      return { rows: [...presets, ...sources], presets, dials: tuner ? [{ receiverId: id, bands: tuner.bands }] : [] };
     }),
   );
-  return { rows: found.flatMap(({ rows }) => rows), dials: found.flatMap(({ dials }) => dials) };
+  return {
+    rows: found.flatMap(({ rows }) => rows),
+    presets: found.flatMap(({ presets }) => presets),
+    dials: found.flatMap(({ dials }) => dials),
+  };
+}
+
+/** Case, accents, vowel points, and quotes don't matter. Hebrew abbreviations have quotes of two kinds. */
+const plain = (text: string) => text.normalize('NFKD').replace(/[\p{M}"'’”׳״]/gu, '').toLowerCase();
+
+/** The presets with these words in their names. The server's search doesn't know them, because receivers keep them. */
+export function presetRows(text: string, presets: Row[]): Row[] {
+  const wanted = plain(text);
+  return wanted ? presets.filter((row) => plain(row.title).includes(wanted)) : [];
 }
 
 /** What a tuner plays at the frequency that people typed, such as "93.9". */

@@ -2,6 +2,7 @@
   // A saved announcement. A tap plays it.
   import type { Snippet } from 'svelte';
   import { actions } from '$lib/actions.svelte';
+  import { preview } from '$lib/announce/preview.svelte';
   import PreviewButton from '$lib/announce/PreviewButton.svelte';
   import type { Announcement } from '$lib/api/types';
   import { clockTime } from '$lib/format';
@@ -10,6 +11,15 @@
 
   /** The children are buttons at the end, such as a Menu. */
   let { announcement, children }: { announcement: Announcement; children?: Snippet } = $props();
+
+  // Without the row, nothing on the screen stops it. The ID stays when the list loads again.
+  const id = $derived(announcement.id);
+  $effect(() => {
+    const mine = id;
+    return () => {
+      if (preview.id === mine) preview.stop();
+    };
+  });
 </script>
 
 <div class="row">

@@ -83,7 +83,7 @@ describe('Sort', () => {
     expect(sort.key).toBe('added');
     sort.key = 'title';
     expect(sort.key).toBe('title');
-    expect(location.search).toBe('');
+    expect(router.search).toBe('');
   });
 });
 

@@ -2,6 +2,7 @@ import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SearchResult, Settings } from '$lib/api/types';
+import { preview } from '$lib/announce/preview.svelte';
 import { house } from '$lib/house.svelte';
 import { router } from '$lib/router.svelte';
 import { selection } from '$lib/selection.svelte';
@@ -9,7 +10,7 @@ import { session } from '$lib/session.svelte';
 import App from '../../App.svelte';
 import { FakeEventSource, json } from '../../test/fakes';
 import { household } from '../../test/house';
-import { found, foundInput, playlist, song } from '../../test/search';
+import { announcement, found, foundInput, playlist, song } from '../../test/search';
 import { viewport } from '../../test/setup';
 import { Finder, finder } from './finder.svelte';
 
@@ -52,6 +53,34 @@ describe('Finder', () => {
     expect(finder.result).not.toBeNull();
     finder.find('');
     expect(finder.result).toBeNull();
+  });
+
+  it('knows when more letters can find more', async () => {
+    const waiting = slowServer();
+    const finder = new Finder();
+    async function answered(text: string) {
+      finder.find(text);
+      await vi.advanceTimersByTimeAsync(200);
+      waiting.get(text)?.(found());
+      await vi.advanceTimersByTimeAsync(0);
+      expect(finder.covers(` ${text} `)).toBe(true);
+    }
+    for (const [text, same, more] of [
+      ['mi', 'mid', 'm'],
+      ['ער', 'ערב', 'ע'],
+      ['ע', 'ע', 'ער'], // Finds "הערב".
+      ['יום ע', 'יום ע', 'יום ער'],
+      ['하', '하', '한'],
+      ['하', '하', '하나'],
+      ['the', 'then', 'the b'],
+      ['t', 'the', 'the b'],
+      ['(', '(', '(a'],
+      ['the b', 'the b c', 'the'],
+    ] as const) {
+      await answered(text);
+      expect(finder.covers(same), `${text}, ${same}`).toBe(true);
+      expect(finder.covers(more), `${text}, ${more}`).toBe(false);
+    }
   });
 
   it('keeps the answer for a return to the same words only', async () => {
@@ -193,6 +222,44 @@ describe('the search', () => {
     await userEvent.type(field(), '{Backspace}{Backspace}');
     expect(screen.queryByText('No matches')).toBeNull();
     expect(await screen.findByRole('button', { name: /^Midnight/ })).toBeVisible();
+  });
+
+  it('never says that the scope has no matches because of an older answer', async () => {
+    answers.midn = found({ tracks: [song('Midnight')] });
+    await open('/search?q=midn&in=playlists');
+    const sentence = 'No matches in Playlists.';
+    expect(await screen.findByText(sentence)).toBeVisible();
+    await userEvent.type(field(), 'i');
+    expect(screen.getByText(sentence)).toBeVisible();
+    answers.mid = found({ tracks: [song('Midnight')], playlists: [playlist('Midsummer')] });
+    await userEvent.type(field(), '{Backspace}{Backspace}');
+    expect(finder.words).toBe('midn');
+    expect(screen.queryByText(sentence)).toBeNull();
+    expect(screen.getByRole('button', { name: /^Midnight/ })).toBeVisible(); // Nothing flickers.
+    expect(await screen.findByRole('link', { name: 'Midsummer' })).toBeVisible();
+    expect(screen.queryByText(sentence)).toBeNull();
+  });
+
+  it('stops an announcement on this device when its row goes away', async () => {
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue();
+    vi.spyOn(HTMLMediaElement.prototype, 'pause').mockReturnValue();
+    answers.o = found({ announcements: [announcement('Dinner'), announcement('Door')], tracks: [song('One')] });
+    await open('/search?q=o&in=announcements');
+    const listen = async () => {
+      await userEvent.click(await screen.findByRole('button', { name: /^Listen to .*Dinner/ }));
+      expect(preview.id).toBe('Dinner');
+    };
+    await listen();
+    answers.o = found({ announcements: [announcement('Dinner')], tracks: [song('One')] });
+    FakeEventSource.last.send('changed', { topic: 'announcements' });
+    await waitFor(() => expect(screen.queryByRole('button', { name: /Door/ })).toBeNull());
+    expect(preview.id).toBe('Dinner'); // Its row is still there.
+    await choose(/^Library/);
+    await waitFor(() => expect(preview.id).toBe(''));
+    await choose(/^Announcements/);
+    await listen();
+    await visit('/scenes');
+    await waitFor(() => expect(preview.id).toBe(''));
   });
 
   it('returns to the page before when the field is cleared, and keeps the scope', async () => {
@@ -436,6 +503,38 @@ describe('the search', () => {
       expect(router.path + router.search).toBe('/search?q=roma&in=library');
       await userEvent.click(button(/^Search in/));
       expect(screen.queryByRole('menuitemradio', { name: 'Online stations' })).toBeNull();
+    });
+
+    it('never gets words for another scope after a return to its page', async () => {
+      await open('/');
+      await visit('/radio/search');
+      await waitFor(() => expect(scope()).toBe('Online stations'));
+      await userEvent.type(field(), 'jazz');
+      await screen.findByText('jazz FM');
+      await choose(/^Library/);
+      expect(router.search).toBe('?q=jazz&in=library');
+      await userEvent.click(button('Clear'));
+      await waitFor(() => expect(router.path).toBe('/radio/search'));
+      await screen.findByText('jazz FM');
+      expect(scope()).toBe('Library');
+      expect(field()).toHaveValue('');
+      await userEvent.type(field(), 'secret');
+      expect(router.path + router.search).toBe('/search?q=secret&in=library');
+      await settled('secret');
+      const words = asked.filter(({ pathname }) => pathname.startsWith('/api/v1/stations/search'));
+      expect(words.map(({ searchParams }) => searchParams.get('q') ?? '').join()).not.toContain('s');
+
+      // Also letters that are typed on the way back.
+      const input = field() as HTMLInputElement;
+      for (const value of ['', 's']) {
+        input.value = value;
+        input.dispatchEvent(new InputEvent('input', { bubbles: true }));
+      }
+      await waitFor(() => expect(router.search).toBe('?q=s&in=library'));
+      await userEvent.click(button('Clear'));
+      await waitFor(() => expect(router.path).toBe('/radio/search'));
+      await choose(/^Online stations/);
+      expect(field()).toHaveValue('jazz');
     });
   });
 

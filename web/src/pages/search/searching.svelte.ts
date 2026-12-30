@@ -27,8 +27,11 @@ class Searching {
 
   /** Whether the page with the results is on the screen. */
   readonly open = $derived(router.path === '/search');
-  /** The page whose own search the field does now. Its words always show. */
-  readonly page = $derived(!this.open && (this.own?.words || !this.#choice) ? this.own : null);
+  /**
+   * The page whose own search the field does now. Never after people chose another scope, because the page can send
+   * their words to the internet.
+   */
+  readonly page = $derived(!this.open && !this.#choice ? this.own : null);
   readonly text = $derived(
     this.open ? (router.query.get('q') ?? '').slice(0, maxLength) : (this.page?.words ?? ''),
   );
