@@ -36,7 +36,7 @@ func (c *checker) testPlayback(ctx context.Context, d *device) bool {
 		name = "Play the " + strings.ToUpper(strings.TrimPrefix(filepath.Ext(c.options.File), ".")) + " file"
 	}
 	var song track
-	played := c.test(ctx, d.label, name+" in "+zoneName(zone), func(ctx context.Context) (string, error) {
+	played := c.test(ctx, about(d), name+" in "+zoneName(zone), func(ctx context.Context) (string, error) {
 		var err error
 		if song, err = c.music.song(ctx, d.Host); err != nil {
 			return "", err
@@ -46,10 +46,10 @@ func (c *checker) testPlayback(ctx context.Context, d *device) bool {
 	if !played {
 		return false
 	}
-	c.listen(ctx, d.label, "Hear it", "Do you hear it, quietly, in "+zoneName(zone)+" of "+d.label+"?",
+	c.listen(ctx, about(d), "Hear it", c.words.Hear(d.place(zone), false),
 		"the receiver says that it plays, but nobody hears it")
 	resumed := c.testPause(ctx, d, zone, song)
-	c.test(ctx, d.label, "Seek", func(ctx context.Context) (string, error) {
+	c.test(ctx, about(d), "Seek", func(ctx context.Context) (string, error) {
 		if !resumed {
 			// Nobody knows what the receiver does now.
 			if _, err := c.play(ctx, d, zone, song); err != nil {
@@ -58,14 +58,14 @@ func (c *checker) testPlayback(ctx context.Context, d *device) bool {
 		}
 		return "", c.seek(ctx, d, zone, song)
 	})
-	c.test(ctx, d.label, "Stop, then start at an offset", func(ctx context.Context) (string, error) {
+	c.test(ctx, about(d), "Stop, then start at an offset", func(ctx context.Context) (string, error) {
 		part, err := c.music.tone(ctx, d.Host, lowPitch, time.Minute, longTone)
 		if err != nil {
 			return "", err
 		}
 		return c.play(ctx, d, zone, part)
 	})
-	c.test(ctx, d.label, "Go on with the next song by itself", func(ctx context.Context) (string, error) {
+	c.test(ctx, about(d), "Go on with the next song by itself", func(ctx context.Context) (string, error) {
 		return c.advance(ctx, d, zone)
 	})
 	return true
@@ -74,7 +74,7 @@ func (c *checker) testPlayback(ctx context.Context, d *device) bool {
 // testPause returns true if the song plays on after a pause.
 func (c *checker) testPause(ctx context.Context, d *device, zone string, song track) bool {
 	var at time.Duration
-	paused := c.test(ctx, d.label, "Pause", func(ctx context.Context) (_ string, err error) {
+	paused := c.test(ctx, about(d), "Pause", func(ctx context.Context) (_ string, err error) {
 		if err := c.keepPlaying(ctx, d, zone, song, pauseRoom); err != nil {
 			return "", err
 		}
@@ -84,7 +84,7 @@ func (c *checker) testPause(ctx context.Context, d *device, zone string, song tr
 	if !paused {
 		return false
 	}
-	return c.test(ctx, d.label, "Resume", func(ctx context.Context) (string, error) {
+	return c.test(ctx, about(d), "Resume", func(ctx context.Context) (string, error) {
 		if err := d.transport.Play(ctx); err != nil {
 			return "", err
 		}
@@ -210,7 +210,7 @@ func (c *checker) awaitTrack(ctx context.Context, d *device, t track, since time
 		return problem{text: "it didn't start: " + reason.String()}
 	}
 	if !c.music.wasFetched(t) {
-		return problem{text: "the receiver never asked for the music. Check this computer's firewall and --listen"}
+		return problem{text: "the receiver never asked for the music. " + c.words.NeverFetched}
 	}
 	return problem{text: "the receiver asked for the music, but didn't start it"}
 }
@@ -274,12 +274,16 @@ func (c *checker) seek(ctx context.Context, d *device, zone string, song track) 
 	if err := d.transport.Seek(ctx, target); err != nil {
 		return err
 	}
-	return c.await(ctx, c.pace.react, func(ctx context.Context) (bool, error) {
+	err = c.await(ctx, c.pace.react, func(ctx context.Context) (bool, error) {
 		now, err := d.playing(ctx)
 		// After a slow answer, the music may have got there by itself.
 		jumped := now.position >= target && time.Since(began) < seekJump-rounding
 		return err == nil && now.state == upnp.StatePlaying && now.known && jumped, err
 	})
+	if errors.Is(err, errTooLong) {
+		err = problem{text: "the receiver didn't seek"}
+	}
+	return err
 }
 
 // advance plays a short tone, and tells the receiver what comes next while it plays. The next one is the
@@ -347,7 +351,7 @@ func (c *checker) testSecondZone(ctx context.Context, d *device) {
 	if !ok {
 		return
 	}
-	c.test(ctx, d.label, "Play in "+zoneName(zone)+" and leave Main alone", func(ctx context.Context) (string, error) {
+	c.test(ctx, about(d), "Play in "+zoneName(zone)+" and leave Main alone", func(ctx context.Context) (string, error) {
 		c.silence(ctx, d)
 		input, ok := d.cableInput()
 		if !ok {

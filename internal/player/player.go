@@ -117,6 +117,11 @@ type Player struct {
 	notices []model.Notice
 	undos   []*undo
 	actions []*action
+	// suspended is true during a receiver test. With holds, it is only about to begin. room is how many streams can wait to be resumed.
+	suspended, holds bool
+	room             int
+	// returning are links that don't work again yet after a receiver test.
+	returning *Suspended
 	// interruptions are announcements that aren't over, and their traces that aren't gone.
 	interruptions []*interruption
 	// reserved are zones where something begins that new announcements must wait for.
@@ -150,7 +155,7 @@ func New(ctx context.Context, options Options) (*Player, error) {
 		store: options.Store, house: options.House, media: options.Media, log: options.Log, options: options,
 		speed: max(options.Speed, 0), pace: normalPace, now: time.Now,
 		changes: make(chan struct{}, 1), saving: make(chan struct{}, 1), turn: make(chan struct{}),
-		told: map[string][]load{}, unsaved: map[string]bool{}, asked: map[string]uint64{}, chosen: map[string]time.Time{},
+		told: map[string][]load{}, unsaved: map[string]bool{}, asked: map[string]uint64{}, chosen: map[string]time.Time{}, room: maxParked,
 	}
 	if p.speed == 0 {
 		p.speed = 1

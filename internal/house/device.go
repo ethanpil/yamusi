@@ -156,10 +156,15 @@ func (h *House) request(ctx context.Context, d *device, send func(context.Contex
 		return err
 	}
 	defer d.turn.release()
+	leave, err := h.enter()
+	if err != nil {
+		return err // The receiver isn't offline, so there is nothing to note.
+	}
+	defer leave()
 	h.mu.Lock()
 	client := d.client
 	h.mu.Unlock()
-	err := send(ctx, client)
+	err = send(ctx, client)
 	h.note(ctx, d, client, err)
 	return err
 }
@@ -180,6 +185,11 @@ func (h *House) push(ctx context.Context, d *device, send func(context.Context, 
 		return err
 	}
 	defer d.turn.release()
+	leave, err := h.enter()
+	if err != nil {
+		return err
+	}
+	defer leave()
 	h.mu.Lock()
 	transport := d.transport
 	h.mu.Unlock()

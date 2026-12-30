@@ -13,6 +13,7 @@ import (
 	"github.com/ethanpil/yamusi/internal/model"
 	"github.com/ethanpil/yamusi/internal/playlist"
 	"github.com/ethanpil/yamusi/internal/radio"
+	"github.com/ethanpil/yamusi/internal/receivertest"
 	"github.com/ethanpil/yamusi/internal/scene"
 	"github.com/ethanpil/yamusi/internal/schedule"
 	"github.com/ethanpil/yamusi/internal/store"
@@ -30,13 +31,14 @@ type backupSources struct {
 	schedules *schedule.Service
 
 	announcements *announce.Service
+	tests         *receivertest.Service
 }
 
 // newBackup lists everything that is in a backup. Parts come after those that they need.
 func newBackup(ctx context.Context, cfg *config.Config, log *slog.Logger, from backupSources) *backup.Service {
 	background := context.WithoutCancel(ctx)
 	service := backup.New(backup.Options{
-		Store: from.store, Dir: filepath.Join(cfg.DataDir, "backups"), Version: version, Log: log,
+		Store: from.store, Dir: filepath.Join(cfg.DataDir, "backups"), Version: version, Log: log, Hold: from.tests.Block,
 		FindSongs: from.playlists.FindSongs,
 		Parts: []backup.Part{
 			backup.Settings(from.store, func() { from.hub.Changed(model.TopicSettings) }),

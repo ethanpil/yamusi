@@ -9,13 +9,15 @@ import (
 	"sync"
 )
 
-type answer int
+// Answer is what somebody said about a question.
+type Answer int
 
+// Answers.
 const (
-	// unanswered means that nobody is there.
-	unanswered answer = iota
-	yes
-	no
+	// Unanswered means that nobody is there.
+	Unanswered Answer = iota
+	Yes
+	No
 )
 
 // console asks questions that the end of a context interrupts.
@@ -62,24 +64,24 @@ func (c *console) open() {
 	c.asking = true
 }
 
-func (c *console) ask(ctx context.Context, question string) (answer, error) {
+func (c *console) ask(ctx context.Context, question string) (Answer, error) {
 	for {
 		c.open()
 		fmt.Fprintf(c.out, "%s [y/n] ", question)
 		select {
 		case <-ctx.Done():
 			fmt.Fprintln(c.out)
-			return unanswered, ctx.Err()
+			return Unanswered, ctx.Err()
 		case line, ok := <-c.lines:
 			if !ok {
 				fmt.Fprintln(c.out)
-				return unanswered, nil
+				return Unanswered, nil
 			}
 			switch strings.ToLower(strings.TrimSpace(line)) {
 			case "y", "yes":
-				return yes, nil
+				return Yes, nil
 			case "n", "no":
-				return no, nil
+				return No, nil
 			}
 		}
 	}

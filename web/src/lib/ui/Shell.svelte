@@ -23,6 +23,7 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
+  import type { TestState } from '$lib/api/types';
   import type { LiveStatus } from '$lib/live.svelte';
   import type { Toasts } from '$lib/toasts.svelte';
   import { router } from '$lib/router.svelte';
@@ -30,12 +31,15 @@
   import Icon from './Icon.svelte';
   import Menu from './Menu.svelte';
   import Sheet from './Sheet.svelte';
+  import TestBanner from './TestBanner.svelte';
   import ToastList from './ToastList.svelte';
 
   interface Props {
     nav: NavItem[];
     path: string;
     connection: LiveStatus;
+    /** The receiver test that runs. */
+    test?: TestState;
     toasts: Toasts;
     children: Snippet;
     zones?: Snippet;
@@ -46,7 +50,7 @@
     player?: Snippet<[PlayerSlot]>;
   }
 
-  let { nav, path, connection, toasts, children, zones, hint, search, player }: Props = $props();
+  let { nav, path, connection, test, toasts, children, zones, hint, search, player }: Props = $props();
 
   // Keep in step with the media queries below and in app.css.
   const wide = new MediaQuery('min-width: 1000px');
@@ -107,6 +111,7 @@
 
 <div class="shell">
   <ConnectionBanner status={connection} />
+  <TestBanner {test} {path} />
   <div class="columns">
     <nav aria-label="Main">
       <p class="brand">yamusi</p>

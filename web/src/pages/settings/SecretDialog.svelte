@@ -1,5 +1,6 @@
 <script lang="ts">
   // Shows a new API token, once.
+  import { copyFrom } from '$lib/copy';
   import Button from '$lib/ui/Button.svelte';
   import Dialog from '$lib/ui/Dialog.svelte';
   import Field from './Field.svelte';
@@ -9,15 +10,7 @@
   let field = $state<HTMLInputElement>();
 
   async function copy() {
-    try {
-      await navigator.clipboard.writeText(secret);
-      copied = true;
-    } catch {
-      // Browsers only offer the clipboard over HTTPS. The old way works without.
-      field?.focus();
-      field?.select();
-      copied = document.execCommand('copy');
-    }
+    copied = !!field && (await copyFrom(field));
   }
 </script>
 

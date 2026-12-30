@@ -3,6 +3,7 @@
   import type { BackupCopy, RestoreResult } from '$lib/api/types';
   import { upload } from '$lib/api/upload';
   import { isolated } from '$lib/bidi';
+  import { download } from '$lib/download';
   import { questions } from '$lib/questions.svelte';
   import { resource } from '$lib/resource.svelte';
   import { toasts } from '$lib/toasts.svelte';
@@ -22,13 +23,6 @@
   const copies = resource(() => call(api.GET('/api/v1/backup/copies')), ['settings']);
 
   let input = $state<HTMLInputElement>();
-
-  function download(path: string) {
-    const link = document.createElement('a');
-    link.href = path;
-    link.download = '';
-    link.click();
-  }
 
   const address = ({ name }: BackupCopy) => `/api/v1/backup/copies/${encodeURIComponent(name)}`;
 

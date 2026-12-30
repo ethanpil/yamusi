@@ -4,11 +4,15 @@ import (
 	"context"
 	"fmt"
 	"net/netip"
+	"slices"
 	"sync"
 	"time"
 
 	"github.com/ethanpil/yamusi/internal/musiccast/yxc"
 )
+
+// maxEvents is more than all receivers of a home send during one test.
+const maxEvents = 500
 
 // eventLog keeps what receivers announced.
 type eventLog struct {
@@ -29,6 +33,9 @@ func (l *eventLog) add(from netip.Addr, event *yxc.Event) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.entries = append(l.entries, loggedEvent{time.Now(), from.String(), event})
+	if len(l.entries) > maxEvents {
+		l.entries = slices.Delete(l.entries, 0, maxEvents/2)
+	}
 }
 
 // find returns the first event of a receiver since a time that ok accepts.
@@ -62,7 +69,7 @@ func (c *checker) testEvents(ctx context.Context, d *device) {
 		return
 	}
 	var began time.Time
-	polled := c.test(ctx, d.label, "See a change by asking", func(ctx context.Context) (string, error) {
+	polled := c.test(ctx, about(d), "See a change by asking", func(ctx context.Context) (string, error) {
 		if err := c.prepare(ctx, d, zone, ""); err != nil {
 			return "", err
 		}
@@ -76,9 +83,9 @@ func (c *checker) testEvents(ctx context.Context, d *device) {
 	if !polled {
 		return
 	}
-	c.test(ctx, d.label, "Get an event about it", func(ctx context.Context) (string, error) {
+	c.test(ctx, about(d), "Get an event about it", func(ctx context.Context) (string, error) {
 		if c.events.port == 0 {
-			return "", skipError("the event port is in use. Choose another with --event-port")
+			return "", skipError(c.words.EventPort)
 		}
 		var event loggedEvent
 		err := c.await(ctx, c.pace.react, func(context.Context) (ok bool, _ error) {

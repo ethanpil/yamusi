@@ -996,6 +996,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/receiver-test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the receiver test that runs, or the last one
+         * @description Each change is announced as a changed event with the topic receiver-test.
+         */
+        get: operations["get-receiver-test"];
+        put?: never;
+        /**
+         * Test all receivers that are online
+         * @description This stops the music and takes some minutes. It plays quiet beeps and changes inputs, volumes, and links, then puts everything back. Until it ends, other requests that control zones get status 423. Queues can be resumed afterward.
+         */
+        post: operations["start-receiver-test"];
+        /**
+         * Stop the receiver test
+         * @description The test then puts everything back, which can take a minute. Without a test, this does nothing.
+         */
+        delete: operations["stop-receiver-test"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/receiver-test/answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Answer the question of a receiver test
+         * @description An answer that comes too late does nothing. With nobody, the test asks no more.
+         */
+        post: operations["answer-receiver-test"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/receivers": {
         parameters: {
             query?: never;
@@ -2089,6 +2137,11 @@ export interface components {
         AnnouncementNameInput: {
             name: string;
         };
+        "Answer-receiver-testRequest": {
+            /** @enum {string} */
+            answer: "yes" | "no" | "nobody";
+            questionId: string;
+        };
         Artist: {
             /** Format: int64 */
             albumCount: number;
@@ -2608,6 +2661,30 @@ export interface components {
             /** @description Numbers without a preset are left out */
             items: components["schemas"]["ReceiverPreset"][];
         };
+        ReceiverTest: {
+            /** @description What it does right now */
+            current?: components["schemas"]["TestStep"];
+            /** Format: date-time */
+            endedAt?: string;
+            id: string;
+            /**
+             * @description Set when it is done
+             * @enum {string}
+             */
+            outcome?: "passed" | "problems" | "stopped" | "failed";
+            /** @description Why it stopped or failed, for people */
+            problem?: string;
+            /** @description Set while it waits for an answer */
+            question?: components["schemas"]["TestQuestion"];
+            receivers: components["schemas"]["TestReceiver"][];
+            /** @description Plain text without names, addresses, or IDs. Set when it is done */
+            report?: string;
+            results: components["schemas"]["TestResult"][];
+            /** Format: date-time */
+            startedAt?: string;
+            /** @enum {string} */
+            state: "idle" | "preparing" | "running" | "restoring" | "done";
+        };
         RemoveInput: {
             entryIds: string[];
             /** @description After a conflict, the ID of the chosen option */
@@ -2953,12 +3030,18 @@ export interface components {
         SourceList: {
             items: components["schemas"]["Source"][];
         };
+        "Start-receiver-testRequest": {
+            /** @description Ask nothing, because nobody can listen */
+            unattended?: boolean;
+        };
         State: {
             groups: components["schemas"]["Group"][];
             notices: components["schemas"]["Notice"][];
             receivers: components["schemas"]["Receiver"][];
             resumable: components["schemas"]["Resumable"][];
             streams: components["schemas"]["Stream"][];
+            /** @description Set during a receiver test, when nobody can control the zones */
+            test?: components["schemas"]["TestState"];
         };
         Station: {
             artUrl?: string;
@@ -3033,6 +3116,38 @@ export interface components {
         };
         TagList: {
             items: components["schemas"]["StationTag"][];
+        };
+        TestQuestion: {
+            /**
+             * Format: date-time
+             * @description Without an answer until then, the test goes on
+             */
+            endsAt: string;
+            id: string;
+            text: string;
+        };
+        TestReceiver: {
+            id: string;
+            name: string;
+        };
+        TestResult: {
+            detail?: string;
+            /** @enum {string} */
+            outcome: "passed" | "failed" | "skipped";
+            /** @description The name of the receiver, or of two that are linked */
+            receiver: string;
+            test: string;
+        };
+        TestState: {
+            /** @description True while it waits for an answer */
+            asks: boolean;
+            /** @enum {string} */
+            state: "preparing" | "running" | "restoring";
+        };
+        TestStep: {
+            /** @description The name of the receiver, or of two that are linked */
+            receiver: string;
+            test: string;
         };
         TokenListOutputBody: {
             items: components["schemas"]["APIToken"][];
@@ -5511,6 +5626,126 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Playlist"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-receiver-test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReceiverTest"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "start-receiver-test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Start-receiver-testRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReceiverTest"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "stop-receiver-test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "answer-receiver-test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Answer-receiver-testRequest"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {

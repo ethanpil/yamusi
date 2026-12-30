@@ -1,6 +1,7 @@
 package check
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -18,6 +19,11 @@ const (
 	skipped outcome = "skipped"
 )
 
+// word is the outcome for programs.
+func (o outcome) word() string {
+	return map[outcome]string{passed: "passed", failed: "failed", skipped: "skipped"}[o]
+}
+
 type result struct {
 	// subject is the receiver, or the receivers.
 	subject string
@@ -30,6 +36,8 @@ type report struct {
 	version   string
 	receivers []string
 	results   []result
+	// untested counts the receivers that were left out.
+	untested int
 }
 
 func (r *report) count(o outcome) int {
@@ -131,5 +139,5 @@ func (c *checker) explain(err error) string {
 			return known.Error()
 		}
 	}
-	return "unexpected problem. Add --verbose for details"
+	return "unexpected problem. " + cmp.Or(c.words.Details, commandWords.Details)
 }

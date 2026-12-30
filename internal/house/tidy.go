@@ -16,7 +16,7 @@ func (h *House) tidy(ctx context.Context) {
 	h.mu.Unlock()
 	begin := h.now()
 	suspects, on := map[string]bool{}, map[string]bool{}
-	for pause(ctx, h.pace.active) == nil {
+	for pause(ctx, h.pace.active) == nil && h.awaitOpen(ctx) == nil {
 		h.forgetInputs(ctx)
 		h.forgetTimers(ctx, on)
 		waited := h.now().Sub(begin) > h.pace.oldGroup
@@ -117,6 +117,11 @@ func (w *world) sounds(group string) bool {
 func (h *House) tidyUp(ctx context.Context, s step, wrong func() []step) {
 	a := &action{h: h, ctx: ctx, rush: make(chan struct{})}
 	defer a.letGo()
+	done, err := h.job()
+	if err != nil {
+		return
+	}
+	defer done()
 	h.mu.Lock()
 	for _, d := range h.devices {
 		if !slices.Contains(s.touches(), d.id) {

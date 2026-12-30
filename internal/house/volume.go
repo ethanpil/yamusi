@@ -14,6 +14,11 @@ import (
 // People drag sliders, so calls can come fast. Live state shows the new volume at once. While a request is on its
 // way, only the latest call counts, and all of them return together.
 func (h *House) SetVolume(ctx context.Context, zoneID string, percent int) error {
+	done, err := h.command()
+	if err != nil {
+		return err
+	}
+	defer done()
 	return h.setVolume(ctx, zoneID, float64(percent))
 }
 
@@ -24,6 +29,11 @@ func (h *House) SetVolume(ctx context.Context, zoneID string, percent int) error
 // when the drag begins. The house keeps the shares as long as the volumes are the ones it set last, so a drag to 0
 // or beyond a maximum and back restores the balance. Any other change of one of the volumes makes new shares.
 func (h *House) SetVolumes(ctx context.Context, zoneIDs []string, level int) error {
+	done, err := h.command()
+	if err != nil {
+		return err
+	}
+	defer done()
 	targets, err := h.balance(union(zoneIDs), float64(level))
 	if err != nil {
 		return err
@@ -265,6 +275,15 @@ func (h *House) capVolumes(ctx context.Context, zones []string) {
 // SetMute mutes zones or ends that. Zones that are off or can't mute are left alone. It fails only if no zone
 // changed.
 func (h *House) SetMute(ctx context.Context, zoneIDs []string, on bool) error {
+	done, err := h.command()
+	if err != nil {
+		return err
+	}
+	defer done()
+	return h.setMute(ctx, zoneIDs, on)
+}
+
+func (h *House) setMute(ctx context.Context, zoneIDs []string, on bool) error {
 	type target struct {
 		d   *device
 		key string

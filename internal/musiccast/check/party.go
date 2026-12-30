@@ -15,7 +15,7 @@ func (c *checker) testParty(ctx context.Context, d *device) {
 	name := zoneName(zone)
 	// asked is true once the receiver may be in party mode, whatever becomes of the test.
 	asked := false
-	following := c.test(ctx, d.label, name+" follows Main (party mode)", func(ctx context.Context) (string, error) {
+	following := c.test(ctx, about(d), name+" follows Main (party mode)", func(ctx context.Context) (string, error) {
 		t, err := c.prepareParty(ctx, d, zone)
 		if err != nil {
 			return "", err
@@ -24,12 +24,12 @@ func (c *checker) testParty(ctx context.Context, d *device) {
 		return c.startParty(ctx, d, zone, t)
 	})
 	if following {
-		c.listen(ctx, d.label, "Hear it in "+name, "Do you hear the beeps in "+name+" of "+d.label+"?", "nobody hears it")
+		c.listen(ctx, about(d), "Hear it in "+name, c.words.Hear(d.place(zone), true), "nobody hears it")
 		c.testPartyVolume(ctx, d, zone)
 		c.testPartyMute(ctx, d, zone)
 	}
 	if asked {
-		c.test(ctx, d.label, "End party mode", func(ctx context.Context) (string, error) {
+		c.test(ctx, about(d), "End party mode", func(ctx context.Context) (string, error) {
 			if err := c.setParty(ctx, d, false); err != nil {
 				return "", err
 			}
@@ -87,7 +87,7 @@ func (c *checker) testPartyVolume(ctx context.Context, d *device, zone string) {
 	if !d.features.HasFunc(yxc.FuncPartyVolume) {
 		return
 	}
-	c.test(ctx, d.label, "Change the party volume", func(ctx context.Context) (string, error) {
+	c.test(ctx, about(d), "Change the party volume", func(ctx context.Context) (string, error) {
 		low := c.testVolume(d, zone)
 		for _, step := range []struct {
 			up bool
@@ -112,7 +112,7 @@ func (c *checker) testPartyMute(ctx context.Context, d *device, zone string) {
 	if !d.features.HasFunc(yxc.FuncPartyMute) {
 		return
 	}
-	c.test(ctx, d.label, "Mute the party", func(ctx context.Context) (string, error) {
+	c.test(ctx, about(d), "Mute the party", func(ctx context.Context) (string, error) {
 		for _, on := range []bool{true, false} {
 			if err := d.client.SetPartyMute(ctx, on); err != nil {
 				return "", err

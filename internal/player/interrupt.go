@@ -345,7 +345,7 @@ func (p *Player) levelsBack(ctx context.Context, zones []house.SavedZone, since 
 			continue
 		}
 		done, err := p.house.RestoreVolume(ctx, was, set.Zones[at])
-		if err != nil {
+		if err != nil && !errors.Is(err, house.ErrTesting) { // After a receiver test, it works.
 			p.log.Warn("couldn't restore a volume after an announcement", "zone", was.ID, "error", err)
 		}
 		if (!done || err != nil) && since != nil {
@@ -450,12 +450,18 @@ func (p *Player) forgetInterruption(ctx context.Context, i *interruption) {
 func (p *Player) queueInterruption(ctx context.Context, i *interruption, zones []string) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.suspended {
+		return house.ErrTesting
+	}
 	i.before.saved = p.house.Save(zones)
 	for slices.ContainsFunc(p.interruptions, func(o *interruption) bool {
 		return !o.back && overlap(p.reach(zones), p.reach(o.before.zones()))
 	}) || slices.ContainsFunc(p.reserved, func(r *reservation) bool { return overlap(p.reach(zones), p.reach(r.zones)) }) {
 		if err := p.waitTurn(ctx); err != nil {
 			return err
+		}
+		if p.suspended {
+			return house.ErrTesting
 		}
 	}
 	p.interruptions = append(p.interruptions, i)

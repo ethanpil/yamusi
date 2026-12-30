@@ -61,6 +61,9 @@ func newOutcome(result *house.Result) *Outcome {
 // Play plays an item in the zones, or queues it. It returns when the zones are ready. Whether the music starts shows in
 // the stream's State and Error. Replaced music ends, and Undo brings it back.
 func (p *Player) Play(ctx context.Context, req PlayRequest) (*Outcome, error) {
+	if err := p.available(); err != nil {
+		return nil, err
+	}
 	all := union(req.ZoneIDs, req.Off)
 	asked, done := p.arrive(all, req.Resolve)
 	defer done()
@@ -229,6 +232,9 @@ type JoinRequest struct {
 
 // Join adds zones to a stream. The music goes on without a break where that is possible.
 func (p *Player) Join(ctx context.Context, req JoinRequest) (*Outcome, error) {
+	if err := p.available(); err != nil {
+		return nil, err
+	}
 	connect := house.ConnectRequest{ZoneIDs: req.ZoneIDs, Resolve: req.Resolve}
 	p.mu.Lock()
 	s := p.find(req.StreamID)
@@ -303,6 +309,9 @@ func (p *Player) Stop(ctx context.Context, req StopRequest) (*Outcome, error) {
 
 // AllOff turns off every zone that can be reached.
 func (p *Player) AllOff(ctx context.Context) (*Outcome, error) {
+	if err := p.available(); err != nil {
+		return nil, err
+	}
 	var all []string // Also those that seem to be off, because that can be a few seconds old.
 	for _, r := range p.house.Receivers() {
 		for _, z := range r.Zones {
@@ -344,6 +353,9 @@ type ResumeRequest struct {
 
 // Resume goes on where a stream gave way.
 func (p *Player) Resume(ctx context.Context, req ResumeRequest) (*Outcome, error) {
+	if err := p.available(); err != nil {
+		return nil, err
+	}
 	find := func() (*parked, []string) {
 		for _, one := range p.parked {
 			if one.id == req.ID {

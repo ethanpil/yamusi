@@ -2,7 +2,7 @@
 
 What we know about receiver behavior, and how sure we are. **C** = confirmed in Yamaha's
 documents or open source clients. **U** = unverified on real hardware; test with
-`yamusi check`.
+**Settings** > **Receivers and zones** > **Test receivers**, or with `yamusi check` while yamusi is off.
 
 ## Discovery and control
 

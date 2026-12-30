@@ -140,6 +140,7 @@ type House struct {
 	removed map[string]bool
 	// drowsy holds the last sleep timer of each zone whose time was up, because it stays in memory until the zone is off.
 	drowsy map[string]time.Time
+	gate   gate
 }
 
 // memory is what the house must know after a restart.
@@ -181,7 +182,7 @@ func New(ctx context.Context, options Options) (*House, error) {
 		changes: make(chan struct{}, 1), sleepers: make(chan struct{}, 1),
 		saving: newToken(), adopting: newToken(), reporting: newToken(), reloading: newToken(),
 		actions: map[*action]struct{}{}, balances: map[string]*balance{}, watchers: map[*watcher]struct{}{},
-		owned: map[string]bool{}, removed: map[string]bool{}, drowsy: map[string]time.Time{},
+		owned: map[string]bool{}, removed: map[string]bool{}, drowsy: map[string]time.Time{}, gate: newGate(),
 	}
 	h.base, h.end = context.WithCancel(context.WithoutCancel(ctx))
 	saved, err := memorySetting.Get(ctx, h.store)

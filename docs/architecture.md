@@ -24,6 +24,8 @@ web (Svelte) ── HTTP/JSON + SSE ──► internal/api ──► internal/pl
 | `internal/library` | Scan, watch, tags, art |
 | `internal/player` | Streams, queues, advancing, resume, giving way to outside changes |
 | `internal/playlist`, `radio`, `schedule`, `scene`, `announce`, `backup` | One feature each |
+| `internal/musiccast/check` | Tests of real receivers, for `yamusi check` and `receivertest` |
+| `internal/receivertest` | Runs these tests inside the server, while everything else pauses |
 | `internal/api` | Huma v2 routes, auth, SSE. Thin: it validates and calls the packages above |
 | `internal/command` | Starts external programs without yamusi's environment variables. Nothing else may start any |
 | `internal/web` | Embeds `web/dist` |
@@ -224,6 +226,26 @@ other installations and later versions.
 - **Receivers and music folders are only added**, never removed. Receivers come with their IP address, so that they are found
   without a search.
 - **The version goes up** only if an older yamusi would read the file wrongly. Unknown parts give a warning.
+
+## Testing receivers
+
+`receivertest` runs the tests of `musiccast/check` while yamusi runs. The receivers belong to the test alone until it ends.
+
+- **Everything pauses in one order, and goes on in the opposite one:** `schedule.Pause`, `player.Suspend`, `house.Lend`,
+  `media.LendTest`. If a step fails, the earlier ones are undone. So nobody sees the states that the test made.
+- **`house.Lend` is the gate.** It waits for what has begun. Then, each request to a receiver fails with `ErrTesting`, which is
+  status 423 in the API, and the state stays as it was. `Return` reads all receivers before the gate opens.
+- **Queues become `model.Resumable`.** Nothing starts again by itself, except links to inputs such as TV.
+- **Before the test changes a receiver, `receivertest.before` in the settings has its state**, and the links that come back. If the
+  program is killed, the next start restores both, for an hour at most. `New` pauses schedules and music for that, before
+  they run. It waits only 5 seconds for the receivers.
+- **A receiver that is away then, or drops out during a test, is late.** `receivertest` restores it alone when it answers
+  (`house.Borrow`), and nothing else pauses. If somebody has used it since, it stays as it is, and people get a notice.
+- **Limits of zones count, but do not disturb doesn't.** Somebody starts a test on purpose, and the page says so.
+- **The end of the program shortens restoring to 6 seconds.** `runMusic` waits for that before it ends the house.
+- **A test and a restore of a backup exclude each other** (`receivertest.Block`, `backup.Options.Hold`).
+- **The web app keeps nothing about the test.** So a reload loses nothing, and any browser can answer or stop it. `State.test`
+  shows `TestBanner` on all other pages. Controls stay usable, and the refusal appears as a message.
 
 ## State and live updates
 

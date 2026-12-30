@@ -12,6 +12,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/ethanpil/yamusi/internal/announce"
+	"github.com/ethanpil/yamusi/internal/house"
 	"github.com/ethanpil/yamusi/internal/model"
 	"github.com/ethanpil/yamusi/internal/radio"
 	"github.com/ethanpil/yamusi/internal/store"
@@ -101,6 +102,8 @@ func translate(log *slog.Logger, err error) huma.StatusError {
 		return conflictError{conflict}
 	}
 	switch {
+	case errors.Is(err, house.ErrTesting):
+		return huma.NewError(http.StatusLocked, "A receiver test is running. Stop it, or wait until it ends.")
 	case errors.Is(err, store.ErrNotFound):
 		return huma.Error404NotFound("This was deleted. Reload the page.")
 	case errors.Is(err, store.ErrInvalid):

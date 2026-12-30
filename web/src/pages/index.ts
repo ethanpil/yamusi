@@ -1,4 +1,5 @@
 import type { Component } from 'svelte';
+import { testPage } from '$lib/receiverTest';
 import { match, type Params } from '$lib/router.svelte';
 import { glyphs } from '$lib/ui/glyphs';
 import type { NavItem } from '$lib/ui/Shell.svelte';
@@ -28,6 +29,7 @@ import Groups from './settings/Groups.svelte';
 import MusicFolders from './settings/MusicFolders.svelte';
 import Password from './settings/Password.svelte';
 import Receiver from './settings/Receiver.svelte';
+import ReceiverTest from './settings/ReceiverTest.svelte';
 import Receivers from './settings/Receivers.svelte';
 import Settings from './settings/Settings.svelte';
 import Tokens from './settings/Tokens.svelte';
@@ -69,6 +71,7 @@ export const pages: Page[] = [
   { path: '/schedules', component: Schedules },
   { path: '/settings', component: Settings },
   { path: '/settings/receivers', component: Receivers },
+  { path: testPage, component: ReceiverTest }, // Before the next one, which would match, too.
   { path: '/settings/receivers/:id', component: Receiver },
   { path: '/settings/groups', component: Groups },
   { path: '/settings/folders', component: MusicFolders },

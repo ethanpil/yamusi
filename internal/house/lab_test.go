@@ -49,6 +49,8 @@ type labOptions struct {
 	change  func(name string, o *sim.Options)
 	// wait is false if some receivers can't be reached at the start.
 	noWait bool
+	// now replaces the clock.
+	now func() time.Time
 }
 
 func newLab(t *testing.T, o labOptions, fixtures ...string) *lab {
@@ -106,6 +108,9 @@ func (l *lab) open(o labOptions) {
 	h.pace = quick
 	if o.pace != nil {
 		h.pace = *o.pace
+	}
+	if o.now != nil {
+		h.now = o.now
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})

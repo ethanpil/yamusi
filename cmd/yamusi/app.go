@@ -27,6 +27,7 @@ import (
 	"github.com/ethanpil/yamusi/internal/player"
 	"github.com/ethanpil/yamusi/internal/playlist"
 	"github.com/ethanpil/yamusi/internal/radio"
+	"github.com/ethanpil/yamusi/internal/receivertest"
 	"github.com/ethanpil/yamusi/internal/scene"
 	"github.com/ethanpil/yamusi/internal/schedule"
 	"github.com/ethanpil/yamusi/internal/store"
@@ -48,6 +49,7 @@ type services struct {
 	search    api.SearchServices
 
 	announcements *announce.Service
+	tests         *receivertest.Service
 }
 
 // features lists the API's feature routes. The server and the OpenAPI document both use it, so
@@ -59,6 +61,7 @@ func (s services) features() []api.Feature {
 		api.Playback(s.player), api.Stations(s.radio), api.Playlists(s.playlists),
 		api.Scenes(s.scenes), api.Schedules(s.schedules), api.Backup(s.backup), api.Announcements(s.announcements),
 		api.Search(s.search),
+		api.ReceiverTest(s.tests),
 	}
 }
 
@@ -67,6 +70,7 @@ type app struct {
 	handler http.Handler
 	store   *store.Store
 	media   *media.Server
+	tests   *receivertest.Service
 	// background are jobs that run until their context ends.
 	background []func(context.Context)
 }
@@ -155,6 +159,10 @@ func newApp(ctx context.Context, cfg *config.Config, log *slog.Logger) (_ *app, 
 	if err != nil {
 		return nil, err
 	}
+	state.tests = receivertest.New(ctx, receivertest.Options{
+		Store: db, House: state.house, Player: state.player, Schedules: schedules, Media: mediaServer, Log: log, Version: version,
+		OnChange: func() { hub.Changed(model.TopicReceiverTest) }, OnState: hub.StateChanged,
+	})
 	handler, err := api.New(api.Options{
 		Store:   db,
 		Log:     log,
@@ -179,9 +187,10 @@ func newApp(ctx context.Context, cfg *config.Config, log *slog.Logger) (_ *app, 
 				Inputs: state.house.SearchInputs, Scenes: scenes.Search, Schedules: schedules.Search, Announcements: announcements.Search,
 				Now: schedules.Now,
 			},
+			tests: state.tests,
 			backup: newBackup(ctx, cfg, log, backupSources{
 				store: db, hub: hub, house: state.house, library: songs, playlists: playlists, stations: stations, scenes: scenes, schedules: schedules,
-				announcements: announcements,
+				announcements: announcements, tests: state.tests,
 			}),
 		}.features(),
 
@@ -191,7 +200,7 @@ func newApp(ctx context.Context, cfg *config.Config, log *slog.Logger) (_ *app, 
 	if err != nil {
 		return nil, fmt.Errorf("prepare the API: %w", err)
 	}
-	return &app{handler: handler, store: db, media: mediaServer, background: []func(context.Context){
+	return &app{handler: handler, store: db, media: mediaServer, tests: state.tests, background: []func(context.Context){
 		hub.Run, songs.Library.Run, songs.Artwork.Run, announcements.Run,
 		func(ctx context.Context) { runMusic(ctx, state, schedules, mediaServer, log) },
 	}}, nil
@@ -206,7 +215,10 @@ func runMusic(ctx context.Context, state *liveState, schedules *schedule.Service
 	var running sync.WaitGroup
 	running.Go(func() { state.house.Run(houseCtx) })
 	running.Go(func() { schedules.Run(ctx) })
+	var testing sync.WaitGroup
+	testing.Go(func() { state.tests.Run(ctx) })
 	state.player.Run(ctx)
+	testing.Wait() // A test still needs the house, to restore the receivers.
 	// Radio streams never end by themselves, and would hold up the shutdown.
 	if err := mediaServer.Close(); err != nil {
 		log.Warn("couldn't stop media cleanly", "error", err)

@@ -25,6 +25,11 @@ const (
 // isn't running or a receiver doesn't answer when the time is up, the zones go off later, but not after half an hour.
 // Playing something there or turning them on in the meantime ends that.
 func (h *House) SetSleep(ctx context.Context, zoneIDs []string, minutes int) error {
+	done, err := h.command()
+	if err != nil {
+		return err
+	}
+	defer done()
 	if minutes < 0 || minutes > maxSleep {
 		return invalid("choose at most %s hours", strconv.Itoa(maxSleep/60))
 	}
@@ -81,7 +86,7 @@ func (h *House) clearOwnTimers(ctx context.Context, zones []string) {
 
 // runSleepTimers turns zones off when their time is up. Zones with the same time go off together.
 func (h *House) runSleepTimers(ctx context.Context) {
-	for {
+	for h.awaitOpen(ctx) == nil {
 		now := h.now()
 		var next time.Time
 		up := map[string]time.Time{}
@@ -149,7 +154,7 @@ func (h *House) forgetTimers(ctx context.Context, on map[string]bool) {
 // stays until its zone is off, so that a restart in between doesn't lose it.
 func (h *House) fallAsleep(ctx context.Context, timers map[string]time.Time) {
 	begin, wait, again := h.now(), h.pace.retry, false
-	for {
+	for h.awaitOpen(ctx) == nil {
 		ready, silent := h.drowsyZones(ctx, timers, again)
 		switch {
 		case len(ready)+len(silent) == 0:

@@ -401,7 +401,7 @@ func (o *Restored) note(zones []string, result *Result, err error) error {
 		return nil
 	}
 	switch {
-	case errors.Is(err, ErrSuperseded), errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+	case errors.Is(err, ErrSuperseded), errors.Is(err, ErrTesting), errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		return err
 	case err != nil:
 		// Such as a receiver that is off. The others can still go back.
@@ -466,6 +466,11 @@ func (h *House) restoreTuners(ctx context.Context, req RestoreRequest, zones []S
 
 // RestoreVolumes gives zones that are on their volume and mute back, and changes nothing else about them.
 func (h *House) RestoreVolumes(ctx context.Context, zones []SavedZone) {
+	done, err := h.job()
+	if err != nil {
+		return
+	}
+	defer done()
 	for _, z := range zones {
 		h.mu.Lock()
 		d, state := h.zoneState(z.ID)
@@ -480,7 +485,7 @@ func (h *House) RestoreVolumes(ctx context.Context, zones []SavedZone) {
 			}
 		}
 		if state.status.Mute != nil && *state.status.Mute != z.Muted {
-			if err := h.SetMute(ctx, []string{z.ID}, z.Muted); err != nil {
+			if err := h.setMute(ctx, []string{z.ID}, z.Muted); err != nil {
 				h.log.Warn("couldn't restore mute", "zone", z.ID, "error", err)
 			}
 		}
@@ -490,6 +495,11 @@ func (h *House) RestoreVolumes(ctx context.Context, zones []SavedZone) {
 // RestoreVolume sets a zone back to the volume and mute in was, unless they aren't as in set anymore, because then
 // somebody else changed them. done is false while the zone is off or offline, because it takes no volume then.
 func (h *House) RestoreVolume(ctx context.Context, was, set SavedZone) (done bool, err error) {
+	end, err := h.job()
+	if err != nil {
+		return false, err
+	}
+	defer end()
 	h.mu.Lock()
 	d, state := h.zoneState(was.ID)
 	if d == nil {
@@ -516,7 +526,7 @@ func (h *House) RestoreVolume(ctx context.Context, was, set SavedZone) (done boo
 		}
 	}
 	if is := now.Zones[0].Muted; is == set.Muted && is != was.Muted {
-		return true, h.SetMute(ctx, []string{was.ID}, was.Muted)
+		return true, h.setMute(ctx, []string{was.ID}, was.Muted)
 	}
 	return true, nil
 }

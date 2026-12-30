@@ -29,6 +29,7 @@ export type PlaylistImport = Schemas['PlaylistImport'];
 export type QueueInfo = Schemas['QueueInfo'];
 export type QueueItem = Schemas['QueueItem'];
 export type Receiver = Schemas['Receiver'];
+export type ReceiverTest = Schemas['ReceiverTest'];
 export type RestoreResult = Schemas['RestoreResult'];
 export type Resumable = Schemas['Resumable'];
 export type ScanProgress = Schemas['ScanProgress'];
@@ -47,6 +48,9 @@ export type SoundControl = Schemas['SoundControl'];
 export type State = Schemas['State'];
 export type Station = Schemas['Station'];
 export type Stream = Schemas['Stream'];
+export type TestResult = Schemas['TestResult'];
+/** What every page needs to know about a receiver test. */
+export type TestState = Schemas['TestState'];
 export type Track = Schemas['Track'];
 export type TunerState = Schemas['TunerState'];
 export type Weekday = NonNullable<SchedulePlan['weekdays']>[number];

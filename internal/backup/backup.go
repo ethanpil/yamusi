@@ -34,6 +34,8 @@ type Options struct {
 	FindSongs func(ctx context.Context, wanted []playlist.Wanted) ([]string, error)
 	// Parts are restored in this order.
 	Parts []Part
+	// Hold keeps others away during a restore until release, or refuses it. It may be nil.
+	Hold func() (release func(), err error)
 }
 
 // Service writes and restores backups. It is safe for concurrent use.
@@ -137,6 +139,13 @@ func (s *Service) Restore(ctx context.Context, file *os.File) (model.RestoreResu
 		return result, fmt.Errorf("restore a backup: %w: another restore is running. Try again in a minute", store.ErrInvalid)
 	}
 	defer s.restoring.Unlock()
+	if s.Hold != nil {
+		release, err := s.Hold()
+		if err != nil {
+			return result, fmt.Errorf("restore a backup: %w", err)
+		}
+		defer release()
+	}
 	a, err := openArchive(file)
 	if err != nil {
 		return result, s.failed(err)

@@ -340,9 +340,11 @@ func (p *Player) offer(copied *stream, why string) {
 		return same
 	})
 	p.parked = slices.Insert(p.parked, 0, &parked{stream: copied, reason: why, at: p.now()})
-	for len(p.parked) > maxParked {
-		p.forget(p.parked[maxParked])
-		p.parked = p.parked[:maxParked]
+	if len(p.parked) > p.room {
+		for _, old := range p.parked[p.room:] {
+			p.forget(old)
+		}
+		p.parked = slices.Delete(p.parked, p.room, len(p.parked))
 	}
 	p.save(copied, true)
 }

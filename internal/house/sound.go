@@ -267,6 +267,11 @@ func (h *House) Sound(zoneID string) ([]model.SoundControl, error) {
 // slider. While a request is on its way, only the latest value for the same setting counts. It is sent even if ctx ends,
 // because those before it have given up for it.
 func (h *House) SetSound(ctx context.Context, zoneID, controlID string, value any) error {
+	done, err := h.command()
+	if err != nil {
+		return err
+	}
+	defer done()
 	d, key, err := h.findZone(zoneID)
 	if err != nil {
 		return err

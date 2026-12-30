@@ -99,6 +99,9 @@ func (m *Moment) zones() []string {
 // Undo puts the zones of an action back: power, inputs, links, the tuner, queue, position, and the volumes that it set. Zones that someone changed since
 // then stay as they are.
 func (p *Player) Undo(ctx context.Context, id string) (*Outcome, error) {
+	if err := p.available(); err != nil {
+		return nil, err
+	}
 	p.mu.Lock()
 	p.forgetUndos()
 	i := slices.IndexFunc(p.undos, func(u *undo) bool { return u.id == id })

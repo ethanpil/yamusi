@@ -55,6 +55,9 @@ const restartAfter = 3 * time.Second
 //
 // Resuming where nothing plays goes on with what gave way there last.
 func (p *Player) Control(ctx context.Context, req ControlRequest) (*Outcome, error) {
+	if err := p.available(); err != nil {
+		return nil, err
+	}
 	if !slices.Contains(commands, req.Command) {
 		return nil, invalid("choose what to do")
 	}

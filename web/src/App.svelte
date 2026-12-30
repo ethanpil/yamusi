@@ -69,7 +69,7 @@
 {:else if session.status === 'unreachable'}
   <Unreachable />
 {:else if session.status === 'ready'}
-  <Shell {nav} path={router.path} connection={live.status} {hint} {toasts}>
+  <Shell {nav} path={router.path} connection={live.status} test={house.test} {hint} {toasts}>
     {#if found}
       <found.page.component params={found.params} />
     {:else if !goal}

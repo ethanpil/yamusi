@@ -13,21 +13,21 @@ import (
 func (c *checker) testLink(ctx context.Context, playing []*device) {
 	leader, client := linkable(playing)
 	if leader == nil {
-		c.test(ctx, "Linking", "Link two receivers", func(context.Context) (string, error) {
+		c.test(ctx, subject{label: "Linking"}, "Link two receivers", func(context.Context) (string, error) {
 			return "", skipError("it needs two receivers that play music and can be linked")
 		})
 		return
 	}
-	subject := leader.label + " with " + client.label
+	both := subject{leader.label + " with " + client.label, []string{leader.info.DeviceID, client.info.DeviceID}}
 	c.printf("Linking can take %.0f minutes.\n", c.pace.link.Minutes())
-	linked := c.test(ctx, subject, "Link them", func(ctx context.Context) (string, error) {
+	linked := c.test(ctx, both, "Link them", func(ctx context.Context) (string, error) {
 		return c.link(ctx, leader, client)
 	})
 	if linked {
-		c.listen(ctx, subject, "In sync", "Do both receivers play the beeps together, without an echo?",
+		c.listen(ctx, both, "In sync", c.words.Together,
 			"the receivers don't play together")
 	}
-	c.test(ctx, subject, "Unlink them", func(ctx context.Context) (string, error) {
+	c.test(ctx, both, "Unlink them", func(ctx context.Context) (string, error) {
 		for _, d := range []*device{leader, client} {
 			if err := c.leaveGroup(ctx, d); err != nil {
 				return "", err

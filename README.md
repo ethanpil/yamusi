@@ -147,8 +147,14 @@ The API is described in [`api/openapi.json`](api/openapi.json).
 
 ### Check your receivers
 
-This tests what your receivers really do. It plays beeps in Main, and asks what you hear. Stop yamusi first, because the test uses
-the same ports.
+This tests what your receivers really do. It plays quiet beeps, also in zones with do not disturb, and asks what you hear.
+
+Open **Settings** > **Receivers and zones**, and tap **Test receivers**. Music stops, and you can resume it afterward. Schedules and sleep
+timers that are due during the test come after it. A schedule that is more than 5 minutes late by then is left out.
+
+At the end, copy or download the report. It hides names, addresses, and serial numbers.
+
+If yamusi isn't installed or doesn't start, run the test as a command. Stop yamusi first, because both use the same ports.
 
 ```sh
 docker compose stop
@@ -156,7 +162,7 @@ docker compose run --rm yamusi check
 docker compose up -d
 ```
 
-The report hides names, addresses, and serial numbers unless you add `-verbose`.
+The report hides the same unless you add `-verbose`.
 
 ### Try yamusi without receivers
 
@@ -272,7 +278,7 @@ Run `docker exec yamusi yamusi reset-password`, or `yamusi reset-password` with 
 `YAMUSI_ADMIN_PASSWORD` is set, that is the password again.
 
 For other problems, [open an issue](https://github.com/ethanpil/yamusi/issues). Add the version, your receiver models, the
-output of `yamusi check`, and the log (`docker logs yamusi`). Logs can contain names and addresses from your network, so read them first.
+report of the receiver test, and the log (`docker logs yamusi`). Logs can contain names and addresses from your network, so read them first.
 
 ## Contributing
 

@@ -44,6 +44,8 @@ type claim struct {
 	asked *request
 	// resolve is that of the request. Only automation has house.ResolveAuto.
 	resolve string
+	// test is for the one that stops the music before a receiver test, when no other may begin.
+	test bool
 }
 
 // request is something that was asked for zones.
@@ -94,6 +96,11 @@ func (p *Player) begin(ctx context.Context, zones []string, c claim) (*action, e
 	a.stop = context.AfterFunc(p.base, func() { a.cancel(context.Canceled) }) //nolint:contextcheck // Run ends it, too.
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.suspended && !c.test {
+		a.stop()
+		a.cancel(house.ErrTesting)
+		return nil, house.ErrTesting
+	}
 	a.claims = p.claims(zones, c.keep)
 	if !c.polite {
 		if c.asked == nil {
@@ -121,7 +128,11 @@ func (p *Player) begin(ctx context.Context, zones []string, c claim) (*action, e
 		if !p.mustWait(a) {
 			break
 		}
-		if err := p.waitTurn(a.ctx); err != nil { //nolint:contextcheck // It comes from ctx.
+		err := p.waitTurn(a.ctx) //nolint:contextcheck // It comes from ctx.
+		if err == nil && p.suspended && !c.test {
+			err = house.ErrTesting
+		}
+		if err != nil {
 			p.leaveQueue(a)
 			return nil, err
 		}

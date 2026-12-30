@@ -12,6 +12,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"sync"
 	"time"
 
 	"github.com/ethanpil/yamusi/internal/musiccast/events"
@@ -49,6 +50,8 @@ type Options struct {
 	In      io.Reader
 	Out     io.Writer
 	Log     *slog.Logger
+	// Speed makes RunWith wait less. The default is 1. Only tests change it, for receivers that play faster, too.
+	Speed float64
 }
 
 // pace holds how long things may take. Tests shorten it.
@@ -68,22 +71,42 @@ type pace struct {
 	link time.Duration
 	// restore is for putting back one receiver. It includes link, because linking can't be stopped halfway.
 	restore time.Duration
+	// hurry is for putting back all receivers when the server ends. Docker waits 10 seconds in total.
+	hurry time.Duration
+}
+
+func (p pace) faster(speed float64) pace {
+	if speed == 0 {
+		return p
+	}
+	for _, d := range []*time.Duration{&p.poll, &p.wake, &p.react, &p.start, &p.hold, &p.link, &p.restore} {
+		*d = time.Duration(float64(*d) / speed)
+	}
+	return p
 }
 
 var realPace = pace{
 	poll: 500 * time.Millisecond, wake: 30 * time.Second, react: 10 * time.Second, start: 30 * time.Second,
-	short: 15 * time.Second, hold: 3 * time.Second, link: 3 * time.Minute, restore: 5 * time.Minute,
+	short: 15 * time.Second, hold: 3 * time.Second, link: 3 * time.Minute, restore: 5 * time.Minute, hurry: 6 * time.Second,
 }
 
 // checker is one run.
 type checker struct {
-	options Options
-	pace    pace
-	ask     func(ctx context.Context, question string) (answer, error)
-	music   *musicServer
-	events  *eventLog
-	devices []*device
-	report  report
+	options  Options
+	pace     pace
+	ask      func(ctx context.Context, question string) (Answer, error)
+	words    Words
+	observer Observer
+	music    *sounds
+	events   *eventLog
+	devices  []*device
+	// models counts the receivers of each model.
+	models map[string]int
+	// hurry is nil or Parts.Hurry.
+	hurry context.Context //nolint:containedctx // As there.
+
+	mu     sync.Mutex // It guards the results, because receivers can be restored at the same time.
+	report report
 }
 
 // Run finds the receivers, asks before it makes a sound, runs the tests, puts everything back, and
@@ -97,9 +120,9 @@ func Run(ctx context.Context, options Options) error {
 }
 
 func newChecker(options Options, p pace) *checker {
-	c := &checker{options: options, pace: p, report: report{version: options.Version}}
+	c := &checker{options: options, pace: p, words: commandWords, observer: quietObserver{}, report: report{version: options.Version}}
 	if options.Yes {
-		c.ask = func(context.Context, string) (answer, error) { return unanswered, nil }
+		c.ask = func(context.Context, string) (Answer, error) { return Unanswered, nil }
 	} else {
 		c.ask = newConsole(options.In, options.Out).ask
 	}
@@ -111,7 +134,7 @@ func (c *checker) run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	c.music = music
+	c.music = music.sounds
 	defer music.close()
 	stop := c.listenForEvents(ctx)
 	defer stop()
@@ -124,9 +147,9 @@ func (c *checker) run(ctx context.Context) error {
 		switch ok, err := c.ask(ctx, "Start?"); {
 		case err != nil:
 			return err
-		case ok == unanswered:
+		case ok == Unanswered:
 			return errors.New("nobody answers. Use --yes to run without questions")
-		case ok == no:
+		case ok == No:
 			return nil
 		}
 	}
@@ -147,7 +170,7 @@ func (c *checker) introduce() {
 	c.printf(`
 This plays quiet beeps on all of them for several minutes. It stops music that plays now, and turns
 off zones that would play along. At the end, it restores power, inputs, and volume.
-Stop yamusi first if it runs, and don't use the receivers during the test.
+Stop yamusi first if it runs, or start this test in its settings. Don't use the receivers during the test.
 
 `)
 }
@@ -156,7 +179,12 @@ Stop yamusi first if it runs, and don't use the receivers during the test.
 func (c *checker) testAll(ctx context.Context) {
 	var usable []*device
 	for _, d := range c.devices {
-		if c.test(ctx, d.label, "Read its state", func(ctx context.Context) (string, error) { return "", d.save(ctx) }) {
+		if c.require(ctx, about(d), "Read its state", func(ctx context.Context) (string, error) {
+			if err := d.save(ctx, c.words.Linked); err != nil {
+				return "", err
+			}
+			return "", c.observer.Saved(c.saved(d))
+		}) {
 			usable = append(usable, d)
 		}
 	}
@@ -165,7 +193,7 @@ func (c *checker) testAll(ctx context.Context) {
 	}()
 	var playing []*device
 	for _, d := range usable {
-		if !c.test(ctx, d.label, "Turn off what would play along", func(ctx context.Context) (string, error) { return "", c.quiet(ctx, d) }) {
+		if !c.test(ctx, about(d), "Turn off what would play along", func(ctx context.Context) (string, error) { return "", c.quiet(ctx, d) }) {
 			continue
 		}
 		c.testEvents(ctx, d)
@@ -179,52 +207,106 @@ func (c *checker) testAll(ctx context.Context) {
 	c.testLink(ctx, playing)
 }
 
+// restoreAll restores one receiver after the other. When the server is about to end, it does the rest at once.
 func (c *checker) restoreAll(ctx context.Context, devices []*device) {
-	for _, d := range devices {
-		// The limit is inside the test, because a test whose own context ends has no result.
-		c.test(ctx, d.label, "Put everything back", func(ctx context.Context) (string, error) {
-			limited, cancel := context.WithTimeout(ctx, c.pace.restore)
-			defer cancel()
-			err := c.restore(limited, d)
-			if err != nil && limited.Err() != nil {
-				err = problem{text: "it took too long. Check the receiver's power, inputs, and volume"}
-			}
-			return "", err
-		})
+	var hurry <-chan struct{}
+	limit, stop := context.WithCancel(ctx)
+	defer stop()
+	if c.hurry != nil {
+		hurry = c.hurry.Done()
+		defer context.AfterFunc(c.hurry, func() { //nolint:contextcheck // It ends with the server, unlike ctx.
+			_ = pause(limit, c.pace.hurry)
+			stop()
+		})()
 	}
+	var all sync.WaitGroup
+	for _, d := range devices {
+		done := make(chan struct{})
+		all.Go(func() {
+			defer close(done)
+			if c.putBack(ctx, limit, d) {
+				c.observer.Restored(d.info.DeviceID)
+			}
+		})
+		select {
+		case <-done:
+		case <-hurry:
+		}
+	}
+	all.Wait()
+}
+
+// putBack restores a receiver before limit ends.
+func (c *checker) putBack(ctx, limit context.Context, d *device) bool {
+	// The limit is inside the test, because a test whose own context ends has no result.
+	return c.test(ctx, about(d), StepRestore, func(ctx context.Context) (_ string, err error) {
+		limited, cancel := context.WithTimeout(ctx, c.pace.restore)
+		defer cancel()
+		defer context.AfterFunc(limit, cancel)()
+		defer func() { // The others still need to be restored.
+			if reason := recover(); reason != nil {
+				err = panicked(reason)
+				c.options.Log.Error("restoring a receiver panicked", "error", err)
+			}
+		}()
+		err = c.restore(limited, d)
+		if err != nil && limited.Err() != nil {
+			err = problem{text: "it took too long. Check the receiver's power, inputs, and volume"}
+		}
+		return "", err
+	})
 }
 
 // test runs one test and notes the result. It returns true if the test passed. When ctx ends, there is
 // no result.
-func (c *checker) test(ctx context.Context, subject, name string, run func(context.Context) (string, error)) bool {
+func (c *checker) test(ctx context.Context, what subject, name string, run func(context.Context) (string, error)) bool {
 	if ctx.Err() != nil {
 		return false
 	}
-	c.printf("%s: %s…\n", subject, name)
+	c.printf("%s: %s…\n", what.label, name)
+	step := Step{what.receivers, what.label, name}
+	c.observer.Begin(step)
 	detail, err := run(ctx)
 	if ctx.Err() != nil {
 		return false
 	}
-	r := result{subject: subject, name: name, outcome: passed, detail: detail}
+	r := result{subject: what.label, name: name, outcome: passed, detail: detail}
 	if err != nil {
 		r.outcome, r.detail = failed, c.explain(err)
 		if _, ok := errors.AsType[skipError](err); ok {
 			r.outcome = skipped
 		}
 	}
+	c.mu.Lock()
 	c.report.results = append(c.report.results, r)
+	c.mu.Unlock()
+	if err != nil {
+		c.options.Log.Info("a receiver test didn't pass", "test", name, "error", err)
+	}
+	c.observer.End(Result{step, r.outcome.word(), r.detail})
 	return r.outcome == passed
 }
 
+// require is test for what comes before all others. If it is skipped, so is the receiver.
+func (c *checker) require(ctx context.Context, what subject, name string, run func(context.Context) (string, error)) bool {
+	ok := c.test(ctx, what, name, run)
+	if !ok && ctx.Err() == nil {
+		c.mu.Lock()
+		c.report.untested++
+		c.mu.Unlock()
+	}
+	return ok
+}
+
 // listen asks what the person hears.
-func (c *checker) listen(ctx context.Context, subject, name, question, complaint string) {
-	c.test(ctx, subject, name, func(ctx context.Context) (string, error) {
+func (c *checker) listen(ctx context.Context, what subject, name, question, complaint string) {
+	c.test(ctx, what, name, func(ctx context.Context) (string, error) {
 		switch heard, err := c.ask(ctx, question); {
 		case err != nil:
 			return "", err
-		case heard == unanswered:
+		case heard == Unanswered:
 			return "", skipError("nobody listened")
-		case heard == no:
+		case heard == No:
 			return "", problem{text: complaint}
 		default:
 			return "", nil

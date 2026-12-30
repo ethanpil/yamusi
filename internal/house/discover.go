@@ -41,8 +41,15 @@ func (h *House) discover() {
 		}
 	}
 	h.goRun(func(ctx context.Context) {
-		for {
-			if err := h.finder.Watch(ctx, found(ctx)); err != nil && ctx.Err() == nil {
+		for h.awaitOpen(ctx) == nil {
+			open, stop := h.whileOpen(ctx)
+			err := h.finder.Watch(open, found(ctx))
+			interrupted := open.Err() != nil
+			stop()
+			if interrupted {
+				continue
+			}
+			if err != nil {
 				h.log.Debug("can't listen for receivers that come and go", "error", err)
 			}
 			if pause(ctx, h.pace.search) != nil {
@@ -51,9 +58,15 @@ func (h *House) discover() {
 		}
 	})
 	h.goRun(func(ctx context.Context) {
-		for {
-			devices, err := h.finder.Search(ctx, searchTime)
-			if err != nil && ctx.Err() == nil {
+		for h.awaitOpen(ctx) == nil {
+			open, stop := h.whileOpen(ctx)
+			devices, err := h.finder.Search(open, searchTime)
+			interrupted := open.Err() != nil
+			stop()
+			if interrupted {
+				continue
+			}
+			if err != nil {
 				h.log.Debug("the search for receivers failed", "error", err)
 			}
 			for _, device := range devices {
@@ -105,7 +118,7 @@ func (h *House) addFixed(ctx context.Context, host string, turn <-chan struct{},
 		await()
 		return h.adopt(ctx, found, bySettings)
 	}
-	for {
+	for h.awaitOpen(ctx) == nil {
 		online := false
 		if d, err := h.find(id); err == nil {
 			h.mu.Lock()
@@ -120,7 +133,7 @@ func (h *House) addFixed(ctx context.Context, host string, turn <-chan struct{},
 				wait = h.pace.retryMax // Somebody removed it.
 			case err == nil:
 				id, wait, reported = added, h.pace.retry, false
-			case ctx.Err() == nil && !reported:
+			case ctx.Err() == nil && !reported && !errors.Is(err, ErrTesting):
 				h.log.Warn("a receiver from the settings doesn't answer. Yamusi keeps trying", "host", host, "error", err)
 				reported = true
 			}
@@ -148,6 +161,9 @@ func (h *House) Add(ctx context.Context, host string) (model.Receiver, error) {
 	if err != nil {
 		if ctx.Err() != nil {
 			return model.Receiver{}, ctx.Err()
+		}
+		if errors.Is(err, ErrTesting) {
+			return model.Receiver{}, err
 		}
 		h.log.Info("couldn't add a receiver", "host", host, "error", err)
 		return model.Receiver{}, invalid("no MusicCast receiver answers there. Check the address and its power")
@@ -182,6 +198,11 @@ func (h *House) adopt(ctx context.Context, found upnp.Device, by origin) (string
 	if id := h.recognize(host, found.AVTransport); id != "" {
 		return id, nil
 	}
+	done, err := h.job()
+	if err != nil {
+		return "", err
+	}
+	defer done()
 	if err := h.adopting.take(ctx); err != nil {
 		return "", err
 	}
@@ -293,6 +314,11 @@ func (h *House) turnAt(ctx context.Context, host string) (release func(), err er
 
 // describe asks for a receiver's UPnP description.
 func (h *House) describe(ctx context.Context, host string) (upnp.Device, error) {
+	done, err := h.job()
+	if err != nil {
+		return upnp.Device{}, err
+	}
+	defer done()
 	release, err := h.turnAt(ctx, host)
 	if err != nil {
 		return upnp.Device{}, err
@@ -342,6 +368,11 @@ func (h *House) Forget(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
+	done, err := h.command()
+	if err != nil {
+		return err
+	}
+	defer done()
 	if err := h.reporting.take(ctx); err != nil {
 		return err
 	}
@@ -375,7 +406,12 @@ func (h *House) Forget(ctx context.Context, id string) error {
 
 // Search looks for receivers now and adds new ones. It takes a few seconds, and works without Discovery, too.
 func (h *House) Search(ctx context.Context) error {
+	done, err := h.job()
+	if err != nil {
+		return err
+	}
 	devices, err := h.finder.Search(ctx, searchTime)
+	done()
 	if err != nil {
 		return err
 	}

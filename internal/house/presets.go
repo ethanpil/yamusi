@@ -68,6 +68,11 @@ func (h *House) Preset(ctx context.Context, id string) (receiverID string, prese
 
 // RecallPreset plays a preset in the zone that leads a route, whose input must be the preset's.
 func (h *House) RecallPreset(ctx context.Context, zoneID string, number int) error {
+	done, err := h.command()
+	if err != nil {
+		return err
+	}
+	defer done()
 	d, key, err := h.findZone(zoneID)
 	if err != nil {
 		return err
@@ -99,6 +104,11 @@ var errEmptyPreset = invalid("this preset is empty. Choose another one")
 
 // StorePreset stores what a receiver plays by itself under a number, and replaces what was there.
 func (h *House) StorePreset(ctx context.Context, receiverID string, number int) error {
+	done, err := h.command()
+	if err != nil {
+		return err
+	}
+	defer done()
 	d, count, err := h.findPresets(receiverID)
 	if err != nil {
 		return err

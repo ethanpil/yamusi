@@ -62,7 +62,7 @@ func checkerFor(t *testing.T, receivers ...*sim.Receiver) (*checker, *bytes.Buff
 		options.Hosts = append(options.Hosts, r.Addr())
 	}
 	c := newChecker(options, testPace)
-	c.ask = func(context.Context, string) (answer, error) { return yes, nil }
+	c.ask = func(context.Context, string) (Answer, error) { return Yes, nil }
 	return c, &out
 }
 
@@ -134,12 +134,12 @@ func TestEverythingWorks(t *testing.T) {
 	restored := before(t, a6a, s602)
 	c, out := checkerFor(t, a6a, s602)
 	questions := 0
-	c.ask = func(_ context.Context, question string) (answer, error) {
+	c.ask = func(_ context.Context, question string) (Answer, error) {
 		if question == "Start?" {
 			if len(a6a.CallsTo("main/setPower"))+len(s602.CallsTo("main/setPower")) > 0 {
 				t.Error("it changed something before the person agreed")
 			}
-			return yes, nil
+			return Yes, nil
 		}
 		questions++
 		main := a6a.State().Zone(yxc.ZoneMain)
@@ -163,7 +163,7 @@ func TestEverythingWorks(t *testing.T) {
 				t.Errorf("%q: the zones hear %q", question, heard)
 			}
 		}
-		return yes, nil
+		return Yes, nil
 	}
 	if err := c.run(t.Context()); err != nil {
 		t.Errorf("%v\n%s", err, out)
@@ -210,11 +210,11 @@ func TestMisbehavingReceivers(t *testing.T) {
 	s602.Refuse("system/setPartyVolume", yxc.CodeInvalidRequest, -1)
 	c, out := checkerFor(t, a6a, s602)
 	c.pace.react, c.pace.start, c.pace.link = time.Second, 3*time.Second, time.Second
-	c.ask = func(_ context.Context, question string) (answer, error) {
+	c.ask = func(_ context.Context, question string) (Answer, error) {
 		if strings.Contains(question, "Zone 2") {
-			return no, nil
+			return No, nil
 		}
-		return yes, nil
+		return Yes, nil
 	}
 	err := c.run(t.Context())
 	if err == nil || !strings.Contains(err.Error(), "failed") {
@@ -254,11 +254,11 @@ func TestStoppingPutsEverythingBack(t *testing.T) {
 			c, _ := checkerFor(t, a6a, s602)
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
-			c.ask = func(ctx context.Context, question string) (answer, error) {
+			c.ask = func(ctx context.Context, question string) (Answer, error) {
 				if strings.HasPrefix(question, moment) {
 					cancel()
 				}
-				return yes, ctx.Err()
+				return Yes, ctx.Err()
 			}
 			_ = c.run(ctx)
 			wantOutcomes(t, c, map[string]outcome{"Put everything back": passed})
@@ -364,10 +364,10 @@ func TestLinkedReceiversAreLeftAlone(t *testing.T) {
 func TestDecliningChangesNothing(t *testing.T) {
 	a6a, _ := home(t)
 	a6a.ForgetCalls()
-	for name, a := range map[string]answer{"no": no, "nobody": unanswered} {
+	for name, a := range map[string]Answer{"no": No, "nobody": Unanswered} {
 		c, _ := checkerFor(t, a6a)
-		c.ask = func(context.Context, string) (answer, error) { return a, nil }
-		if err := c.run(t.Context()); (err != nil) != (a == unanswered) {
+		c.ask = func(context.Context, string) (Answer, error) { return a, nil }
+		if err := c.run(t.Context()); (err != nil) != (a == Unanswered) {
 			t.Errorf("%s: got error %v", name, err)
 		}
 	}
@@ -408,7 +408,7 @@ func TestVerboseNamesReceivers(t *testing.T) {
 	a6a, _ := home(t)
 	c, out := checkerFor(t, a6a)
 	c.options.Verbose = true
-	c.ask = func(context.Context, string) (answer, error) { return no, nil }
+	c.ask = func(context.Context, string) (Answer, error) { return No, nil }
 	if err := c.run(t.Context()); err != nil {
 		t.Error(err)
 	}

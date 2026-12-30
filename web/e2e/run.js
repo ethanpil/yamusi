@@ -750,6 +750,42 @@ const steps = {
     await page.getByRole('link', { name: 'Library' }).click();
   },
 
+  'tests receivers, refuses commands meanwhile, and gives the music back': async () => {
+    const { now } = await hears('Kitchen');
+    await page.getByRole('link', { name: 'Settings' }).click();
+    await page.getByRole('link', { name: /Receivers and zones/ }).click();
+    await button('Test receivers').click();
+    await button('Start test').click();
+    const asks = page.getByRole('heading', { name: /^Do you hear quiet beeps in / });
+    await asks.waitFor({ timeout: 60_000 });
+
+    await page.getByRole('link', { name: 'Home', exact: true }).click();
+    await page.getByText('The receiver test has a question.').waitFor();
+    await page.getByRole('button', { name: /^Resume / }).click();
+    await page.getByText('A receiver test is running. Stop it, or wait until it ends.').waitFor();
+    await page.getByRole('link', { name: 'Answer' }).click();
+    await button('Yes').click();
+    await asks.waitFor({ state: 'detached' });
+    await page.reload(); // The server knows everything.
+    await page.locator('main').getByText('Hear it').waitFor();
+
+    await button('Stop test').click();
+    await page.getByRole('heading', { name: 'Test stopped' }).waitFor({ timeout: 30_000 });
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      button('Download report').click(),
+    ]);
+    assert.equal(download.suggestedFilename(), 'yamusi-receiver-test.txt');
+    const report = await readFile(await download.path(), 'utf8');
+    assert.match(report, /pass +Hear it/);
+    assert.doesNotMatch(report, /127\.0\.0|Kitchen|Living room/);
+    await button('Copy report').click();
+    await page.getByText('Report copied').waitFor();
+    await page.locator('main').getByRole('button', { name: /^Resume / }).click();
+    await until(async () => (await hears('Kitchen'))?.now.album === now.album, 'the music after the test');
+    await page.getByRole('link', { name: 'Library' }).click();
+  },
+
   'returns to the same place with Back': async () => {
     await page.setViewportSize({ width: 1100, height: 420 });
     const main = page.locator('main');
@@ -778,7 +814,7 @@ const steps = {
     phone.setDefaultTimeout(15_000);
     page = await open(phone);
     const paths = ['/', '/library/albums', '/library/songs', '/playlists', '/radio', '/radio/tuner', '/queue'];
-    for (const path of [...paths, '/inputs', '/scenes', '/schedules', '/announcements', '/settings', '/settings/backup']) {
+    for (const path of [...paths, '/inputs', '/scenes', '/schedules', '/announcements', '/settings', '/settings/backup', '/settings/receivers/test']) {
       await page.goto(yamusi.url + path);
       await page.getByRole('heading', { level: 1 }).waitFor();
       const extra = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);

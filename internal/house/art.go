@@ -59,6 +59,13 @@ func (h *House) Art(ctx context.Context, receiverID string) (Picture, error) {
 	if last.Version == version {
 		return last, nil
 	}
+	if own {
+		leave, err := h.enter()
+		if err != nil {
+			return Picture{}, fmt.Errorf("%w: %w", err, store.ErrNotFound)
+		}
+		defer leave()
+	}
 	picture, err := fetchArt(ctx, address, own)
 	if err != nil {
 		if ctx.Err() != nil {

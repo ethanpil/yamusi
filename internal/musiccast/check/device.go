@@ -27,6 +27,8 @@ type device struct {
 
 	// before is what restore goes back to.
 	before map[string]*yxc.ZoneStatus
+	// limits are Target.Limits.
+	limits map[string]int
 	party  bool
 	// played is true once the receiver was given test music.
 	played bool
@@ -58,32 +60,38 @@ func (c *checker) findReceivers(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	ids, models := map[string]bool{}, map[string]int{}
+	ids := map[string]bool{}
 	for _, f := range found {
-		d := &device{
-			Device:    f,
-			client:    yxc.New(f.Address(), yxc.WithEventPort(c.events.port)),
-			transport: upnp.NewTransport(f.AVTransport),
-		}
-		if d.info, err = d.client.GetDeviceInfo(ctx); err != nil {
-			return fmt.Errorf("identify a receiver: %w", err)
+		d, err := c.identify(ctx, f)
+		if err != nil {
+			return err
 		}
 		if ids[d.info.DeviceID] {
 			continue // Two of the given hosts lead to the same receiver.
 		}
 		ids[d.info.DeviceID] = true
-		if d.features, err = d.client.GetFeatures(ctx); err != nil {
-			return fmt.Errorf("read what %s can do: %w", d.info.Model, err)
-		}
-		models[d.info.Model]++
-		d.label = d.info.Model
-		if n := models[d.info.Model]; n > 1 {
-			d.label = fmt.Sprintf("%s (%d)", d.info.Model, n)
-		}
+		d.label = c.label(d.info.Model)
 		c.devices = append(c.devices, d)
 		c.report.receivers = append(c.report.receivers, d.describe(c.options.Verbose))
 	}
 	return nil
+}
+
+// identify asks a receiver what it is and what it can do.
+func (c *checker) identify(ctx context.Context, f upnp.Device) (*device, error) {
+	d := &device{
+		Device:    f,
+		client:    yxc.New(f.Address(), yxc.WithEventPort(c.events.port)),
+		transport: upnp.NewTransport(f.AVTransport),
+	}
+	var err error
+	if d.info, err = d.client.GetDeviceInfo(ctx); err != nil {
+		return nil, fmt.Errorf("identify a receiver: %w", err)
+	}
+	if d.features, err = d.client.GetFeatures(ctx); err != nil {
+		return nil, fmt.Errorf("read what %s can do: %w", d.info.Model, err)
+	}
+	return d, nil
 }
 
 func (c *checker) locate(ctx context.Context) ([]upnp.Device, error) {
@@ -117,14 +125,14 @@ func (d *device) zoneWith(ok func(*yxc.ZoneFeatures) bool) (string, bool) {
 	return "", false
 }
 
-// save remembers what restore goes back to.
-func (d *device) save(ctx context.Context) error {
+// save remembers what restore goes back to. linked says why a linked receiver is left out.
+func (d *device) save(ctx context.Context, linked string) error {
 	group, err := d.client.GetDistributionInfo(ctx)
 	if err != nil {
 		return err
 	}
 	if group.InGroup() {
-		return skipError("it is linked. Unlink it in Yamaha's app, then run this again")
+		return skipError(linked)
 	}
 	if d.party, err = d.partyMode(ctx); err != nil {
 		return err
@@ -186,7 +194,7 @@ func (c *checker) endParty(ctx context.Context, d *device) error {
 		}
 		was.Input = status.Input
 	}
-	return nil
+	return c.observer.Saved(c.saved(d))
 }
 
 func (c *checker) setParty(ctx context.Context, d *device, on bool) error {
@@ -244,7 +252,11 @@ func (c *checker) prepare(ctx context.Context, d *device, zone, input string) er
 func (c *checker) testVolume(d *device, zone string) int {
 	features, _ := d.features.Zone(zone)
 	limits, _ := features.Range(yxc.FuncVolume)
-	volume := int(limits.Min + (limits.Max-limits.Min)*float64(c.options.Volume)/100)
+	percent := c.options.Volume
+	if limit, ok := d.limits[zone]; ok {
+		percent = min(percent, limit)
+	}
+	volume := int(limits.Min + (limits.Max-limits.Min)*float64(percent)/100)
 	if limit := d.before[zone].MaxVolume; limit != nil {
 		volume = min(volume, *limit)
 	}

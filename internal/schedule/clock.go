@@ -77,6 +77,10 @@ func (s *Service) pause() time.Duration {
 
 // tick does what is due now. Starts and ends go on by themselves, as jobs.
 func (s *Service) tick(ctx context.Context) {
+	if s.clock.take(ctx) != nil {
+		return
+	}
+	defer s.clock.release()
 	s.checkClock(ctx)
 	due := s.due(ctx)
 	// Only runs that stand still now fit the state that is read next. The others would seem to be changed by people.

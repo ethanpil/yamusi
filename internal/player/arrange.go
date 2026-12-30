@@ -22,6 +22,9 @@ type ArrangeRequest struct {
 
 // Arrange is for scenes that play nothing. Play does the same for those that do.
 func (p *Player) Arrange(ctx context.Context, req ArrangeRequest) (*Outcome, error) {
+	if err := p.available(); err != nil {
+		return nil, err
+	}
 	volumes := p.withoutOff(req.Volumes)
 	if len(req.Off) == 0 {
 		out := &Outcome{}

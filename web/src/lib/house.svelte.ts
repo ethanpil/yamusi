@@ -26,6 +26,8 @@ export class House {
   streams = $derived(this.#state.streams);
   resumable = $derived(this.#state.resumable);
   notices = $derived(this.#state.notices);
+  /** Only there while receivers are tested. */
+  test = $derived(this.#state.test);
 
   /** Every zone, in the order of the list. */
   zones: Zone[] = $derived(this.receivers.flatMap((receiver) => receiver.zones));

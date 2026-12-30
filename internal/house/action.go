@@ -48,6 +48,10 @@ func (h *House) begin(ctx context.Context, zones []string, polite bool) *action 
 	a.stop = context.AfterFunc(h.base, func() { a.cancel(context.Canceled) }) //nolint:contextcheck // Run ends it, too.
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if h.gate.phase != phaseOpen || h.gate.held {
+		a.cancel(ErrTesting) // survey returns it.
+		return a
+	}
 	for other := range h.actions {
 		if overlap(other.zones, zones) {
 			other.hurry()
@@ -145,6 +149,9 @@ func (a *action) survey(zones []string) (*world, error) {
 		}
 	}
 	for {
+		if a.ctx.Err() != nil {
+			return nil, context.Cause(a.ctx)
+		}
 		ids = w.withPartners(ids)
 		if _, err := a.claim(ids); err != nil {
 			return nil, err

@@ -53,6 +53,9 @@ type TuneRequest struct {
 // Tune changes what a tuner plays. All zones that hear it get the same, so if some of them aren't selected, it asks first.
 // If a selected zone doesn't hear the tuner yet, this is like Play.
 func (p *Player) Tune(ctx context.Context, req TuneRequest) (*Outcome, error) {
+	if err := p.available(); err != nil {
+		return nil, err
+	}
 	program, err := p.tuneIn(ctx, req.ReceiverID, req.Tuning)
 	if err != nil {
 		return nil, err

@@ -148,6 +148,8 @@ type State struct {
 	Streams   []Stream    `json:"streams"`
 	Resumable []Resumable `json:"resumable"`
 	Notices   []Notice    `json:"notices"`
+	// Test is set during a receiver test. Then, nobody can control the zones.
+	Test *TestState `json:"test,omitempty" doc:"Set during a receiver test, when nobody can control the zones"`
 }
 
 // Group is a saved set of zones.
@@ -396,6 +398,7 @@ const (
 	TopicAnnouncements = "announcements"
 	TopicScenes        = "scenes"
 	TopicSchedules     = "schedules"
+	TopicReceiverTest  = "receiver-test"
 )
 
 // Changed tells clients that a list or setting they may have loaded is out of date.

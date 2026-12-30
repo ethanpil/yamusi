@@ -266,6 +266,11 @@ func (h *House) CheckTuning(ctx context.Context, receiverID string, t Tuning) er
 // Tune changes what the tuner of a receiver plays, in all zones that hear it. It asks nothing: whoever calls it knows
 // who listens. One of the receiver's zones must be on the tuner.
 func (h *House) Tune(ctx context.Context, receiverID string, t Tuning) error {
+	done, err := h.command()
+	if err != nil {
+		return err
+	}
+	defer done()
 	if err := h.CheckTuning(ctx, receiverID, t); err != nil {
 		return err
 	}
@@ -340,6 +345,11 @@ var errNoTuner = invalid("choose the tuner in this zone first")
 
 // SwitchTunerPreset goes to the next or previous stored station, in all zones that hear the tuner.
 func (h *House) SwitchTunerPreset(ctx context.Context, receiverID string, next bool) error {
+	done, err := h.command()
+	if err != nil {
+		return err
+	}
+	defer done()
 	d, _, err := h.findTuner(receiverID)
 	if err != nil {
 		return err
@@ -351,6 +361,11 @@ func (h *House) SwitchTunerPreset(ctx context.Context, receiverID string, next b
 
 // StoreTunerPreset stores what the tuner plays under a number, and replaces what was there.
 func (h *House) StoreTunerPreset(ctx context.Context, receiverID string, number int) error {
+	done, err := h.command()
+	if err != nil {
+		return err
+	}
+	defer done()
 	d, f, err := h.findTuner(receiverID)
 	if err != nil {
 		return err

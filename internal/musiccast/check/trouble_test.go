@@ -14,12 +14,12 @@ import (
 )
 
 // when runs do before it answers the question that starts with the text. It says yes to all.
-func when(question string, do func()) func(context.Context, string) (answer, error) {
-	return func(ctx context.Context, q string) (answer, error) {
+func when(question string, do func()) func(context.Context, string) (Answer, error) {
+	return func(ctx context.Context, q string) (Answer, error) {
 		if strings.HasPrefix(q, question) {
 			do()
 		}
-		return yes, ctx.Err()
+		return Yes, ctx.Err()
 	}
 }
 

@@ -6,6 +6,7 @@ import (
 	"github.com/ethanpil/yamusi/internal/house"
 	"github.com/ethanpil/yamusi/internal/model"
 	"github.com/ethanpil/yamusi/internal/player"
+	"github.com/ethanpil/yamusi/internal/receivertest"
 	"github.com/ethanpil/yamusi/internal/store"
 )
 
@@ -15,6 +16,7 @@ type liveState struct {
 	store  *store.Store
 	house  *house.House
 	player *player.Player
+	tests  *receivertest.Service
 }
 
 func (s *liveState) read(ctx context.Context) (model.State, error) {
@@ -22,7 +24,7 @@ func (s *liveState) read(ctx context.Context) (model.State, error) {
 	if err != nil {
 		return model.State{}, err
 	}
-	state := model.State{Receivers: s.house.Receivers(), Groups: groups}
+	state := model.State{Receivers: s.house.Receivers(), Groups: groups, Test: s.tests.State()}
 	err = s.player.Describe(ctx, &state)
 	return state, err
 }

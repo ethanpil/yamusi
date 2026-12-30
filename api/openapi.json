@@ -243,6 +243,29 @@
         ],
         "type": "object"
       },
+      "Answer-receiver-testRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "answer": {
+            "enum": [
+              "yes",
+              "no",
+              "nobody"
+            ],
+            "type": "string"
+          },
+          "questionId": {
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "questionId",
+          "answer"
+        ],
+        "type": "object"
+      },
       "Artist": {
         "additionalProperties": false,
         "properties": {
@@ -1968,6 +1991,77 @@
         ],
         "type": "object"
       },
+      "ReceiverTest": {
+        "additionalProperties": false,
+        "properties": {
+          "current": {
+            "$ref": "#/components/schemas/TestStep",
+            "description": "What it does right now"
+          },
+          "endedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "outcome": {
+            "description": "Set when it is done",
+            "enum": [
+              "passed",
+              "problems",
+              "stopped",
+              "failed"
+            ],
+            "type": "string"
+          },
+          "problem": {
+            "description": "Why it stopped or failed, for people",
+            "type": "string"
+          },
+          "question": {
+            "$ref": "#/components/schemas/TestQuestion",
+            "description": "Set while it waits for an answer"
+          },
+          "receivers": {
+            "items": {
+              "$ref": "#/components/schemas/TestReceiver"
+            },
+            "type": "array"
+          },
+          "report": {
+            "description": "Plain text without names, addresses, or IDs. Set when it is done",
+            "type": "string"
+          },
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/TestResult"
+            },
+            "type": "array"
+          },
+          "startedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "idle",
+              "preparing",
+              "running",
+              "restoring",
+              "done"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "state",
+          "receivers",
+          "results"
+        ],
+        "type": "object"
+      },
       "RemoveInput": {
         "additionalProperties": false,
         "properties": {
@@ -3014,6 +3108,16 @@
         ],
         "type": "object"
       },
+      "Start-receiver-testRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "unattended": {
+            "description": "Ask nothing, because nobody can listen",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
       "State": {
         "additionalProperties": false,
         "properties": {
@@ -3046,6 +3150,10 @@
               "$ref": "#/components/schemas/Stream"
             },
             "type": "array"
+          },
+          "test": {
+            "$ref": "#/components/schemas/TestState",
+            "description": "Set during a receiver test, when nobody can control the zones"
           }
         },
         "required": [
@@ -3311,6 +3419,112 @@
         },
         "required": [
           "items"
+        ],
+        "type": "object"
+      },
+      "TestQuestion": {
+        "additionalProperties": false,
+        "properties": {
+          "endsAt": {
+            "description": "Without an answer until then, the test goes on",
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "text",
+          "endsAt"
+        ],
+        "type": "object"
+      },
+      "TestReceiver": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object"
+      },
+      "TestResult": {
+        "additionalProperties": false,
+        "properties": {
+          "detail": {
+            "type": "string"
+          },
+          "outcome": {
+            "enum": [
+              "passed",
+              "failed",
+              "skipped"
+            ],
+            "type": "string"
+          },
+          "receiver": {
+            "description": "The name of the receiver, or of two that are linked",
+            "type": "string"
+          },
+          "test": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "outcome",
+          "receiver",
+          "test"
+        ],
+        "type": "object"
+      },
+      "TestState": {
+        "additionalProperties": false,
+        "properties": {
+          "asks": {
+            "description": "True while it waits for an answer",
+            "type": "boolean"
+          },
+          "state": {
+            "enum": [
+              "preparing",
+              "running",
+              "restoring"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "asks"
+        ],
+        "type": "object"
+      },
+      "TestStep": {
+        "additionalProperties": false,
+        "properties": {
+          "receiver": {
+            "description": "The name of the receiver, or of two that are linked",
+            "type": "string"
+          },
+          "test": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "receiver",
+          "test"
         ],
         "type": "object"
       },
@@ -7219,6 +7433,136 @@
         "summary": "Add songs at the end of a playlist",
         "tags": [
           "Playlists"
+        ]
+      }
+    },
+    "/api/v1/receiver-test": {
+      "delete": {
+        "description": "The test then puts everything back, which can take a minute. Without a test, this does nothing.",
+        "operationId": "stop-receiver-test",
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Stop the receiver test",
+        "tags": [
+          "Receiver test"
+        ]
+      },
+      "get": {
+        "description": "Each change is announced as a changed event with the topic receiver-test.",
+        "operationId": "get-receiver-test",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReceiverTest"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get the receiver test that runs, or the last one",
+        "tags": [
+          "Receiver test"
+        ]
+      },
+      "post": {
+        "description": "This stops the music and takes some minutes. It plays quiet beeps and changes inputs, volumes, and links, then puts everything back. Until it ends, other requests that control zones get status 423. Queues can be resumed afterward.",
+        "operationId": "start-receiver-test",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Start-receiver-testRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReceiverTest"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Test all receivers that are online",
+        "tags": [
+          "Receiver test"
+        ]
+      }
+    },
+    "/api/v1/receiver-test/answer": {
+      "post": {
+        "description": "An answer that comes too late does nothing. With nobody, the test asks no more.",
+        "operationId": "answer-receiver-test",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Answer-receiver-testRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Answer the question of a receiver test",
+        "tags": [
+          "Receiver test"
         ]
       }
     },

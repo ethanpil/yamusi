@@ -4,6 +4,8 @@
   import { count, facts } from '$lib/format';
   import { house } from '$lib/house.svelte';
   import { iconPath } from '$lib/icons';
+  import { testPage } from '$lib/receiverTest';
+  import { router } from '$lib/router.svelte';
   import { toasts } from '$lib/toasts.svelte';
   import Button from '$lib/ui/Button.svelte';
   import EmptyState from '$lib/ui/EmptyState.svelte';
@@ -40,6 +42,9 @@
       {searching ? 'Searching…' : 'Find receivers'}
     </Button>
     <Button onclick={() => (adding = true)}>Add by address</Button>
+    {#if house.receivers.length}
+      <Button onclick={() => router.go(testPage)}>Test receivers</Button>
+    {/if}
   {/snippet}
 </PageHeader>
 

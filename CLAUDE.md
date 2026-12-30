@@ -164,3 +164,10 @@ Self-hosted MusicCast server and controller. Go server with an embedded Svelte a
   so the switch doesn't move away under a finger.
 - **A copy of a schedule opens as a form and isn't saved yet**, because it would overlap with the original.
 - **Starting a scene or schedule leaves the selection alone**, or the next tap would play in zones nobody selected.
+- **While receivers are tested, `house` refuses all requests and freezes its state** (`Lend`). A fresh state would delete sleep
+  timers and what zones go back to. New code that talks to receivers must go through `request` or `push`, or call `enter` right
+  before each request. Commands that hide request errors also need `job`.
+- **A receiver test saves what to restore before it changes anything**, because container updates kill the program often. The next
+  start then finishes, and nothing may play before that, or an alarm would be turned off after a minute.
+- **A receiver that was away at the end of a test is restored only if its volumes and inputs are still those of the test or from
+  before**, because people may have used it since. A zone that is off by then stays off.

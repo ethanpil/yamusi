@@ -12,7 +12,7 @@ All notable changes to this project are documented in this file. The format is b
   admin password, and API tokens.
 - `YAMUSI_ALLOWED_HOSTS` and `YAMUSI_TRUSTED_PROXIES`, for host names and reverse proxies.
 - MusicCast client: discovery, control, events, and linking.
-- `yamusi check` tests real receivers. `yamusi simulate` runs simulated ones.
+- Receiver test in the settings, under `/receiver-test` in the API, or with `yamusi check` while yamusi is off. `yamusi simulate` runs simulated receivers.
 - Music library: scans, live updates from local folders, browsing, search, favorites, and album
   art, in the API under `/api/v1/library`.
 - Signed media addresses for receivers, with FFmpeg conversion of what they can't play.

@@ -579,3 +579,25 @@ func TestNoSecrets(t *testing.T) {
 		t.Errorf("others can read it: %v", mode)
 	}
 }
+
+// A receiver test and a restore can't happen at the same time.
+func TestHold(t *testing.T) {
+	h := newHome(t)
+	file := h.backup()
+	held, busy := 0, errors.New("a receiver test is running")
+	h.Hold = func() (func(), error) { return nil, busy }
+	if _, err := h.Restore(t.Context(), file.File); !errors.Is(err, busy) {
+		t.Errorf("got %v", err)
+	}
+	if copies, err := h.Copies(); err != nil || len(copies) > 0 {
+		t.Errorf("copies %+v, %v", copies, err)
+	}
+	h.Hold = func() (func(), error) {
+		held++
+		return func() { held-- }, nil
+	}
+	h.restore(file.File)
+	if held != 0 {
+		t.Error("it wasn't released")
+	}
+}

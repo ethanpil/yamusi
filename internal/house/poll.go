@@ -2,6 +2,7 @@ package house
 
 import (
 	"context"
+	"errors"
 	"net/netip"
 	"slices"
 	"strconv"
@@ -32,6 +33,9 @@ func (h *House) start(d *device) {
 				d.due.all = true
 				h.mu.Unlock()
 			case <-d.kick:
+			}
+			if h.awaitOpen(d.ctx) != nil {
+				return
 			}
 			h.mu.Lock()
 			online, host, lost := d.online, d.host, d.lost
@@ -130,7 +134,7 @@ func (h *House) keepPlayer(d *device, next live) {
 func (h *House) fail(d *device, err error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if d.ctx.Err() != nil || d.online {
+	if d.ctx.Err() != nil || d.online || errors.Is(err, ErrTesting) {
 		return
 	}
 	problem := problemSilent
@@ -254,7 +258,16 @@ func (h *House) locate(d *device, host string) {
 		if d.turn.take(d.ctx) != nil {
 			return
 		}
+		leave, err := h.enter()
+		if err != nil {
+			d.turn.release()
+			if h.awaitOpen(d.ctx) != nil {
+				return
+			}
+			continue
+		}
 		found, err := h.finder.Describe(d.ctx, host)
+		leave()
 		d.turn.release()
 		if d.ctx.Err() != nil {
 			return
@@ -295,6 +308,13 @@ func (h *House) setService(d *device, service upnp.Service) {
 // handleEvent notes what an event says has changed. The values in it aren't used: anyone on the network
 // can send some.
 func (h *House) handleEvent(from netip.Addr, event *yxc.Event) {
+	h.mu.Lock()
+	loan := h.gate.loan
+	h.mu.Unlock()
+	if loan != nil {
+		loan.pass(from, event)
+		return
+	}
 	if event.Tuner != nil && event.Tuner.PresetInfoUpdated || event.NetUSB != nil && event.NetUSB.PresetInfoUpdated {
 		h.presetsChanged()
 	}

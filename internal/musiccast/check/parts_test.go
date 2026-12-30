@@ -146,7 +146,7 @@ func TestConsole(t *testing.T) {
 	in, keyboard := io.Pipe()
 	person := &typist{keyboard: keyboard, answers: []string{"maybe", " YES ", "n"}}
 	c := newConsole(in, person)
-	for _, want := range []answer{yes, no, unanswered, unanswered} {
+	for _, want := range []Answer{Yes, No, Unanswered, Unanswered} {
 		if got, err := c.ask(t.Context(), "Well?"); got != want || err != nil {
 			t.Errorf("got %v, %v; want %v", got, err, want)
 		}
@@ -179,7 +179,7 @@ func TestConsoleIgnoresWhatWasTypedEarlier(t *testing.T) {
 		case <-time.After(time.Second):
 			t.Error("nobody reads what is typed before a question")
 		}
-		if got, err := c.ask(t.Context(), "Well?"); got != no || err != nil {
+		if got, err := c.ask(t.Context(), "Well?"); got != No || err != nil {
 			t.Errorf("got %v, %v; want the answer to this question", got, err)
 		}
 	}

@@ -94,6 +94,8 @@ type Service struct {
 	editing, saving sync.Mutex
 	// savingRuns keeps the runs in the database in order.
 	savingRuns sync.Mutex
+	// clock is held during each look at the clock, and by Pause.
+	clock token
 
 	// mu guards the rest. It is never held during requests or database work.
 	mu    sync.Mutex
@@ -117,7 +119,7 @@ type Service struct {
 func New(ctx context.Context, o Options) (*Service, error) {
 	s := &Service{
 		Options: o, wake: make(chan struct{}, 1), waiting: map[string]time.Time{}, held: map[string]hold{}, occupied: map[*occupation]struct{}{},
-		tried: map[string]*attempt{}, begun: map[string]string{},
+		tried: map[string]*attempt{}, begun: map[string]string{}, clock: make(token, 1),
 		// Without the monotonic clock, which stops while the computer sleeps.
 		now: func() time.Time { return time.Now().Round(0) },
 	}

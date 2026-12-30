@@ -144,6 +144,7 @@ type Server struct {
 	cache    *cache
 	upstream *upstream
 	codecs   codecMemory
+	test     atomic.Pointer[testSounds]
 
 	// ctx ends when the server closes, and with it every radio stream.
 	ctx    context.Context
@@ -248,7 +249,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		Remote: remoteAddr(r), Range: r.Header.Get("Range"), At: time.Now(),
 	}
 	out := &response{ResponseWriter: w}
-	if r.Method == http.MethodGet {
+	if r.Method == http.MethodGet && t.kind != kindTest {
 		defer s.report(r.Context(), f, out)()
 	}
 	if err := s.serve(out, r, t, f); err != nil {
@@ -280,6 +281,8 @@ func (s *Server) serve(w *response, r *http.Request, t target, f Fetch) error {
 		return s.serveStation(w, r, t, f)
 	case KindArt:
 		return s.serveArt(w, r, t)
+	case kindTest:
+		return s.serveTest(w, r, t)
 	default:
 		return store.ErrNotFound
 	}
