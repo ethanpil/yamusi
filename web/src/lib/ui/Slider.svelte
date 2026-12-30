@@ -33,20 +33,71 @@
   const settleMs = 1500;
   let held = $state<number | null>(null);
   let release: ReturnType<typeof setTimeout> | undefined;
-  onDestroy(() => clearTimeout(release));
+
+  // Browsers send no change event when a drag ends where it began. So the end of a drag commits
+  // too, a moment later, which leaves the change event time to come first with the final value.
+  const changeMs = 50;
+  let fallback: ReturnType<typeof setTimeout> | undefined;
+  /** The value that this movement committed, so that nothing commits it twice. */
+  let committed: number | null = null;
+  /** The finger or mouse that drags the handle. */
+  let pointer: number | null = null;
+
+  onDestroy(() => {
+    clearTimeout(release);
+    if (fallback !== undefined && held !== null) commit(held);
+  });
 
   function move(event: Event & { currentTarget: HTMLInputElement }) {
     clearTimeout(release);
+    cancelFallback();
+    committed = null;
     held = event.currentTarget.valueAsNumber;
     oninput?.(held);
   }
 
   function drop(event: Event & { currentTarget: HTMLInputElement }) {
+    settle();
+    commit(event.currentTarget.valueAsNumber);
+  }
+
+  /** The person let go, with or without a change event. */
+  function end() {
+    pointer = null;
+    if (held === null) return;
+    const value = held;
+    settle();
+    cancelFallback();
+    fallback = setTimeout(() => commit(value), changeMs);
+  }
+
+  function lift(event: PointerEvent) {
+    if (pointer === null || event.pointerId === pointer) end();
+  }
+
+  function settle() {
     clearTimeout(release);
-    release = setTimeout(() => (held = null), settleMs);
-    onchange?.(event.currentTarget.valueAsNumber);
+    release = setTimeout(() => {
+      held = null;
+      committed = null;
+    }, settleMs);
+  }
+
+  function commit(value: number) {
+    cancelFallback();
+    if (value === committed) return;
+    committed = value;
+    onchange?.(value);
+  }
+
+  function cancelFallback() {
+    clearTimeout(fallback);
+    fallback = undefined;
   }
 </script>
+
+<!-- On the window, because a drag can end outside of the slider. -->
+<svelte:window onpointerupcapture={lift} onpointercancelcapture={lift} />
 
 <input
   type="range"
@@ -59,6 +110,9 @@
   value={held ?? value}
   oninput={move}
   onchange={drop}
+  onpointerdown={(event) => (pointer = event.pointerId)}
+  onkeyup={() => pointer === null && end()}
+  onblur={end}
 />
 
 <style>

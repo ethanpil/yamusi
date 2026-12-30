@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/netip"
 	"strings"
 )
 
@@ -42,6 +43,11 @@ type Config struct {
 	LogFormat string
 	// AdminPassword seeds the admin password. It is empty when none was given.
 	AdminPassword Secret
+	// AllowedHosts are more host names that yamusi answers to while no password is set, in lower
+	// case and without a final dot.
+	AllowedHosts []string
+	// TrustedProxies are the reverse proxies whose X-Forwarded-For header is believed.
+	TrustedProxies []netip.Prefix
 }
 
 // Log formats.

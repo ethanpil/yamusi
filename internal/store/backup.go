@@ -17,7 +17,7 @@ func (s *Store) BackupTo(ctx context.Context, path string) (err error) {
 		return fmt.Errorf("back up the database: %w", err)
 	}
 	if path == s.path {
-		return fmt.Errorf("%w: a backup can't replace the database itself", ErrInvalid)
+		return fmt.Errorf("%w: choose another file name for the backup", ErrInvalid)
 	}
 	// CreateTemp makes a file only its owner can read, and SQLite accepts an empty target.
 	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*")

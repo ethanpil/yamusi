@@ -24,3 +24,9 @@ Self-hosted MusicCast server and controller. Go server with an embedded Svelte a
 - **SSE write deadlines:** Huma sets a 5-second write deadline per message and never clears it.
   Over HTTP/2 that resets idle streams. `internal/api/live.go` clears it.
 - **Passwords from the environment** have no flag, because other users can read command lines.
+- **Host names without a password:** another website can point its own name at yamusi (DNS
+  rebinding), and the browser then treats it as the same site. So `/api` answers only to IP
+  addresses, local names, and `YAMUSI_ALLOWED_HOSTS` until a password is set. `/health` and
+  `/media` are exempt.
+- **`X-Forwarded-For` counts only from `YAMUSI_TRUSTED_PROXIES`**, or clients could dodge the limit
+  on password guesses. `X-Forwarded-Proto` is believed from anyone, and only picks the cookie.

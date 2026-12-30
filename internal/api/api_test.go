@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -64,6 +65,7 @@ func (b *safeBuffer) String() string {
 type harness struct {
 	t       *testing.T
 	handler http.Handler
+	path    string
 	store   *store.Store
 	hub     *Hub
 	clock   *clock
@@ -73,8 +75,9 @@ type harness struct {
 func newHarness(t *testing.T, features ...Feature) *harness {
 	t.Helper()
 	h := &harness{t: t, clock: &clock{at: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)}, logs: &safeBuffer{}}
+	h.path = filepath.Join(t.TempDir(), store.FileName)
 	var err error
-	h.store, err = store.Open(t.Context(), filepath.Join(t.TempDir(), store.FileName), store.WithClock(h.clock.now))
+	h.store, err = store.Open(t.Context(), h.path, store.WithClock(h.clock.now))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,6 +91,10 @@ func newHarness(t *testing.T, features ...Feature) *harness {
 			_, _ = io.WriteString(w, "music")
 		}),
 		Features: features,
+
+		AllowedHosts:   []string{"music.example.com"},
+		TrustedProxies: []netip.Prefix{netip.MustParsePrefix("198.51.100.0/28"), netip.MustParsePrefix("2001:db8:f::/64")},
+
 		now:      h.clock.now,
 		hashCost: bcrypt.MinCost,
 	})
@@ -120,6 +127,7 @@ func from(addr string) requestOption { return func(r *http.Request) { r.RemoteAd
 func (h *harness) do(method, path, body string, options ...requestOption) *httptest.ResponseRecorder {
 	h.t.Helper()
 	r := httptest.NewRequestWithContext(h.t.Context(), method, path, strings.NewReader(body))
+	r.Host = "yamusi.local:8480"
 	if body != "" {
 		r.Header.Set("Content-Type", "application/json")
 	}

@@ -102,6 +102,60 @@ func TestCertReloader(t *testing.T) {
 	expect("with a missing file", 2)
 }
 
+func TestCertReloaderRetriesFilesThatLookUnchanged(t *testing.T) {
+	dir := t.TempDir()
+	certFile, keyFile := filepath.Join(dir, "cert.pem"), filepath.Join(dir, "key.pem")
+	start := time.Now().Add(-time.Hour)
+	cert1, key1 := newPair(t, 1)
+	write(t, certFile, cert1, start)
+	write(t, keyFile, key1, start)
+	var logs bytes.Buffer
+	r, err := NewCertReloader(certFile, keyFile, slog.New(slog.NewTextHandler(&logs, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := start
+	r.now = func() time.Time { return now }
+	cfg := r.TLSConfig()
+	expect := func(when string, serial int64, problems int) {
+		t.Helper()
+		if got := servedSerial(t, cfg); got != serial {
+			t.Errorf("%s: served certificate %d, want %d", when, got, serial)
+		}
+		if got := strings.Count(logs.String(), "kept the previous"); got != problems {
+			t.Errorf("%s: %d problems logged, want %d", when, got, problems)
+		}
+	}
+
+	// The key is caught half written: right size and time, wrong contents.
+	cert2, key2 := newPair(t, 2)
+	later := start.Add(time.Minute)
+	write(t, certFile, cert2, later)
+	write(t, keyFile, bytes.Repeat([]byte("x"), len(key2)), later)
+	expect("half written", 1, 1)
+	now = now.Add(certRetry)
+	expect("still half written", 1, 1)
+	write(t, keyFile, key2, later)
+	expect("before the retry", 1, 1)
+	now = now.Add(certRetry)
+	expect("after the retry", 2, 1)
+
+	// Other problems are logged once each, and again if they come back after a good spell.
+	remove := func() {
+		t.Helper()
+		if err := os.Remove(keyFile); err != nil {
+			t.Fatal(err)
+		}
+	}
+	remove()
+	expect("missing", 2, 2)
+	expect("still missing", 2, 2)
+	write(t, keyFile, key2, later)
+	expect("back", 2, 2)
+	remove()
+	expect("missing again", 2, 3)
+}
+
 func TestCertReloaderRefusesBadFilesAtStart(t *testing.T) {
 	dir := t.TempDir()
 	cert, _ := newPair(t, 1)

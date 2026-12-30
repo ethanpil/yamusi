@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -84,6 +85,41 @@ func TestOpenCreatesPrivateFileAtOddPath(t *testing.T) {
 			t.Errorf("%s has mode %v", p, info.Mode())
 		}
 	}
+}
+
+func TestOpenTakesAccessAwayFromOthers(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows has no such permissions")
+	}
+	path := filepath.Join(t.TempDir(), FileName)
+	// The first store stays open, so that its side files exist.
+	openAt(t, path)
+	files := []string{path, path + "-wal", path + "-shm"}
+	for _, file := range files {
+		must(t, os.Chmod(file, 0o644))
+	}
+	openAt(t, path)
+	for _, file := range files {
+		info, err := os.Stat(file)
+		must(t, err)
+		if info.Mode().Perm() != 0o600 {
+			t.Errorf("%s has mode %v", file, info.Mode())
+		}
+	}
+}
+
+func TestMakePrivate(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "file")
+	boom := errors.New("not the owner")
+	refuse := func(string, os.FileMode) error { return boom }
+	must(t, makePrivate(path, refuse)) // A missing file.
+	must(t, os.WriteFile(path, nil, 0o600))
+	must(t, makePrivate(path, refuse)) // Nothing to change.
+	if runtime.GOOS == "windows" {
+		return
+	}
+	must(t, os.Chmod(path, 0o640))
+	wantErr(t, makePrivate(path, refuse), boom)
 }
 
 func TestDataSurvivesReopening(t *testing.T) {

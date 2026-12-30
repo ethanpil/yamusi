@@ -104,6 +104,50 @@ describe('Live', () => {
     expect(FakeEventSource.last.closed).toBe(false);
   });
 
+  it('waits until a page hidden for a minute shows before it connects', () => {
+    live.start();
+    FakeEventSource.last.onopen?.();
+    hide(true);
+    vi.advanceTimersByTime(60_000);
+    window.dispatchEvent(new Event('online'));
+    vi.advanceTimersByTime(60_000);
+    expect(FakeEventSource.all).toHaveLength(1);
+    hide(false);
+    expect(FakeEventSource.all).toHaveLength(2);
+  });
+
+  it('still reconnects in a page hidden briefly', () => {
+    live.start();
+    hide(true);
+    vi.advanceTimersByTime(5000);
+    window.dispatchEvent(new Event('online'));
+    expect(FakeEventSource.all).toHaveLength(2);
+    vi.advanceTimersByTime(55_000);
+    expect(FakeEventSource.last.closed).toBe(true);
+  });
+
+  it('disconnects after a minute when it starts in a hidden page', () => {
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    live.start();
+    FakeEventSource.last.onopen?.();
+    vi.advanceTimersByTime(59_000);
+    expect(FakeEventSource.last.closed).toBe(false);
+    vi.advanceTimersByTime(1000);
+    expect(FakeEventSource.last.closed).toBe(true);
+    hide(false);
+    expect(FakeEventSource.all).toHaveLength(2);
+  });
+
+  it('keeps its connection when a page that opened hidden shows soon', () => {
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    live.start();
+    vi.advanceTimersByTime(5000);
+    hide(false);
+    vi.advanceTimersByTime(120_000);
+    expect(FakeEventSource.all).toHaveLength(1);
+    expect(FakeEventSource.last.closed).toBe(false);
+  });
+
   it('stays closed after stop', () => {
     live.start();
     FakeEventSource.last.onerror?.();

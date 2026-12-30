@@ -53,6 +53,7 @@ export class Live {
     this.status = 'connecting';
     window.addEventListener('online', this.#reconnect);
     document.addEventListener('visibilitychange', this.#visibility);
+    if (document.hidden) this.#hideSoon();
     this.#connect();
   }
 
@@ -68,6 +69,7 @@ export class Live {
 
   #connect(): void {
     this.#disconnect();
+    if (document.hidden && this.#hiddenLong()) return; // Connects when the page shows again.
     const source = new EventSource(this.#url);
     this.#source = source;
     source.onopen = () => {
@@ -105,13 +107,20 @@ export class Live {
 
   #visibility = (): void => {
     clearTimeout(this.#hide);
-    if (document.hidden) {
-      this.#hiddenAt = Date.now();
-      this.#hide = setTimeout(() => this.#disconnect(), maxHiddenMs);
-    } else if (this.status === 'lost' || Date.now() - this.#hiddenAt >= maxHiddenMs) {
-      this.#reconnect();
-    }
+    // Without a source, the connection was lost or closed while the page was hidden.
+    if (document.hidden) this.#hideSoon();
+    else if (!this.#source || this.#hiddenLong()) this.#reconnect();
   };
+
+  /** Notes that the page is hidden, and disconnects if it stays so. */
+  #hideSoon(): void {
+    this.#hiddenAt = Date.now();
+    this.#hide = setTimeout(() => this.#disconnect(), maxHiddenMs);
+  }
+
+  #hiddenLong(): boolean {
+    return Date.now() - this.#hiddenAt >= maxHiddenMs;
+  }
 }
 
 /** Doubles from one second up to 15 seconds. */

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -121,6 +122,14 @@ var options = []option{
 	{
 		Option: Option{"admin-password-file", "YAMUSI_ADMIN_PASSWORD_FILE", "", "File that holds the admin password, such as a Docker secret. Use instead of YAMUSI_ADMIN_PASSWORD"},
 		set:    setAdminPasswordFile,
+	},
+	{
+		Option: Option{"allowed-hosts", "YAMUSI_ALLOWED_HOSTS", "", "More host names to answer to while no password is set, such as music.example.com, separated by commas"},
+		set:    setAllowedHosts,
+	},
+	{
+		Option: Option{"trusted-proxies", "YAMUSI_TRUSTED_PROXIES", "", "IP addresses or ranges of reverse proxies that report the client's address in X-Forwarded-For, separated by commas"},
+		set:    setTrustedProxies,
 	},
 }
 
@@ -260,10 +269,58 @@ func validReceiverHost(h string) bool {
 		}
 		h = host
 	}
+	return validHostName(h)
+}
+
+func validHostName(h string) bool {
 	return h != "" && !strings.ContainsFunc(h, func(r rune) bool {
 		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' ||
 			r == '.' || r == '-' || r == '_')
 	})
+}
+
+func setAllowedHosts(c *Config, v string) error {
+	var hosts []string
+	for _, h := range tidyList(strings.Split(v, ",")) {
+		name := strings.TrimSuffix(strings.ToLower(h), ".")
+		if net.ParseIP(name) == nil && !validHostName(name) {
+			return fmt.Errorf("%q isn't a host name: use a form like music.example.com, without a port", h)
+		}
+		hosts = append(hosts, name)
+	}
+	c.AllowedHosts = tidyList(hosts)
+	return nil
+}
+
+func setTrustedProxies(c *Config, v string) error {
+	for _, p := range tidyList(strings.Split(v, ",")) {
+		network, err := parseNetwork(p)
+		if err != nil {
+			return fmt.Errorf("%q isn't an IP address or range: use a form like 192.0.2.5 or 192.0.2.0/28", p)
+		}
+		if network.Bits() == 0 {
+			return fmt.Errorf("%q trusts every address: list only your reverse proxies", p)
+		}
+		c.TrustedProxies = append(c.TrustedProxies, network)
+	}
+	return nil
+}
+
+// parseNetwork reads an IP range, or an address as a range of one.
+func parseNetwork(v string) (netip.Prefix, error) {
+	if strings.Contains(v, "/") {
+		network, err := netip.ParsePrefix(v)
+		if err == nil && network.Addr().Is4In6() {
+			err = errors.New("an IPv4 range in IPv6 form")
+		}
+		return network.Masked(), err
+	}
+	addr, err := netip.ParseAddr(v)
+	if err != nil {
+		return netip.Prefix{}, err
+	}
+	addr = addr.Unmap().WithZone("")
+	return netip.PrefixFrom(addr, addr.BitLen()), nil
 }
 
 func setDiscovery(c *Config, v string) error {

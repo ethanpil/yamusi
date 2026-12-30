@@ -18,6 +18,8 @@ const conflict: Conflict = {
   options: [{ id: 'add', label: 'Play there too', zoneIds: ['a.main', 'a.zone2'] }],
 };
 
+const unexplained = "Yamusi couldn't do that. Try again, or check the server log.";
+
 function answer(status: number, body: unknown) {
   fakeServer({ 'GET /api/v1/session': () => json(status, body) });
   return call(api.GET('/api/v1/session'));
@@ -58,10 +60,13 @@ describe('call', () => {
   });
 
   it.each([
-    [{ title: 'T', detail: 'D', errors: [{ message: 'A' }, { message: 'B' }] }, 'A. B'],
+    [
+      { title: 'T', detail: 'validation failed', errors: [{ message: 'expected length >= 8' }] },
+      'Check what you entered and try again.',
+    ],
     [{ title: 'T', detail: 'D' }, 'D'],
-    [{ title: 'T' }, 'T'],
-    ['<html>', "Yamusi couldn't do that. Try again, or check the server log (500)."],
+    [{ title: 'Internal Server Error' }, unexplained],
+    ['<html>', unexplained],
   ])('explains %j', async (body, message) => {
     await expect(answer(500, body)).rejects.toThrow(new ApiError(500, message));
   });

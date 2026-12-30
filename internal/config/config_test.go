@@ -86,6 +86,18 @@ func TestLists(t *testing.T) {
 	}
 }
 
+func TestHostsAndProxies(t *testing.T) {
+	c := mustLoad(t, []string{"--trusted-proxies", "192.0.2.5, 198.51.100.9/28,::ffff:192.0.2.6,2001:db8::1"},
+		map[string]string{"YAMUSI_ALLOWED_HOSTS": "Music.Example.com, music.example.com.,,nas.example"})
+	if want := []string{"music.example.com", "nas.example"}; !reflect.DeepEqual(c.AllowedHosts, want) {
+		t.Errorf("allowed hosts = %q, want %q", c.AllowedHosts, want)
+	}
+	want := "[192.0.2.5/32 198.51.100.0/28 192.0.2.6/32 2001:db8::1/128]"
+	if got := fmt.Sprint(c.TrustedProxies); got != want {
+		t.Errorf("trusted proxies = %s, want %s", got, want)
+	}
+}
+
 func TestRejects(t *testing.T) {
 	tests := []struct {
 		env, value, want string
@@ -102,6 +114,12 @@ func TestRejects(t *testing.T) {
 		{"YAMUSI_RECEIVERS", "http://192.0.2.20", "isn't a receiver address"},
 		{"YAMUSI_RECEIVERS", "192.0.2.20 192.0.2.21", "isn't a receiver address"},
 		{"YAMUSI_RECEIVERS", "192.0.2.20:0", "isn't a receiver address"},
+		{"YAMUSI_ALLOWED_HOSTS", "https://music.example.com", "isn't a host name"},
+		{"YAMUSI_ALLOWED_HOSTS", "music.example.com:8480", "without a port"},
+		{"YAMUSI_ALLOWED_HOSTS", "*.example.com", "isn't a host name"},
+		{"YAMUSI_TRUSTED_PROXIES", "proxy.lan", "isn't an IP address"},
+		{"YAMUSI_TRUSTED_PROXIES", "192.0.2.0/33", "isn't an IP address"},
+		{"YAMUSI_TRUSTED_PROXIES", "0.0.0.0/0", "trusts every address"},
 		{"YAMUSI_DISCOVERY", "maybe", "true or false"},
 		{"YAMUSI_LOG_LEVEL", "loud", "use debug, info, warn, or error"},
 		{"YAMUSI_LOG_FORMAT", "xml", "use text or json"},

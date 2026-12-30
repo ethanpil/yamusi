@@ -13,9 +13,11 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -40,6 +42,7 @@ var (
 type Store struct {
 	path string
 	now  func() time.Time
+	log  *slog.Logger
 	// writer has exactly one connection. SQLite allows one writer at a time, and waiting in Go is
 	// fair and respects contexts, unlike waiting for SQLite's lock.
 	writer *sql.DB
@@ -55,6 +58,12 @@ func WithClock(now func() time.Time) Option {
 	return func(s *Store) { s.now = now }
 }
 
+// WithLog sets where problems that don't stop the program are reported. The default is
+// slog.Default().
+func WithLog(log *slog.Logger) Option {
+	return func(s *Store) { s.log = log }
+}
+
 // Open opens the database file, creates it and its directory if needed, and brings its schema up
 // to date. It returns ErrNewerSchema if a newer yamusi has used the file.
 //
@@ -64,12 +73,20 @@ func Open(ctx context.Context, path string, opts ...Option) (*Store, error) {
 	if err != nil {
 		return nil, fmt.Errorf("find the full path of the database: %w", err)
 	}
+	s := &Store{path: abs, now: time.Now, log: slog.Default()}
+	for _, opt := range opts {
+		opt(s)
+	}
 	if err := createPrivate(abs); err != nil {
 		return nil, fmt.Errorf("create the database: %w", err)
 	}
-	s := &Store{path: abs, now: time.Now}
-	for _, opt := range opts {
-		opt(s)
+	// Windows has no such permissions. There, the directory's access list decides.
+	if runtime.GOOS != "windows" {
+		for _, file := range []string{abs, abs + "-wal", abs + "-shm"} {
+			if err := makePrivate(file, os.Chmod); err != nil {
+				s.log.Warn("other users of this machine may be able to read the database", "file", file, "error", err)
+			}
+		}
 	}
 
 	if s.writer, err = sql.Open("sqlite", dsn(abs, "_txlock=immediate")); err != nil {
@@ -194,17 +211,35 @@ func dsn(path, extra string) string {
 		"?_busy_timeout=10000&_journal_mode=WAL&_synchronous=NORMAL&_foreign_keys=1&_dqs=0&" + extra
 }
 
-// createPrivate makes sure the file exists and that only its owner can read it, because it holds
-// password hashes and signing keys. SQLite copies the permissions to its side files.
+// privateMode lets only the owner in, because the database holds password hashes and signing keys.
+const privateMode = 0o600
+
+// createPrivate makes sure the file exists. SQLite copies its permissions to new side files.
 func createPrivate(path string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
 		return err
 	}
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, privateMode)
 	if err != nil {
 		return err
 	}
 	return f.Close()
+}
+
+// makePrivate takes away other users' access to a file, such as one that a restore or an old side
+// file left open to them. A missing file is fine.
+func makePrivate(path string, chmod func(string, os.FileMode) error) error {
+	info, err := os.Stat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if info.Mode().Perm()&^privateMode == 0 {
+		return nil
+	}
+	return chmod(path, privateMode)
 }
 
 // newID returns a random ID for something people create.

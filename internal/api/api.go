@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -59,6 +60,10 @@ type Options struct {
 	// Media serves /media/ without a login, so it must check signatures itself. It may be nil.
 	Media    http.Handler
 	Features []Feature
+	// AllowedHosts are more host names to answer to while no password is set, in lower case.
+	AllowedHosts []string
+	// TrustedProxies are the reverse proxies whose X-Forwarded-For header is believed.
+	TrustedProxies []netip.Prefix
 
 	// now and hashCost are changed only by tests, which can't wait.
 	now      func() time.Time
@@ -85,14 +90,14 @@ func New(o Options) (http.Handler, error) {
 		_, _ = w.Write(document) // A failed write means that the client left.
 	})
 	routes.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
-		writeProblem(w, http.StatusNotFound, "The API has no such address and method.")
+		writeProblem(w, http.StatusNotFound, "Yamusi doesn't know this request. Reload the page.")
 	})
 
 	// Go recognizes cross-site requests by headers that only browsers send. Checking every
 	// request, and not only those with a cookie, also protects households without a password.
 	crossOrigin := http.NewCrossOriginProtection()
 	crossOrigin.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		writeProblem(w, http.StatusForbidden, "Requests from other websites aren't allowed.")
+		writeProblem(w, http.StatusForbidden, "Yamusi blocked a request from another website. Open yamusi directly.")
 	}))
 
 	root := http.NewServeMux()

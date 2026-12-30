@@ -143,6 +143,96 @@ describe('with timers', () => {
       await vi.advanceTimersByTimeAsync(600);
       expect(slider.value).toBe('35');
     });
+
+    function show() {
+      const onchange = vi.fn();
+      const view = render(Slider, { label: 'Volume', value: 20, onchange });
+      const slider = screen.getByRole<HTMLInputElement>('slider', { name: 'Volume' });
+      const input = (value: number) => fireEvent.input(slider, { target: { value: `${value}` } });
+      return { ...view, slider, onchange, input };
+    }
+
+    // Browsers send no change event when a drag ends where it began.
+    it.each(['pointerUp', 'pointerCancel', 'blur', 'keyUp'] as const)(
+      'lets go and commits once after %s without a change event',
+      async (end) => {
+        const { slider, onchange, input, rerender } = show();
+        await input(60);
+        await input(20);
+        await fireEvent[end](slider);
+        await rerender({ value: 35 });
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(slider.value).toBe('20');
+        await vi.advanceTimersByTimeAsync(600);
+        expect(slider.value).toBe('35');
+        expect(onchange).toHaveBeenCalledExactlyOnceWith(20);
+      },
+    );
+
+    it('lets go when the drag ends outside of it', async () => {
+      const { slider, onchange, input, rerender } = show();
+      await fireEvent.pointerDown(slider);
+      await input(60);
+      await input(20);
+      await fireEvent.pointerUp(document.body);
+      await rerender({ value: 35 });
+      await vi.advanceTimersByTimeAsync(1600);
+      expect(slider.value).toBe('35');
+      expect(onchange).toHaveBeenCalledExactlyOnceWith(20);
+    });
+
+    it.each([0, 200])('commits once when a change event comes %i ms after the end', async (ms) => {
+      const { slider, onchange, input } = show();
+      await fireEvent.pointerDown(slider);
+      await input(60);
+      await fireEvent.pointerUp(slider);
+      await vi.advanceTimersByTimeAsync(ms);
+      await fireEvent.change(slider);
+      await fireEvent.blur(slider);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(onchange).toHaveBeenCalledExactlyOnceWith(60);
+    });
+
+    it('commits the last value when a movement follows the end', async () => {
+      const { slider, onchange, input } = show();
+      await fireEvent.pointerDown(slider);
+      await input(60);
+      await fireEvent.pointerUp(slider);
+      await input(61);
+      await fireEvent.change(slider);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(onchange).toHaveBeenCalledExactlyOnceWith(61);
+    });
+
+    it('commits the same value again in a new drag', async () => {
+      const { slider, onchange, input } = show();
+      for (let i = 0; i < 2; i++) {
+        await input(60);
+        await fireEvent.change(slider);
+      }
+      expect(onchange).toHaveBeenCalledTimes(2);
+    });
+
+    it('holds on when a key or another finger lifts during a drag', async () => {
+      const { slider, onchange, input, rerender } = show();
+      await fireEvent.pointerDown(slider, { pointerId: 1 });
+      await input(60);
+      await fireEvent.keyUp(slider, { key: 'Shift' });
+      await fireEvent.pointerUp(document.body, { pointerId: 2 });
+      await rerender({ value: 35 });
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(slider.value).toBe('60');
+      expect(onchange).not.toHaveBeenCalled();
+    });
+
+    it('commits when it goes away right after a drag', async () => {
+      const { slider, onchange, input, unmount } = show();
+      await input(60);
+      await fireEvent.pointerUp(slider);
+      unmount();
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(onchange).toHaveBeenCalledExactlyOnceWith(60);
+    });
   });
 
   describe('Toast', () => {
@@ -163,6 +253,12 @@ describe('with timers', () => {
       await fireEvent.pointerLeave(toast);
       await vi.advanceTimersByTimeAsync(5000);
       expect(onclose).toHaveBeenCalledOnce();
+    });
+
+    it('tells screen readers which message the button dismisses', () => {
+      show();
+      const button = screen.getByRole('button', { name: 'Dismiss' });
+      expect(button).toHaveAccessibleDescription('Playing in Kitchen');
     });
 
     it('runs its action and closes', async () => {

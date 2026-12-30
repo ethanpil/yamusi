@@ -81,7 +81,7 @@ export async function call<T>(request: Promise<Result<T>>): Promise<T> {
   if (response.ok) return data as T;
   if (response.status === 401) unauthorized();
   if (response.status === 409 && isConflict(error)) throw new ConflictError(error);
-  throw new ApiError(response.status, describe(error, response.status));
+  throw new ApiError(response.status, describe(error));
 }
 
 export type Outcome<T> = { done: true; value: T } | { done: false };
@@ -112,17 +112,19 @@ function isConflict(body: unknown): body is Conflict {
   return isObject(body) && typeof body.title === 'string' && Array.isArray(body.options);
 }
 
-/** Turns an RFC 9457 problem document into a sentence. */
-function describe(body: unknown, status: number): string {
+/**
+ * Turns an RFC 9457 problem document into text for people. Only the detail is written for them.
+ * The title is the name of the HTTP status, and errors holds the schema check's findings, such as
+ * "expected length >= 8".
+ */
+function describe(body: unknown): string {
   if (isObject(body)) {
-    const details = Array.isArray(body.errors)
-      ? body.errors.map((e: unknown) => (isObject(e) ? e.message : null)).filter(isText)
-      : [];
-    if (details.length) return details.join('. ');
+    if (Array.isArray(body.errors) && body.errors.length) {
+      return 'Check what you entered and try again.';
+    }
     if (isText(body.detail)) return body.detail;
-    if (isText(body.title)) return body.title;
   }
-  return `Yamusi couldn't do that. Try again, or check the server log (${status}).`;
+  return "Yamusi couldn't do that. Try again, or check the server log.";
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {

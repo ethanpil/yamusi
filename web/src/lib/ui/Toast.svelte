@@ -9,6 +9,7 @@
   }
 
   let { toast, onclose }: Props = $props();
+  const id = $props.id();
 
   // Someone who points at it or tabs into it is reading it or about to use its action.
   let hovered = $state(false);
@@ -33,9 +34,16 @@
   onfocusin={() => (focused = true)}
   onfocusout={() => (focused = false)}
 >
-  <span>{toast.text}</span>
+  <span {id}>{toast.text}</span>
   {#if toast.action}<button type="button" onclick={act}>{toast.action.label}</button>{/if}
-  <IconButton label="Dismiss" icon={glyphs.close} size={18} onclick={onclose} />
+  <!-- A description, because a name with the text would make the live region say it twice. -->
+  <IconButton
+    label="Dismiss"
+    aria-describedby={id}
+    icon={glyphs.close}
+    size={18}
+    onclick={onclose}
+  />
 </div>
 
 <style>

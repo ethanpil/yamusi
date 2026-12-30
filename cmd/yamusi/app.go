@@ -36,7 +36,7 @@ type app struct {
 
 // newApp opens the database and connects the packages. The caller must close the app.
 func newApp(ctx context.Context, cfg *config.Config, log *slog.Logger) (_ *app, err error) {
-	db, err := store.Open(ctx, filepath.Join(cfg.DataDir, store.FileName))
+	db, err := store.Open(ctx, filepath.Join(cfg.DataDir, store.FileName), store.WithLog(log))
 	if err != nil {
 		return nil, err
 	}
@@ -61,6 +61,9 @@ func newApp(ctx context.Context, cfg *config.Config, log *slog.Logger) (_ *app, 
 		Version:  version,
 		Web:      webApp,
 		Features: services{}.features(),
+
+		AllowedHosts:   cfg.AllowedHosts,
+		TrustedProxies: cfg.TrustedProxies,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("prepare the API: %w", err)

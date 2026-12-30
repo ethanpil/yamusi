@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/netip"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/crypto/bcrypt"
@@ -67,7 +69,8 @@ func hashPassword(plain string, cost int) (string, error) {
 		return "", fmt.Errorf("%w: password must be at least %d characters", store.ErrInvalid, minPasswordLength)
 	}
 	if len(plain) > maxPasswordBytes {
-		return "", fmt.Errorf("%w: password must be %d characters or fewer", store.ErrInvalid, maxPasswordBytes)
+		// The limit is in bytes, and an accented letter takes several, so a number would mislead.
+		return "", fmt.Errorf("%w: choose a shorter password", store.ErrInvalid)
 	}
 	hash, err := bcrypt.GenerateFromPassword([]byte(plain), cost)
 	if err != nil {
@@ -101,6 +104,8 @@ type caller struct {
 	client string
 	// secure is true if the browser used HTTPS.
 	secure bool
+	// hostKnown is false if another website may have sent the request. See the function.
+	hostKnown bool
 }
 
 type callerKey struct{}
@@ -117,10 +122,18 @@ type auth struct {
 	now     func() time.Time
 	cost    int
 	guesses *limiter
+	hosts   []string
+	proxies []netip.Prefix
+	// refused is the host name that was refused last. The web app asks again every few seconds, which
+	// must not fill the log.
+	refused atomic.Value
 }
 
 func newAuth(o Options) *auth {
-	return &auth{store: o.Store, now: o.now, cost: o.hashCost, guesses: newLimiter(o.now)}
+	return &auth{
+		store: o.Store, now: o.now, cost: o.hashCost, guesses: newLimiter(o.now),
+		hosts: o.AllowedHosts, proxies: o.TrustedProxies,
+	}
 }
 
 // publicPaths work without a login.
@@ -131,12 +144,14 @@ var publicPaths = map[string]bool{
 }
 
 // protect lets requests through that carry a valid login or API token, and everything if no
-// password is set.
+// password is set and the request can't come from another website.
 func (a *auth) protect(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
-		c := caller{client: clientOf(r.RemoteAddr), secure: isSecure(r)}
+		c := caller{
+			client: clientOf(r, a.proxies), secure: isSecure(r), hostKnown: hostKnown(r.Host, a.hosts),
+		}
 		c.credentials = readCredentials(r, c.secure)
 
 		var login store.Login
@@ -145,6 +160,14 @@ func (a *auth) protect(next http.Handler) http.Handler {
 		if err != nil {
 			logFrom(r.Context()).Error("can't check the login", "error", err)
 			writeProblem(w, http.StatusInternalServerError, internalProblem)
+			return
+		}
+		// The health check reveals nothing, and monitors may use any name.
+		if c.access == accessOpen && !c.hostKnown && r.URL.Path != HealthPath {
+			if a.refused.Swap(r.Host) != r.Host {
+				logFrom(r.Context()).Warn("refused a host name that isn't in YAMUSI_ALLOWED_HOSTS", "host", r.Host)
+			}
+			writeProblem(w, http.StatusForbidden, unknownHostProblem)
 			return
 		}
 		if c.access == accessNone && !publicPaths[r.URL.Path] {
@@ -189,8 +212,12 @@ func (a *auth) check(ctx context.Context, cred credentials) (access, store.Login
 // stillValid reports whether a long-lived request may go on, for example after the password was
 // changed. A database error doesn't end it, because the next check comes soon.
 func (a *auth) stillValid(ctx context.Context) bool {
-	granted, _, err := a.check(ctx, callerOf(ctx).credentials)
-	return err != nil || granted != accessNone
+	c := callerOf(ctx)
+	granted, _, err := a.check(ctx, c.credentials)
+	if err != nil {
+		return true
+	}
+	return granted != accessNone && (granted != accessOpen || c.hostKnown)
 }
 
 // renew extends a login that is being used. A failure only means that it isn't extended yet.
@@ -244,8 +271,9 @@ func readCredentials(r *http.Request, secure bool) credentials {
 	return cred
 }
 
-// isSecure also trusts a reverse proxy's word for it. A client that lies only gets a cookie that
-// it can't use.
+// isSecure also believes X-Forwarded-Proto, from anyone, so that HTTPS works behind a proxy that
+// isn't in TrustedProxies. A client that lies only gets a cookie that it can't use, so nothing but
+// the choice of cookie may depend on this.
 func isSecure(r *http.Request) bool {
 	return r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
 }

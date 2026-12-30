@@ -84,7 +84,7 @@ type ZoneReport struct {
 // erase its settings and group memberships. An empty Features keeps the previous report.
 func (s *Store) SaveReport(ctx context.Context, r ReceiverReport) error {
 	if r.ID == "" || r.Host == "" {
-		return fmt.Errorf("%w: a receiver needs an ID and a host", ErrInvalid)
+		return fmt.Errorf("%w: the receiver's answer was incomplete. Try again", ErrInvalid)
 	}
 	err := s.write(ctx, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `

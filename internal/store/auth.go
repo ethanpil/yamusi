@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"database/sql"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -65,18 +66,8 @@ func (s *Store) RenewLogin(ctx context.Context, token string, ttl time.Duration)
 
 // DeleteLogin signs a browser out. An unknown token is fine, because the result is the same.
 func (s *Store) DeleteLogin(ctx context.Context, token string) error {
-	return s.deleteLogins(ctx, "token_hash = ?", token)
-}
-
-// DeleteOtherLogins signs every browser out except the one with keepToken, for when the password
-// changes. An empty keepToken signs out all of them.
-func (s *Store) DeleteOtherLogins(ctx context.Context, keepToken string) error {
-	return s.deleteLogins(ctx, "token_hash <> ?", keepToken)
-}
-
-func (s *Store) deleteLogins(ctx context.Context, where, token string) error {
 	err := s.write(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, "DELETE FROM login_sessions WHERE "+where, hashToken(token))
+		_, err := tx.ExecContext(ctx, "DELETE FROM login_sessions WHERE token_hash = ?", hashToken(token))
 		return err
 	})
 	if err != nil {
@@ -90,6 +81,9 @@ const apiTokenPrefix = "yamusi_"
 
 // lastUsedStep limits how often using a token writes to disk.
 const lastUsedStep = time.Minute
+
+// lastUsedPatience is how long a request waits to note that its token was used.
+const lastUsedPatience = time.Second
 
 // APIToken lets another app use the API.
 type APIToken struct {
@@ -132,7 +126,8 @@ func (s *Store) APITokens(ctx context.Context) ([]APIToken, error) {
 }
 
 // CheckAPIToken returns the token a secret belongs to and notes that it was used. It returns
-// ErrNotFound if the secret is unknown.
+// ErrNotFound if the secret is unknown. A note that can't be saved, for example because the disk is
+// full, doesn't lock the token out.
 func (s *Store) CheckAPIToken(ctx context.Context, secret string) (APIToken, error) {
 	token, err := scanAPIToken(s.read.QueryRowContext(ctx,
 		"SELECT id, name, created_at, last_used_at FROM api_tokens WHERE token_hash = ?", hashToken(secret)))
@@ -143,11 +138,20 @@ func (s *Store) CheckAPIToken(ctx context.Context, secret string) (APIToken, err
 	if token.LastUsedAt != nil && now.Sub(*token.LastUsedAt) < lastUsedStep {
 		return token, nil
 	}
-	err = s.write(ctx, func(tx *sql.Tx) error {
-		return execOne(ctx, tx, "UPDATE api_tokens SET last_used_at = ? WHERE id = ?", now.UnixMilli(), token.ID)
+	noteCtx, cancel := context.WithTimeout(ctx, lastUsedPatience)
+	defer cancel()
+	err = s.write(noteCtx, func(tx *sql.Tx) error {
+		return execOne(noteCtx, tx, "UPDATE api_tokens SET last_used_at = ? WHERE id = ?", now.UnixMilli(), token.ID)
 	})
-	if err != nil {
-		return APIToken{}, fmt.Errorf("note API token use: %w", err)
+	switch {
+	case errors.Is(err, ErrNotFound):
+		// The token was revoked since it was read.
+		return APIToken{}, fmt.Errorf("check API token: %w", err)
+	case ctx.Err() != nil:
+		return APIToken{}, fmt.Errorf("check API token: %w", ctx.Err())
+	case err != nil:
+		s.log.Warn("can't note when an API token was last used", "token", token.ID, "error", err)
+		return token, nil
 	}
 	token.LastUsedAt = &now
 	return token, nil

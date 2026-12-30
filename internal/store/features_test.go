@@ -1,7 +1,12 @@
 package store
 
 import (
+	"bytes"
+	"context"
+	"database/sql"
 	"errors"
+	"log/slog"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -108,11 +113,17 @@ func TestSigningOut(t *testing.T) {
 	if got := valid(); !reflect.DeepEqual(got, []bool{false, true, true}) {
 		t.Errorf("after signing one out: %v", got)
 	}
-	must(t, s.DeleteOtherLogins(ctx, tokens[1]))
-	if got := valid(); !reflect.DeepEqual(got, []bool{false, true, false}) {
-		t.Errorf("after signing the others out: %v", got)
+
+	k := Setting[string]{Key: "k"}
+	boom := errors.New("boom")
+	wantErr(t, k.UpdateAndSignOut(ctx, s, func(value *string) error { *value = "new"; return boom }), boom)
+	if got := valid(); !reflect.DeepEqual(got, []bool{false, true, true}) {
+		t.Errorf("after a refused change: %v", got)
 	}
-	must(t, s.DeleteOtherLogins(ctx, ""))
+	must(t, k.UpdateAndSignOut(ctx, s, func(value *string) error { *value = "new"; return nil }))
+	if got, err := k.Get(ctx, s); err != nil || got != "new" {
+		t.Errorf("got %q, %v", got, err)
+	}
 	if got := valid(); !reflect.DeepEqual(got, []bool{false, false, false}) {
 		t.Errorf("after signing all out: %v", got)
 	}
@@ -163,6 +174,47 @@ func TestAPITokens(t *testing.T) {
 	_, err = s.CheckAPIToken(ctx, secret)
 	wantErr(t, err, ErrNotFound)
 	wantErr(t, s.DeleteAPIToken(ctx, token.ID), ErrNotFound)
+}
+
+func TestAPITokenWorksWhenItsUseCantBeNoted(t *testing.T) {
+	var logs bytes.Buffer
+	s := openAt(t, filepath.Join(t.TempDir(), FileName), WithLog(slog.New(slog.NewTextHandler(&logs, nil))))
+	ctx := t.Context()
+	secret, token, err := s.CreateAPIToken(ctx, "Panel")
+	must(t, err)
+	trigger := func(action string) {
+		t.Helper()
+		_, err := s.writer.ExecContext(ctx, "DROP TRIGGER IF EXISTS broken")
+		must(t, err)
+		_, err = s.writer.ExecContext(ctx, "CREATE TRIGGER broken BEFORE UPDATE ON api_tokens BEGIN SELECT RAISE("+action+"); END")
+		must(t, err)
+	}
+
+	trigger("ABORT, 'disk full'")
+	got, err := s.CheckAPIToken(ctx, secret)
+	if err != nil || !reflect.DeepEqual(got, token) {
+		t.Errorf("got %+v, %v", got, err)
+	}
+	if !strings.Contains(logs.String(), "disk full") || strings.Contains(logs.String(), secret) {
+		t.Errorf("logs: %s", logs.String())
+	}
+
+	// Skipping the row looks like a token that was revoked after it was read.
+	trigger("IGNORE")
+	_, err = s.CheckAPIToken(ctx, secret)
+	wantErr(t, err, ErrNotFound)
+}
+
+func TestAPITokenDoesNotWaitLongForAnotherWrite(t *testing.T) {
+	s, _ := openTest(t)
+	secret, _, err := s.CreateAPIToken(t.Context(), "Panel")
+	must(t, err)
+	must(t, s.write(t.Context(), func(*sql.Tx) error {
+		ctx, cancel := context.WithTimeout(t.Context(), 10*lastUsedPatience)
+		defer cancel()
+		_, err := s.CheckAPIToken(ctx, secret)
+		return err
+	}))
 }
 
 const (

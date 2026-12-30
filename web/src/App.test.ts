@@ -83,6 +83,21 @@ describe('App', () => {
     expect(await screen.findByLabelText('Password')).toBeVisible();
   });
 
+  it('says why the server refuses, instead of that it is down', async () => {
+    const detail = "Yamusi doesn't know this address. Open its IP address instead.";
+    fakeServer({ 'GET /api/v1/session': () => json(403, { title: 'Forbidden', detail }) });
+    render(App);
+    expect(await screen.findByRole('heading', { name: "Can't open yamusi" })).toBeVisible();
+    expect(screen.getByText(detail)).toBeVisible();
+    expect(screen.queryByText(/Check that the server is on/)).toBeNull();
+
+    // The server stops: the reason no longer applies.
+    fakeServer({});
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('heading', { name: "Can't reach yamusi" })).toBeVisible();
+    expect(screen.queryByText(detail)).toBeNull();
+  });
+
   it('returns to the login page when the login runs out', async () => {
     const info = { passwordSet: true, authenticated: true, version: '0.1.0' };
     fakeServer({ 'GET /api/v1/session': () => json(200, info) });

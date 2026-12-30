@@ -1,7 +1,10 @@
 package api
 
 import (
+	"net/http"
 	"net/netip"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 )
@@ -57,12 +60,12 @@ func (l *limiter) forgive(client string) {
 
 // clientOf returns the address to limit by. One IPv6 device has a whole /64 network to pick
 // addresses from, so the network counts as one client.
-func clientOf(remoteAddr string) string {
-	addrPort, err := netip.ParseAddrPort(remoteAddr)
+func clientOf(r *http.Request, proxies []netip.Prefix) string {
+	peer, err := netip.ParseAddrPort(r.RemoteAddr)
 	if err != nil {
-		return remoteAddr
+		return r.RemoteAddr
 	}
-	addr := addrPort.Addr().Unmap().WithZone("")
+	addr := forwardedFor(plainAddr(peer.Addr()), r.Header, proxies)
 	if addr.Is4() {
 		return addr.String()
 	}
@@ -72,3 +75,40 @@ func clientOf(remoteAddr string) string {
 	}
 	return network.String()
 }
+
+// forwardedFor finds the client behind trusted proxies. Each proxy adds the address it was called
+// from at the end of X-Forwarded-For, so the last one that isn't a trusted proxy is the client.
+// Anything before it could be made up by the client.
+func forwardedFor(peer netip.Addr, header http.Header, proxies []netip.Prefix) netip.Addr {
+	trusted := func(addr netip.Addr) bool {
+		return slices.ContainsFunc(proxies, func(p netip.Prefix) bool { return p.Contains(addr) })
+	}
+	if !trusted(peer) {
+		return peer
+	}
+	hops := strings.Split(strings.Join(header.Values("X-Forwarded-For"), ","), ",")
+	client := peer
+	for _, hop := range slices.Backward(hops) {
+		addr, ok := parseHop(strings.TrimSpace(hop))
+		if !ok {
+			break
+		}
+		client = addr
+		if !trusted(addr) {
+			break
+		}
+	}
+	return client
+}
+
+// parseHop reads an address that some proxies write with a port or brackets.
+func parseHop(hop string) (netip.Addr, bool) {
+	if withPort, err := netip.ParseAddrPort(hop); err == nil {
+		return plainAddr(withPort.Addr()), true
+	}
+	addr, err := netip.ParseAddr(strings.TrimSuffix(strings.TrimPrefix(hop, "["), "]"))
+	return plainAddr(addr), err == nil
+}
+
+// plainAddr gives each device one spelling.
+func plainAddr(addr netip.Addr) netip.Addr { return addr.Unmap().WithZone("") }

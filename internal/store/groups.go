@@ -91,7 +91,7 @@ func replaceMembers(ctx context.Context, tx *sql.Tx, g model.Group) error {
 		var known int
 		err := tx.QueryRowContext(ctx, "SELECT 1 FROM zones WHERE id = ?", zoneID).Scan(&known)
 		if errors.Is(err, sql.ErrNoRows) {
-			return fmt.Errorf("%w: there is no zone %q", ErrInvalid, zoneID)
+			return fmt.Errorf("%w: a zone in this group was deleted. Reload the page", ErrInvalid)
 		}
 		if err != nil {
 			return err

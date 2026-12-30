@@ -20,8 +20,13 @@
 </script>
 
 <main>
-  <h1>Can't reach yamusi</h1>
-  <p>Check that the server is on and you're on your home network.</p>
+  {#if session.refusal}
+    <h1>Can't open yamusi</h1>
+    <p>{session.refusal}</p>
+  {:else}
+    <h1>Can't reach yamusi</h1>
+    <p>Check that the server is on and you're on your home network.</p>
+  {/if}
   <Button variant="primary" onclick={retry}>Try again</Button>
 </main>
 

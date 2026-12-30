@@ -170,17 +170,13 @@ func (a *auth) replacePassword(ctx context.Context, current, hash string) error 
 			return huma.Error403Forbidden("Wrong current password. Try again.")
 		}
 	}
-	_, err = password.Update(ctx, a.store, func(value *passwordSetting) error {
+	return password.UpdateAndSignOut(ctx, a.store, func(value *passwordSetting) error {
 		if value.Hash != saved.Hash {
-			return huma.Error409Conflict("The password changed on another device. Reload and try again.")
+			return huma.Error409Conflict("The password was just changed. Reload and try again.")
 		}
 		*value = passwordSetting{Hash: hash, Decided: true}
 		return nil
 	})
-	if err != nil {
-		return err
-	}
-	return a.store.DeleteOtherLogins(ctx, "")
 }
 
 // requirePerson refuses API tokens, so that a leaked one can't lock people out or make more.

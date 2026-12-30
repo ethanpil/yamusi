@@ -34,15 +34,35 @@ func (k Setting[T]) Set(ctx context.Context, s *Store, value T) error {
 func (k Setting[T]) Update(ctx context.Context, s *Store, fn func(value *T) error) (T, error) {
 	var value T
 	err := s.write(ctx, func(tx *sql.Tx) (err error) {
-		if value, err = k.load(ctx, tx); err != nil {
-			return err
-		}
-		if err := fn(&value); err != nil {
-			return err
-		}
-		return k.save(ctx, tx, value)
+		value, err = k.update(ctx, tx, fn)
+		return err
 	})
 	return value, err
+}
+
+// UpdateAndSignOut is Update, and also signs every browser out. Either both happen or neither, so
+// a changed password can't leave old logins behind.
+func (k Setting[T]) UpdateAndSignOut(ctx context.Context, s *Store, fn func(value *T) error) error {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		if _, err := k.update(ctx, tx, fn); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, "DELETE FROM login_sessions"); err != nil {
+			return fmt.Errorf("sign everyone out: %w", err)
+		}
+		return nil
+	})
+}
+
+func (k Setting[T]) update(ctx context.Context, tx *sql.Tx, fn func(value *T) error) (T, error) {
+	value, err := k.load(ctx, tx)
+	if err != nil {
+		return value, err
+	}
+	if err := fn(&value); err != nil {
+		return value, err
+	}
+	return value, k.save(ctx, tx, value)
 }
 
 func (k Setting[T]) load(ctx context.Context, q querier) (T, error) {

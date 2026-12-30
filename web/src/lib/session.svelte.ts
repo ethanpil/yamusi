@@ -1,4 +1,4 @@
-import { api, call, onUnauthorized } from './api/client';
+import { api, ApiError, call, onUnauthorized } from './api/client';
 
 export type SessionStatus = 'loading' | 'unreachable' | 'login' | 'ready';
 
@@ -8,6 +8,8 @@ export class Session {
   /** True when an admin password protects yamusi. */
   passwordSet = $state(false);
   version = $state('');
+  /** Why the server refused to say more, or empty if it didn't answer. */
+  refusal = $state('');
 
   /**
    * Asks the server. If it doesn't answer, an open page stays open, because the live connection
@@ -16,7 +18,8 @@ export class Session {
   async refresh(): Promise<void> {
     try {
       await this.#load();
-    } catch {
+    } catch (error) {
+      this.refusal = error instanceof ApiError && error.status === 403 ? error.message : '';
       if (this.status === 'loading') this.status = 'unreachable';
     }
   }

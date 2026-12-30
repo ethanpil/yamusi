@@ -33,7 +33,7 @@
 
   let { nav, path, connection, toasts, children, zones, player }: Props = $props();
 
-  const zonesHint = 'Tap + to add zones';
+  const zonesHint = 'Use + to add zones';
   // Keep in step with the media queries below and in app.css.
   const wide = new MediaQuery('min-width: 1000px');
   let sheetOpen = $state(false);
