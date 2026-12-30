@@ -15,6 +15,7 @@
   import ZonesLabel from '$lib/zones/ZonesLabel.svelte';
   import JoinButton from './JoinButton.svelte';
   import { now } from './now.svelte';
+  import QueueButton from './QueueButton.svelte';
   import Transport from './Transport.svelte';
   import { playerView } from './view.svelte';
 
@@ -65,6 +66,7 @@
         <span class="visually-hidden">, open player</span>
       </button>
       <Transport short={compact} />
+      {#if !compact}<QueueButton />{/if}
     </div>
     <JoinButton />
     <div class="volume">
@@ -81,12 +83,14 @@
     {/if}
   {:else if !compact}
     <strong bind:this={none} class="none" tabindex="-1">No zone selected</strong>
+    <QueueButton />
   {/if}
   {#if compact}
     <div class="reach">
       <button type="button" class="zones clip" onclick={openZones}>
         {#if selection.ids.length}<ZonesLabel {selection} />{:else}Choose zones{/if}
       </button>
+      <QueueButton />
       {#if canAnnounce}<AnnounceButton />{/if}
     </div>
   {:else if canAnnounce}
@@ -100,16 +104,11 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
+    justify-content: flex-end; /* What has no room in the first row stays below its usual place. */
     gap: 10px 24px;
     min-height: 84px;
     padding: 12px 24px;
     background: var(--raised);
-  }
-
-  @media (max-width: 1199px) {
-    .bar {
-      column-gap: 14px;
-    }
   }
 
   .on {
@@ -118,6 +117,8 @@
     --slider: var(--on-accent);
     --rail: var(--accent-rail);
     --focus: var(--on-accent);
+    --pressed: var(--on-accent);
+    --on-pressed: var(--accent);
   }
 
   .played {
@@ -157,7 +158,7 @@
   }
 
   .now {
-    flex: 1.6 1 340px;
+    flex: 1.6 1 390px;
     display: flex;
     align-items: center;
     gap: 8px;
@@ -203,7 +204,23 @@
     min-width: 0;
   }
 
+  /* Leaves room for the song. */
+  @media (max-width: 1199px) {
+    .bar {
+      column-gap: 14px;
+    }
+
+    .target {
+      flex-basis: 150px;
+    }
+
+    .volume {
+      flex-basis: 180px;
+    }
+  }
+
   .compact {
+    justify-content: flex-start;
     gap: 6px 16px;
     min-height: 0;
     padding: 12px 14px 14px;
@@ -223,6 +240,7 @@
   }
 
   .reach {
+    --tap: 48px; /* As high as the button for the zones. */
     flex: 1 0 100%;
     display: flex;
     gap: 10px;

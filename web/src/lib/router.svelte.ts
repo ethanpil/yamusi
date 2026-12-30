@@ -4,6 +4,13 @@ let ids = 0;
 
 export type Params = Record<string, string>;
 
+/** What the history keeps for each page. */
+type State = {
+  entry?: string;
+  /** Whether the page before belongs to the app. */
+  inside?: boolean;
+} | null;
+
 /** A small router on the browser's history. The server answers every app path with the app. */
 export class Router {
   path = $state(location.pathname);
@@ -42,9 +49,15 @@ export class Router {
   go(to: string, { replace = false } = {}): void {
     if (!replace) this.visits++;
     if (to === location.pathname + location.search) return;
-    if (replace) history.replaceState({ entry: this.#entry }, '', to);
-    else history.pushState({ entry: newId() }, '', to);
+    if (replace) history.replaceState(history.state, '', to);
+    else history.pushState({ entry: newId(), inside: true }, '', to);
     this.#sync();
+  }
+
+  /** Goes to the page before, or to the start page if that would leave the app. */
+  back(): void {
+    if ((history.state as State)?.inside) history.back();
+    else this.go('/');
   }
 
   /** How far this page was scrolled when the person left it. 0 for a page that is new. */
@@ -90,7 +103,7 @@ export class Router {
 }
 
 function entryId(): string {
-  const entry = (history.state as { entry?: string } | null)?.entry;
+  const entry = (history.state as State)?.entry;
   if (entry) return entry;
   // The first page, or an address that someone typed.
   const id = newId();

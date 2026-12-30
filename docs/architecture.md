@@ -272,7 +272,8 @@ Everything is in `web/src`. Pages only use what `lib` offers:
   must hold the song that it works on, and not read a prop when it runs.
 - **Letters:** `LongList` adds letters to jump to. They come from `GET /library/letters`, because the app
   knows only the pages that it loaded.
-- **Pages** are registered in `pages/index.ts`, with the navigation.
+- **Pages** are registered in `pages/index.ts`, with the navigation. The queue isn't in it: `QueueButton` in the player bar
+  opens it, and goes back with `router.back`, which never leaves the app.
 - **Page frame:** every page starts with `PageHeader`, which also names the browser tab. `Loaded`, `EmptyState`,
   and `Waiting` show single things, nothing, and slow answers.
 - **What covers the page**, such as the player, closes when `router.visits` changes. It counts each time that someone goes

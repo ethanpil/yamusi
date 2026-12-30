@@ -232,7 +232,11 @@ const steps = {
   },
 
   'reorders the queue': async () => {
-    await page.getByRole('link', { name: 'Queue' }).click();
+    await button('Queue').click();
+    await page.getByRole('heading', { name: 'Queue', level: 1 }).waitFor();
+    await button('Queue', { pressed: true }).click();
+    await page.getByRole('heading', { name: 'Library', level: 1 }).waitFor();
+    await button('Queue', { pressed: false }).press('Enter');
     const grip = button(`Move ${songs[4]}`);
     const [from, to] = [await grip.boundingBox(), await button(`Move ${songs[1]}`).boundingBox()];
     await page.mouse.move(from.x + 10, from.y + 20);
@@ -737,6 +741,8 @@ const steps = {
     await dialog('Player').getByRole('button', { name: 'Pause Cooking' }).tap();
     await until(async () => !(await hears('Kitchen')), 'the pause');
     await button('Close').tap();
+    await button('Queue').tap();
+    await page.getByRole('heading', { name: 'Queue', level: 1 }).waitFor();
     await button('More pages').tap();
     await page.getByRole('menuitem', { name: 'Settings' }).tap();
     await page.getByRole('heading', { name: 'Settings', level: 1 }).waitFor();

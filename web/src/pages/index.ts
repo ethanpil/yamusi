@@ -83,7 +83,7 @@ export const redirects: Record<string, string> = {
 };
 
 /**
- * The navigation. Favorites is one of the playlists. Phones have room for five pages. The others are in the
+ * The navigation. Favorites is one of the playlists. The queue opens from the player bar. Phones have room for five pages. The others are in the
  * menu, each by its name, because a page that holds several would need a name that explains nothing.
  */
 export const nav: NavItem[] = [
@@ -93,7 +93,6 @@ export const nav: NavItem[] = [
   { label: 'Radio', href: '/radio' },
   { label: 'Inputs', href: '/inputs', more: true },
   { label: 'Search', href: '/search' },
-  { label: 'Queue', href: '/queue', more: true },
   { label: 'Scenes', href: '/scenes', more: true },
   { label: 'Schedules', href: '/schedules', more: true },
   { label: 'Announcements', href: '/announcements', more: true },

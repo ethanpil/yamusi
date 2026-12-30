@@ -73,6 +73,19 @@ describe('Router', () => {
     await expect.poll(() => router.path).toBe('/one');
   });
 
+  it('goes back to the page before, but never out of the app', async () => {
+    router.go('/one');
+    router.go('/two');
+    router.go('/two?q=a', { replace: true });
+    new Router(); // A reload keeps the history.
+    router.back();
+    await expect.poll(() => router.path).toBe('/one');
+    router.back();
+    await expect.poll(() => router.path).toBe('/start');
+    router.back();
+    expect(router.path).toBe('/');
+  });
+
   it('counts when someone goes somewhere, also to the page on the screen', async () => {
     router.go('/one');
     router.go('/one');

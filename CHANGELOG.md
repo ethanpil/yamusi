@@ -33,6 +33,7 @@ All notable changes to this project are documented in this file. The format is b
 - Web app: zone list with groups, player, inputs, sleep timer, and undo.
 - Web app: queue with drag to reorder, and settings for receivers, zones, groups, music folders, password,
   and API tokens.
+- Web app: a button in the player bar opens the queue, on every page and without a selected zone.
 - Web app: start page, library with letters to jump to, folders, instant search, and favorites.
 - Web app: playlists that people make, order, import, and export, and "Add to playlist" in every menu.
 - Web app: radio with saved stations, search, and adding by address, a page for the tuner, receiver presets
