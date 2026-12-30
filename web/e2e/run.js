@@ -538,6 +538,16 @@ const steps = {
     assert.notEqual((await hears('Kitchen'))?.now.kind, 'announcement');
     await until(async () => (await hears('Den'))?.now.kind !== 'announcement', 'the end');
 
+    await button('Clear').click();
+    await button('Announce').click();
+    await page.waitForTimeout(1200);
+    await button('Send').click();
+    await dialog(/^Where should your announcement play/).getByRole('button', { name: /^Everywhere/ }).click();
+    await button('Yes, everywhere').click(); // It plays without another tap.
+    await until(async () => (await hears('Office'))?.now.kind === 'announcement', 'the announcement everywhere');
+    assert.equal((await hears('Kitchen')).now.kind, 'announcement');
+    await until(async () => (await hears('Kitchen'))?.now.album === album.title, 'the music after it');
+
     await page.getByRole('link', { name: 'Announcements' }).click();
     await button('Record').click();
     await page.waitForTimeout(1200);
@@ -548,6 +558,20 @@ const steps = {
     await page.keyboard.press('Enter');
     await button(`Listen to \u2068${hebrew.title}\u2069 here`).waitFor();
     await dialog('New announcement').waitFor({ state: 'detached' });
+  },
+
+  'shortens who else hears a song before the song': async () => {
+    const width = () => entry('Living room').locator('.says > span').first().evaluate((song) => song.getBoundingClientRect().width);
+    const { id } = await zone('Kitchen');
+    const whole = await width();
+    // Rounding differs, so one length could hide a song that loses a part of a pixel.
+    for (const name of ['Kitchen with the large round table', 'Kitchen, pantry, and the corridor to the garden']) {
+      await request('PATCH', `/zones/${id}`, { name });
+      await entry('Living room').getByText(name).waitFor();
+      assert(Math.abs((await width()) - whole) < 0.01, 'the song is shorter');
+    }
+    await request('PATCH', `/zones/${id}`, { name: 'Kitchen' });
+    await entry('Kitchen').waitFor();
   },
 
   'saves a scene, starts it, and undoes it': async () => {
@@ -581,6 +605,8 @@ const steps = {
       await editor.getByRole('button', { name: 'Choose what to play' }).click();
       const picker = dialog('Choose what to play');
       await picker.getByRole('textbox', { name: 'Search' }).fill(album.title);
+      await page.keyboard.press('Enter'); // It must not send the form behind the picker.
+      assert.equal(await editor.getByText('Choose what to play.', { exact: true }).count(), 0);
       await picker.getByRole('button', { name: new RegExp(`^${album.title}`) }).first().click();
       await editor.getByRole('button', { name: 'Choose zones' }).click();
       await dialog('Choose zones').getByRole('button', { name: /^Den/ }).click();

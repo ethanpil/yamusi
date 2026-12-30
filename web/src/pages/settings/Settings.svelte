@@ -16,6 +16,7 @@
   import Section from './Section.svelte';
   import Segments from '$lib/ui/Segments.svelte';
   import Switch from '$lib/ui/Switch.svelte';
+  import Unloaded from '$lib/ui/Unloaded.svelte';
 
   const themes: { value: ThemeChoice; label: string }[] = [
     { value: 'system', label: 'Automatic' },
@@ -102,6 +103,7 @@
     on={general.data?.radioSearch ?? false}
     onchange={(radioSearch) => change({ radioSearch })}
   />
+  <Unloaded resource={general} />
 </Section>
 
 <Section title="Appearance">

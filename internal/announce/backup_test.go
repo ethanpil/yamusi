@@ -60,6 +60,18 @@ func TestBackup(t *testing.T) {
 		}
 	}
 
+	// A damaged file inside a backup is no upload that stopped halfway.
+	content, err := os.ReadFile(file.Name())
+	must(t, err)
+	content[len(content)/2] ^= 0xff
+	must(t, writeFile(old, "damaged.zip", string(content)))
+	damaged, err := os.Open(filepath.Join(old.dir, "damaged.zip"))
+	must(t, err)
+	defer damaged.Close()
+	if _, err := l.backups().Restore(t.Context(), damaged); !errors.Is(err, store.ErrInvalid) {
+		t.Errorf("restored a damaged file: %v", err)
+	}
+
 	// A file that isn't audio changes nothing, and leaves nothing behind.
 	stored, err := old.Store.Announcement(t.Context(), dinner.ID)
 	must(t, err)

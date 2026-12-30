@@ -22,9 +22,6 @@
   let { announcer }: { announcer: Announcer } = $props();
   const { step, recorder, clip } = $derived(announcer);
   const where = $derived(isolated(house.title(announcer.zoneIds)));
-  let volume = $state<number>();
-  /** Older messages have nothing to do with this announcement. */
-  const since = toasts.latest;
 
   const title = $derived.by(() => {
     if (step === 'silent') return "Can't record";
@@ -89,12 +86,12 @@
       </div>
       <Switch
         label="Set volume"
-        on={volume !== undefined}
-        onchange={async (on) => (volume = on ? usualVolume() : undefined)}
+        on={announcer.volume !== undefined}
+        onchange={async (on) => (announcer.volume = on ? usualVolume() : undefined)}
       />
-      {#if volume !== undefined}<Volume bind:volume />{/if}
+      {#if announcer.volume !== undefined}<Volume bind:volume={announcer.volume} />{/if}
       <!-- Only here, because messages would push the other buttons away. -->
-      <ToastList {toasts} {since} />
+      <ToastList {toasts} since={announcer.since} />
     {:else}
       <p role="alert">{announcer.problem}</p>
     {/if}
@@ -111,7 +108,7 @@
         {/if}
         {@render cancel()}
       {:else if step === 'review'}
-        <Button variant="primary" onclick={() => announcer.play(volume)}>
+        <Button variant="primary" onclick={() => announcer.play()}>
           {where ? `Play in ${where}` : 'Play'}
         </Button>
         <Button variant="outline" onclick={() => (announcer.naming = clip)}>Save announcement</Button>

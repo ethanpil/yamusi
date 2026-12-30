@@ -242,6 +242,7 @@ Everything is in `web/src`. Pages only use what `lib` offers:
   after 90 seconds.
 - **`automation`** opens the forms of schedules and scenes from any page. `Editors` in `App` shows them, as modals, so
   that nobody takes the zone list beside a page for the zones of the form.
+  What opens above a form, such as `ContentPicker`, stands outside of its `<form>`. Otherwise, Enter in a search field sends the form.
 - **`pages/automation`** has what both forms share. `ContentPicker` finds everything that can play. `kinds.ts` knows what
   each kind can do, such as shuffle, and `plan.ts` turns a form into a request and back. The server's sentences appear
   next to the field that `placeOf` finds for them. A test compares it with `internal/schedule/check.go`.

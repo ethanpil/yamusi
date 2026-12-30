@@ -123,7 +123,7 @@ func (p backupPart) importFile(ctx context.Context, in backup.In, name string) (
 	}
 	defer file.Close()
 	a, err := p.convert(ctx, file, maxStored, false)
-	if errors.Is(err, store.ErrInvalid) {
+	if errors.Is(err, store.ErrInvalid) || errors.Is(err, ErrCutOff) {
 		return a, backup.Damaged("can't read the file of an announcement")
 	}
 	return a, err

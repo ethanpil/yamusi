@@ -6,6 +6,7 @@ import { questions } from './lib/questions.svelte';
 import { router } from './lib/router.svelte';
 import { session } from './lib/session.svelte';
 import { toasts } from './lib/toasts.svelte';
+import { restore } from './pages/settings/restore.svelte';
 import { FakeEventSource, fakeServer, json } from './test/fakes';
 
 const password = 'correct horse';
@@ -157,6 +158,19 @@ describe('App', () => {
       .then(answered);
     await userEvent.click(await screen.findByRole('button', { name: 'Yes, everywhere' }));
     expect(answered).toHaveBeenCalledExactlyOnceWith('all');
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('shows on every page what a restore left out', async () => {
+    fakeServer({
+      'GET /api/v1/session': () =>
+        json(200, { passwordSet: false, authenticated: false, version: '0.1.0' }),
+    });
+    render(App);
+    await screen.findByRole('heading', { name: 'Home' });
+    restore.warnings = ['A folder is gone.'];
+    expect(await screen.findByRole('dialog', { name: 'Restored with problems' })).toHaveTextContent('A folder is gone.');
+    await userEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 });

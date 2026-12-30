@@ -3,10 +3,12 @@ import userEvent from '@testing-library/user-event';
 import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { household } from '../../test/house';
+import { Chooser } from '../chooser.svelte';
 import { house } from '../house.svelte';
 import { icons } from '../icons';
 import { questions } from '../questions.svelte';
 import { selection } from '../selection.svelte';
+import ChooserDialog from './ChooserDialog.svelte';
 import ZoneList from './ZoneList.svelte';
 
 beforeEach(() => {
@@ -42,6 +44,22 @@ describe('ZoneList', () => {
     await press(/^Everywhere/);
     expect(questions.current).toBeNull();
     expect(selection.ids).toEqual([]);
+  });
+
+  it('plays everywhere without another tap after "Yes"', async () => {
+    const chooser = new Chooser();
+    render(ChooserDialog, { chooser });
+    for (const [answer, zoneIds] of [
+      [null, null],
+      ['all', house.everywhere.zoneIds],
+    ] as const) {
+      const asked = chooser.ask('your announcement');
+      await userEvent.click(await screen.findByRole('button', { name: /^Everywhere/ }));
+      questions.answer(answer);
+      if (!answer) await press('Cancel');
+      expect(await asked).toEqual(zoneIds);
+      expect(selection.ids).toEqual([]);
+    }
   });
 
   it('never changes its order', async () => {

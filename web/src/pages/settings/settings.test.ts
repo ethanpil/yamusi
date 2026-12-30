@@ -53,6 +53,18 @@ it('understands paths of every system', () => {
   expect(parentOf('\\\\nas\\share\\Music')).toBe('\\\\nas\\share');
 });
 
+it('says why settings are off if they did not load', async () => {
+  fakeServer({});
+  render(Settings);
+  expect(await screen.findByText(/^Can't reach yamusi/)).toBeVisible();
+  fakeServer({
+    'GET /api/v1/settings': () => json(200, { scanEvery: 'weekly', onlineArt: true, radioSearch: true }),
+  });
+  await press('Try again');
+  await expect.poll(() => screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+  expect(screen.getByRole('switch', { name: 'Find missing covers' })).toBeChecked();
+});
+
 it('sends only the settings that changed, so that quick changes add up', async () => {
   const patch = vi.fn((_body: unknown) => json(200, {}));
   fakeServer({

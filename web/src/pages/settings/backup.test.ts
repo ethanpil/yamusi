@@ -4,8 +4,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeServer, fakeUploads, json } from '../../test/fakes';
 import { questions } from '$lib/questions.svelte';
 import { toasts } from '$lib/toasts.svelte';
+import ToastList from '$lib/ui/ToastList.svelte';
 import { fileSize } from './backup';
 import Backup from './Backup.svelte';
+import { restore } from './restore.svelte';
+import RestoreDialog from './RestoreDialog.svelte';
 
 const copy = { name: 'before-restore-1.zip', size: 1_234_567, createdAt: '2026-01-01T12:00:00Z' };
 const result = (warnings: string[] = []) =>
@@ -13,6 +16,7 @@ const result = (warnings: string[] = []) =>
 
 beforeEach(() => {
   toasts.clear();
+  restore.warnings = [];
   fakeServer({ 'GET /api/v1/backup/copies': () => json(200, { items: [copy] }) });
 });
 
@@ -36,6 +40,7 @@ describe('Backup', () => {
     fakeUploads({
       'POST /api/v1/backup/copies/before-restore-1.zip/restore': () => result(['A folder is gone.']),
     });
+    render(RestoreDialog); // App has it.
     render(Backup);
     await userEvent.click(await screen.findByRole('button', { name: /1.2 MB/ }));
     await vi.waitFor(() => expect(questions.current).not.toBeNull());
@@ -43,6 +48,25 @@ describe('Backup', () => {
     expect(await screen.findByRole('dialog', { name: 'Restored with problems' })).toHaveTextContent(
       'A folder is gone.',
     );
+  });
+
+  it.each([
+    [['A folder is gone.'], 'Restored with problems'],
+    [[], 'Backup restored'],
+  ])('tells how it went after people left the page: %s', async (warnings, text) => {
+    let answer = (_: Response) => {};
+    const answered = new Promise<Response>((resolve) => (answer = resolve));
+    fakeUploads({ 'POST /api/v1/backup/copies/before-restore-1.zip/restore': () => answered });
+    render(RestoreDialog);
+    render(ToastList, { toasts });
+    const { unmount } = render(Backup);
+    await userEvent.click(await screen.findByRole('button', { name: /1.2 MB/ }));
+    await vi.waitFor(() => expect(questions.current).not.toBeNull());
+    questions.answer('restore');
+    expect(await screen.findByText('Restoring…')).toBeVisible();
+    unmount();
+    answer(result(warnings));
+    expect(await screen.findByText(text)).toBeVisible();
   });
 });
 

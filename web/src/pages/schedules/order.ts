@@ -1,11 +1,14 @@
-import type { Schedule } from '$lib/api/types';
+import type { Schedule, SchedulePlan } from '$lib/api/types';
 import { addDays, weekdayOf } from '$lib/times';
 
 /**
  * When a schedule would start next, on the server's clock, such as "2026-12-31T07:30". It also counts for one
  * that is off or left out once, so that a row stays in its place when someone taps its switch.
  */
-export function planned({ date, weekdays, start, skipped, next }: Schedule, now: string): string {
+export function planned(
+  { date, weekdays, start, skipped, next }: SchedulePlan & Partial<Schedule>,
+  now: string,
+): string {
   const known = skipped ?? next;
   if (known) return known.slice(0, 16);
   if (date) return `${date}T${start}` > now ? `${date}T${start}` : '';

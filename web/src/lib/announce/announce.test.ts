@@ -1,6 +1,9 @@
+import { render, screen } from '@testing-library/svelte';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeServer, fakeUploads, json } from '../../test/fakes';
 import { household } from '../../test/house';
+import AnnounceDialog from '../../pages/announcements/AnnounceDialog.svelte';
 import { actions } from '../actions.svelte';
 import { chooser } from '../chooser.svelte';
 import { house } from '../house.svelte';
@@ -111,6 +114,71 @@ describe('Announcer', () => {
       false,
       'This recording is silent.',
     ]);
+  });
+
+  it('listens first again after a failure, if someone wanted that', async () => {
+    const { announcer } = setUp();
+    selection.pick(['a.zone2']);
+    fakeUploads({ 'POST /api/v1/announcements': () => json(400, { detail: 'The upload stopped halfway. Try again.' }) });
+    await announcer.record({ quick: true });
+    await announcer.finish(false);
+    expect([announcer.step, announcer.again]).toEqual(['failed', true]);
+    fakeUploads({ 'POST /api/v1/announcements': () => json(201, clip) });
+    await announcer.retry();
+    expect(announcer.step).toBe('review');
+    expect(play).not.toHaveBeenCalled();
+  });
+
+  it('keeps the volume and shows the problem when it could not play', async () => {
+    const { announcer } = setUp();
+    selection.pick(['a.zone2']);
+    toasts.show('Old news');
+    await announcer.record({ quick: false });
+    await announcer.finish(false);
+    const dialog = render(AnnounceDialog, { announcer });
+    expect(screen.queryByText('Old news')).toBeNull();
+    await userEvent.click(screen.getByRole('switch', { name: 'Set volume' }));
+    announcer.volume = 12;
+    dialog.unmount(); // As in App while it plays.
+    play.mockImplementationOnce(() => json(503, { detail: "Kitchen doesn't answer." }));
+    await announcer.play();
+    expect(announcer.step).toBe('review');
+    render(AnnounceDialog, { announcer });
+    expect(screen.getByRole('slider', { name: 'Announcement volume' })).toHaveValue('12');
+    expect(await screen.findByText("Kitchen doesn't answer.")).toBeVisible();
+    expect(screen.queryByText('Old news')).toBeNull();
+    play.mockImplementationOnce(() => json(503, { detail: 'Kitchen is off.' }));
+    await announcer.play();
+    expect(await screen.findByText('Kitchen is off.')).toBeVisible();
+    expect(screen.queryByText("Kitchen doesn't answer.")).toBeNull(); // That was the time before.
+    await announcer.play();
+    expect(play).toHaveBeenLastCalledWith({ zoneIds: ['a.zone2'], volume: 12 });
+    await announcer.record({ quick: false });
+    expect(announcer.volume).toBeUndefined();
+  });
+
+  it('asks before it throws away what it sends, and does not play it meanwhile', async () => {
+    const { announcer } = setUp();
+    selection.pick(['a.zone2']);
+    for (const answer of [null, 'discard']) {
+      let arrive = (_: Response) => {};
+      const arrived = new Promise<Response>((resolve) => (arrive = resolve));
+      fakeUploads({ 'POST /api/v1/announcements': () => arrived });
+      play.mockClear();
+      await announcer.record({ quick: true });
+      const sent = announcer.finish(true);
+      expect(announcer.step).toBe('sending');
+      const left = announcer.leave();
+      expect(questions.current?.title).toBe('Discard this recording?');
+      arrive(json(201, clip));
+      await vi.waitFor(() => expect(announcer.clip).not.toBeNull());
+      expect(play).not.toHaveBeenCalled();
+      questions.answer(answer);
+      await Promise.all([left, sent]);
+      expect(play).toHaveBeenCalledTimes(answer ? 0 : 1);
+      expect(announcer.step).toBe('closed');
+    }
+    await vi.waitFor(() => expect(remove).toHaveBeenCalledOnce());
   });
 
   it('refuses a file that is too large before it sends it', async () => {

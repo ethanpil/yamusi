@@ -51,8 +51,10 @@ var (
 	errTooBig     = invalid("this is too big. Choose a smaller file")
 	errTooLong    = invalid("this is too long. Announcements can be 10 minutes long")
 	errSilent     = invalid("this recording is silent. Check your microphone")
-	errCutOff     = invalid("the upload stopped halfway. Try again")
 )
+
+// ErrCutOff means that an upload didn't arrive completely. The file is fine, so sending it again can work.
+var ErrCutOff = errors.New("the upload stopped halfway")
 
 // Add converts a recording and keeps it. Without a name, it is deleted later, unless someone gives it one.
 func (s *Service) Add(ctx context.Context, name string, audio io.Reader) (model.Announcement, error) {
@@ -90,7 +92,7 @@ func (s *Service) convert(ctx context.Context, audio io.Reader, limit int64, lev
 	size, err := io.Copy(upload, io.LimitReader(audio, limit+1))
 	err = errors.Join(err, upload.Close())
 	if _, disk := errors.AsType[*os.PathError](err); err != nil && !disk {
-		return a, errCutOff
+		return a, ErrCutOff
 	}
 	switch {
 	case err != nil:

@@ -116,7 +116,7 @@ export function check(draft: Draft, item: PlayItem | undefined, zoneIds: string[
   if (!content) return { field: 'content', text: 'Choose what to play.' };
   if (content.missing) return { field: 'content', text: 'This was deleted. Choose something else.' };
   if (zones && !zoneIds.length) return { field: 'zones', text: 'Choose at least one zone.' };
-  const wrong = zones && misfit(item, zoneIds);
+  const wrong = zones && misfit(content, zoneIds);
   if (wrong) return { field: 'zones', text: wrong };
   if (!once && !weekdays.length) return { field: 'day', text: 'Choose at least one day.' };
   if (!start) return { field: 'time', text: 'Choose a start time.' };
@@ -160,7 +160,7 @@ export function planOf(
 const answers: [RegExp, Field][] = [
   [/^This (overlaps|doesn't end|still plays)|^Choose an? (start|end|length)/, 'time'],
   [/^This time has passed|^Choose (a|either a) date/, 'day'],
-  [/^What this plays|^Choose what|was deleted\. Choose something/, 'content'],
+  [/^(What this plays|This announcement)|^Choose what|was deleted\. Choose something/, 'content'],
   [/end time or a length/, 'time'],
   [/zone/, 'zones'],
   [/schedule name/, 'name'],

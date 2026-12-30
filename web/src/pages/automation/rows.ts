@@ -210,6 +210,7 @@ export async function loadInputs(): Promise<{ rows: Row[]; dials: Dial[] }> {
         })),
         ...(stored?.items ?? []).map((preset) => ({
           ...thing('preset', preset.id, preset.name),
+          pick: { item: { kind: 'preset' as const, id: preset.id }, title: preset.name, input: preset.input },
           detail: facts(preset.inputName, where),
           icon: inputIcon({ id: preset.input, network: true }),
         })),

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -19,6 +20,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"golang.org/x/crypto/bcrypt"
 
+	"github.com/ethanpil/yamusi/internal/announce"
 	"github.com/ethanpil/yamusi/internal/model"
 	"github.com/ethanpil/yamusi/internal/store"
 )
@@ -192,6 +194,7 @@ func TestErrorTranslation(t *testing.T) {
 		"conflict": errors.Join(errors.New("play"), conflict),
 		"missing":  store.ErrNotFound,
 		"secret":   errors.New("open /private/path: denied"),
+		"cut off":  fmt.Errorf("upload: %w", announce.ErrCutOff),
 		"teapot":   huma.Error418Teapot("short and stout"),
 	}
 	h := newHarness(t, func(api huma.API) {
@@ -212,6 +215,7 @@ func TestErrorTranslation(t *testing.T) {
 	}
 	h.want(404, h.do("GET", "/api/v1/fail/missing", ""))
 	h.want(418, h.do("GET", "/api/v1/fail/teapot", ""))
+	h.want(400, h.do("GET", "/api/v1/fail/cut%20off", "")) // Not 422, because sending the same again can work.
 
 	for _, how := range []string{"secret", "panic"} {
 		w := h.want(500, h.do("GET", "/api/v1/fail/"+how, ""))

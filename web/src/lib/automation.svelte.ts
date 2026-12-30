@@ -9,6 +9,8 @@ export interface Content {
   item?: PlayItem;
   /** Instead of the item. Only schedules have it. */
   sceneId?: string;
+  /** The input of a receiver preset. Only known right after someone picked it. */
+  input?: string;
   title: string;
   /** It was deleted. */
   missing?: boolean;

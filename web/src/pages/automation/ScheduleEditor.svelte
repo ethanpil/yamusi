@@ -15,8 +15,11 @@
   import Segments from '$lib/ui/Segments.svelte';
   import Select from '$lib/ui/Select.svelte';
   import Switch from '$lib/ui/Switch.svelte';
+  import Unloaded from '$lib/ui/Unloaded.svelte';
+  import { planned } from '../schedules/order';
   import Field from '../settings/Field.svelte';
   import ContentPart from './ContentPart.svelte';
+  import ContentPicker from './ContentPicker.svelte';
   import { zonesFor } from './kinds';
   import Part from './Part.svelte';
   import Picked from './Picked.svelte';
@@ -44,7 +47,8 @@
   const before = untrack(() => JSON.stringify(draft));
   let problem = $state.raw<Problem | null>(null);
   let busy = $state(false);
-  let choosing = $state(false);
+  /** What the dialog above the form asks for. */
+  let choosing = $state<'content' | 'zones' | null>(null);
   let nameField = $state<HTMLInputElement>();
 
   // Scenes say whether they end by themselves, and the list has the server's time zone.
@@ -56,6 +60,8 @@
       ? scenes.data?.items.find((scene) => scene.id === draft.content?.sceneId)?.item
       : draft.content?.item,
   );
+  /** Without the scenes, nobody knows what the form can offer. */
+  const waits = $derived(!!draft.content?.sceneId && !scenes.data);
   const can = $derived(limitsOf(draft, item));
   /** Zones that are gone at the moment stay in the schedule. */
   const zoneIds = $derived(house.sort(draft.zoneIds));
@@ -76,10 +82,17 @@
     problem = null;
   }
 
-  function pick(content: Content | null) {
+  function pick(content: Content) {
+    choosing = null;
     // A name that nobody typed follows what plays.
     const named = draft.name && draft.name !== cut(draft.content?.title ?? '', maxName);
-    change({ content, name: named ? draft.name : cut(content?.title ?? '', maxName) });
+    change({ content, name: named ? draft.name : cut(content.title, maxName) });
+  }
+
+  /** Keeps those that are gone at the moment. */
+  function pickZones(picked: string[]) {
+    choosing = null;
+    change({ zoneIds: [...picked, ...draft.zoneIds.filter((id) => !house.zone(id))] });
   }
 
   function flip(day: Weekday) {
@@ -103,6 +116,8 @@
       // Someone could have turned it off or on meanwhile, such as in the list of another tab.
       const saved = schedules.data?.items.find((one) => one.id === form.id) ?? form.from;
       const body = planOf(draft, item, { enabled: !form.id || (saved?.enabled ?? true), date });
+      // One that runs once is off after its time. With a new time it plays again, but people can also have turned it off.
+      if (saved?.date && !planned(saved, now) && planned(body, now)) body.enabled = true;
       const create = () => call(api.POST('/api/v1/schedules', { body }));
       const { id } = form;
       await (id
@@ -139,19 +154,24 @@
   title={form.id ? 'Edit schedule' : 'New schedule'}
   action="Save schedule"
   {busy}
-  disabled={!!draft.content?.sceneId && !scenes.data}
+  disabled={waits}
   changed={JSON.stringify(draft) !== before}
   onsave={save}
   {onclose}
 >
-  <ContentPart content={draft.content} all problem={problemAt('content')} onpick={pick} />
+  <ContentPart
+    content={draft.content}
+    problem={problemAt('content')}
+    onclick={() => (choosing = 'content')}
+  />
+  {#if waits}<Unloaded resource={scenes} />{/if}
 
   {#if can.zones}
     <Part label="Zones" problem={problemAt('zones')}>
       <Picked
         action="Choose zones"
         title={house.title(zoneIds)}
-        onclick={() => (choosing = true)}
+        onclick={() => (choosing = 'zones')}
       />
     </Part>
   {/if}
@@ -266,15 +286,14 @@
   {#if problem?.field === 'other'}<p class="problem">{problem.text}</p>{/if}
 </Editor>
 
-{#if choosing}
+{#if choosing === 'content'}
+  <ContentPicker all onpick={pick} onclose={() => (choosing = null)} />
+{:else if choosing}
   <ZonesDialog
     {zoneIds}
-    among={zonesFor(item)}
-    onpick={(picked) => {
-      choosing = false;
-      change({ zoneIds: picked });
-    }}
-    onclose={() => (choosing = false)}
+    among={zonesFor(draft.content)}
+    onpick={pickZones}
+    onclose={() => (choosing = null)}
   />
 {/if}
 

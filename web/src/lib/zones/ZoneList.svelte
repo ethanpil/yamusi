@@ -19,9 +19,11 @@
     choosing?: Selection;
     /** The only zones to offer, or null for all. */
     among?: string[] | null;
+    /** Runs once people said yes to every zone. */
+    onall?: () => void;
   }
 
-  let { choosing, among = null }: Props = $props();
+  let { choosing, among = null, onall }: Props = $props();
 
   const selection = $derived(choosing ?? shared);
   const canSave = $derived(
@@ -56,7 +58,7 @@
 <div {@attach steady}>
   <ul>
     {#if house.everywhere.zoneIds.length > 1 && offersAll(house.everywhere)}
-      <li><EntryRow entry={house.everywhere} {selection} /></li>
+      <li><EntryRow entry={house.everywhere} {selection} {onall} /></li>
     {/if}
     {#each house.groupEntries.filter(offersAll) as entry (entry.id)}
       <li><EntryRow {entry} {selection} onedit={edit(entry)} /></li>

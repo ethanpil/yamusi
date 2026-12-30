@@ -24,6 +24,7 @@
   import AutomationEditors from './pages/automation/Editors.svelte';
   import Login from './pages/Login.svelte';
   import PickerDialog from './pages/playlists/PickerDialog.svelte';
+  import RestoreDialog from './pages/settings/RestoreDialog.svelte';
   import NotFound from './pages/NotFound.svelte';
   import Unreachable from './pages/Unreachable.svelte';
 
@@ -94,5 +95,6 @@
   <ChooserDialog {chooser} />
   <PickerDialog {playlists} />
   <AutomationEditors />
+  <RestoreDialog />
   <QuestionDialog {questions} />
 {/if}

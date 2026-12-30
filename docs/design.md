@@ -31,7 +31,7 @@ links them. There is no separate linking step.
   tappable. Icons come from a built-in set of 24. One highlight color means "selected".
 - Nothing is selected when the app opens. The selection clears after 10 minutes without use.
   It belongs to one browser tab and is never sent to the server as shared state.
-- With nothing selected, choosing music asks where to play it.
+- With nothing selected, choosing music asks where to play it. After "Yes, everywhere", it plays at once.
 - **Zones that aren't selected never change without asking.** The server enforces this for
   every client. See "Conflicts" below.
 - **Undo** is offered for 30 seconds after starting or stopping music. Zones that someone changed since

@@ -208,7 +208,7 @@ func TestAddRefuses(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	if _, err := l.Add(t.Context(), "", io.MultiReader(strings.NewReader("RIFF"), broken{})); !errors.Is(err, errCutOff) {
+	if _, err := l.Add(t.Context(), "", io.MultiReader(strings.NewReader("RIFF"), broken{})); !errors.Is(err, ErrCutOff) || errors.Is(err, store.ErrInvalid) {
 		t.Errorf("cut off: %v", err)
 	}
 	if _, err := l.convert(t.Context(), strings.NewReader("12345"), 4, true); !errors.Is(err, errTooBig) {

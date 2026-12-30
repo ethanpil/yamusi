@@ -35,9 +35,10 @@
     min-width: 0;
   }
 
-  /* The first fact keeps its room as long as the others have some to give. */
+  /* The first fact keeps its room as long as the others have some to give. With a smaller factor it loses a part of a
+     pixel, and with it a whole letter. */
   .between ~ .clip {
-    flex-shrink: 1000;
+    flex-shrink: 1000000;
     min-width: 3em;
   }
 

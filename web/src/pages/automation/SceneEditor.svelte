@@ -14,6 +14,7 @@
   import Switch from '$lib/ui/Switch.svelte';
   import Field from '../settings/Field.svelte';
   import ContentPart from './ContentPart.svelte';
+  import ContentPicker from './ContentPicker.svelte';
   import { hasOrder, misfit } from './kinds';
   import Part from './Part.svelte';
   import Picked from './Picked.svelte';
@@ -41,7 +42,8 @@
     untrack(() => ({ field: form.draft?.problem ? 'content' : '', text: form.draft?.problem ?? '' })),
   );
   let busy = $state(false);
-  let choosing = $state(false);
+  /** What the dialog above the form asks for. */
+  let choosing = $state<'content' | 'zones' | null>(null);
   let nameField = $state<HTMLInputElement>();
 
   const input = $derived<SceneInput>({
@@ -66,6 +68,12 @@
   );
   const problemAt = (field: string) => (problem.field === field ? problem.text : '');
 
+  function pick(picked: Content | null) {
+    choosing = null;
+    content = picked;
+    problem = { field: '', text: '' };
+  }
+
   type Way = 'set' | 'keep' | 'off';
   const wayOf = ({ off, volume }: SceneZone): Way => (off ? 'off' : volume === undefined ? 'keep' : 'set');
   const hasVolume = (id: string) => !!house.zone(id)?.features.includes('volume');
@@ -89,11 +97,11 @@
     });
   }
 
-  /** Keeps what was set for the zones that stay, and those that are gone at the moment. */
+  /** Keeps what was set for the zones that stay, and those that the dialog doesn't offer: gone, or without music. */
   function pickZones(ids: string[]) {
-    choosing = false;
+    choosing = null;
     problem = { field: '', text: '' };
-    const old = zones.filter(({ zoneId }) => ids.includes(zoneId) || !house.zone(zoneId));
+    const old = zones.filter(({ zoneId }) => ids.includes(zoneId) || !house.zone(zoneId)?.music);
     const added = ids.filter((id) => !old.some(({ zoneId }) => zoneId === id));
     zones = [
       ...old,
@@ -112,7 +120,7 @@
       return { field: 'zones', text: 'Choose a volume, or something to play.' };
     }
     const on = shown.filter((zone) => !zone.off).map((zone) => zone.zoneId);
-    const text = misfit(content?.item, on);
+    const text = misfit(content, on);
     return text ? { field: 'zones', text } : null;
   }
 
@@ -157,12 +165,9 @@
 
   <ContentPart
     {content}
-    optional
     problem={problemAt('content')}
-    onpick={(picked) => {
-      content = picked;
-      problem = { field: '', text: '' };
-    }}
+    onclick={() => (choosing = 'content')}
+    onremove={() => pick(null)}
   />
   {#if hasOrder(content?.item)}
     <Switch label="Shuffle" on={shuffle} onchange={async (on) => (shuffle = on)} />
@@ -172,7 +177,7 @@
     <Picked
       action="Choose zones"
       title={house.title(shown.map((zone) => zone.zoneId))}
-      onclick={() => (choosing = true)}
+      onclick={() => (choosing = 'zones')}
     />
     {#if shown.length}
       <ul aria-label="Zones">
@@ -205,11 +210,13 @@
   <Part label="Icon"><IconPicker bind:value={icon} all /></Part>
 </Editor>
 
-{#if choosing}
+{#if choosing === 'content'}
+  <ContentPicker onpick={pick} onclose={() => (choosing = null)} />
+{:else if choosing}
   <ZonesDialog
     zoneIds={shown.map((zone) => zone.zoneId)}
     onpick={pickZones}
-    onclose={() => (choosing = false)}
+    onclose={() => (choosing = null)}
   />
 {/if}
 

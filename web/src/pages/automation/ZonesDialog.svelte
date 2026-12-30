@@ -18,7 +18,8 @@
   let { zoneIds, among = null, onpick, onclose }: Props = $props();
 
   const chosen = new Selection(house);
-  untrack(() => chosen.set(zoneIds));
+  // One that isn't offered would stay in without anybody seeing it.
+  untrack(() => chosen.set(house.music(zoneIds).filter((id) => !among || among.includes(id))));
 </script>
 
 <Modal label="Choose zones" {onclose} class="chooser">

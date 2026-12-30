@@ -24,7 +24,10 @@
 {#if chosen}
   <Modal label={title} onclose={() => chooser.answer(null)} class="chooser">
     <h2>{title}</h2>
-    <div class="zones"><ZoneList choosing={chosen} among={chooser.among} /></div>
+    <!-- "Play to every zone?" was the last question, so nobody has to tap Play after "Yes". -->
+    <div class="zones">
+      <ZoneList choosing={chosen} among={chooser.among} onall={() => chooser.answer(chosen.musicIds)} />
+    </div>
     <div class="actions">
       {#if house.loaded && !house.receivers.length}
         <Button variant="primary" onclick={addReceivers}>Add receivers</Button>

@@ -30,7 +30,7 @@ export const kindOf = ({ item }: Content): Kind | 'scene' => item?.kind ?? 'scen
 export const labelOf = (content: Content): string => kinds[kindOf(content)].label;
 
 export function iconOf(content: Content): string {
-  const input = content.item?.kind === 'input' ? inputOf(content.item)?.input : undefined;
+  const input = content.item?.kind === 'input' ? sourceOf(content)?.input : undefined;
   return input ? inputIcon(input) : kinds[kindOf(content)].icon;
 }
 
@@ -41,26 +41,36 @@ export const hasSongs = (item?: PlayItem): boolean =>
 /** Whether its songs can be in another order. */
 export const hasOrder = (item?: PlayItem): boolean => hasSongs(item) && item?.kind !== 'track';
 
-function inputOf(item: PlayItem) {
-  const [receiverId = '', id] = item.id.split('.');
+/** What a receiver plays by itself: an input, or something on one, such as a station of the tuner. */
+function sourceOf({ item, input: picked }: Content) {
+  if (!item || !['input', 'tuner', 'preset'].includes(item.kind)) return undefined;
+  const [receiverId = '', id] = item.id.split(/[.:]/);
   const receiver = house.receiver(receiverId);
-  const input = receiver?.zones.flatMap((zone) => zone.inputs).find((input) => input.id === id);
-  return receiver && input ? { receiver, input } : undefined;
+  if (!receiver) return undefined;
+  const inputs = receiver.zones.flatMap((zone) => zone.inputs);
+  const find = (wanted?: string) => inputs.find((input) => input.id === wanted);
+  if (item.kind === 'input') return { receiver, input: find(id) };
+  if (item.kind === 'tuner') return { receiver, input: find('tuner') };
+  // A saved preset doesn't say its input. Usually, all inputs of the network can be sent, or none.
+  const network = inputs.filter((input) => input.network);
+  return { receiver, input: find(picked) ?? network.find((input) => input.linkable) ?? network[0] };
 }
 
 /** The only zones that can play it, or null for all. Some inputs can't be sent to other receivers. */
-export function zonesFor(item?: PlayItem): string[] | null {
-  const found = item?.kind === 'input' ? inputOf(item) : undefined;
-  if (!found || found.input.linkable) return null;
-  return found.receiver.zones.filter((zone) => zone.music).map((zone) => zone.id);
+export function zonesFor(content: Content | null): string[] | null {
+  const source = content && sourceOf(content);
+  if (!source?.input || source.input.linkable) return null;
+  return source.receiver.zones.filter((zone) => zone.music).map((zone) => zone.id);
 }
 
 /** Why it can't play in these zones, or empty. */
-export function misfit(item: PlayItem | undefined, zoneIds: string[]): string {
-  const among = zonesFor(item);
-  const found = item && inputOf(item);
+export function misfit(content: Content | null, zoneIds: string[]): string {
+  const among = zonesFor(content);
+  const source = content && sourceOf(content);
+  if (!among || !source?.input) return '';
+  const { receiver, input } = source;
   // A zone that can't play music isn't among them, but it has the inputs of its own receiver.
-  const fits = (id: string) => among?.includes(id) || house.zone(id)?.receiverId === found?.receiver.id;
-  if (!among || !found || zoneIds.every(fits)) return '';
-  return `${isolated(found.input.name)} only plays on ${isolated(found.receiver.name)}. Choose other zones.`;
+  if (zoneIds.every((id) => among.includes(id) || house.zone(id)?.receiverId === receiver.id)) return '';
+  const name = content?.item?.kind === 'input' ? input.name : (content?.title ?? '');
+  return `${isolated(name)} only plays on ${isolated(receiver.name)}. Choose other zones.`;
 }

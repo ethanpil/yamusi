@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { render, screen } from '@testing-library/svelte';
+import { fireEvent, render, screen } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Scene, Schedule } from '$lib/api/types';
@@ -13,7 +13,8 @@ import { household } from '../../test/house';
 import SceneTile from '../scenes/SceneTile.svelte';
 import Schedules from '../schedules/Schedules.svelte';
 import Editors from './Editors.svelte';
-import { misfit } from './kinds';
+import ZonesDialog from './ZonesDialog.svelte';
+import { misfit, zonesFor } from './kinds';
 import { check, draftOf, limitsOf, placeOf, planOf } from './plan';
 
 const radio: Schedule = {
@@ -111,9 +112,44 @@ it('explains an input that stays on its receiver', () => {
   const state = household();
   for (const zone of state.receivers[0]?.zones ?? []) zone.inputs = [hdmi];
   house.update(state);
-  const item = { kind: 'input', id: 'a.hdmi1' } as const;
+  const item = { item: { kind: 'input', id: 'a.hdmi1' } as const, title: 'TV' };
   expect(misfit(item, ['a.main', 'a.zone2', 'a.zone4'])).toBe('');
   expect(misfit(item, ['a.main', 'b.main'])).toBe('TV only plays on RX-A6A. Choose other zones.');
+});
+
+it('keeps stations and presets on receivers that cannot send them', () => {
+  const load = (tuner: boolean, radio: boolean, usb: boolean) => {
+    const state = household();
+    for (const zone of state.receivers[0]?.zones ?? []) {
+      zone.inputs = [
+        { id: 'tuner', name: 'Tuner', network: false, linkable: tuner },
+        { id: 'net_radio', name: 'Net Radio', network: true, linkable: radio },
+        { id: 'usb', name: 'USB', network: true, linkable: usb },
+      ];
+    }
+    house.update(state);
+  };
+  const station = { item: { kind: 'tuner', id: 'a:fm:93900' } as const, title: 'FM 93.90 MHz' };
+  const saved = { item: { kind: 'preset', id: 'a:3' } as const, title: 'Harbor FM' };
+  const picked = { ...saved, input: 'net_radio' };
+  const own = ['a.main', 'a.zone2', 'a.zone3'];
+  load(false, false, true);
+  expect(zonesFor(station)).toEqual(own);
+  expect(zonesFor(picked)).toEqual(own);
+  expect(zonesFor(saved)).toBeNull(); // It could be on USB.
+  expect(misfit(picked, ['b.main'])).toBe('Harbor FM only plays on RX-A6A. Choose other zones.');
+  load(true, false, false);
+  expect(zonesFor(station)).toBeNull();
+  expect(zonesFor(saved)).toEqual(own);
+  load(true, true, false);
+  expect(zonesFor(picked)).toBeNull();
+});
+
+it('starts only with zones that it offers', async () => {
+  const onpick = vi.fn();
+  render(ZonesDialog, { zoneIds: ['a.main', 'b.main'], among: ['a.main', 'a.zone2'], onpick, onclose: () => {} });
+  await press('Done');
+  expect(onpick).toHaveBeenCalledWith(['a.main']);
 });
 
 describe('the form of a schedule', () => {
@@ -152,6 +188,84 @@ describe('the form of a schedule', () => {
     await press('Save schedule');
     await expect.poll(() => automation.schedule).toBeNull();
     expect(put.mock.calls[0]?.[0]).toMatchObject({ enabled: false });
+  });
+
+  it('plays one again that is over, if it gets a new time', async () => {
+    const over = { ...radio, enabled: false, weekdays: undefined, next: undefined, date: '2026-12-01' };
+    const put = vi.fn((_: unknown) => json(200, radio));
+    fakeServer({ ...lists([over]), 'PUT /api/v1/schedules/s1': put });
+    vi.useFakeTimers({ now: Date.parse('2026-12-30T12:00:00Z'), toFake: ['Date'] });
+    const save = async (from: Schedule, date?: string) => {
+      put.mockClear();
+      const { unmount } = render(Editors);
+      automation.editSchedule(from);
+      await screen.findByRole('dialog', { name: 'Edit schedule' });
+      if (date) await fireEvent.change(screen.getByLabelText('Date'), { target: { value: date } });
+      await press('Save schedule');
+      await expect.poll(() => automation.schedule).toBeNull();
+      unmount();
+      return put.mock.calls[0]?.[0];
+    };
+    expect(await save(over, '2027-01-05')).toMatchObject({ enabled: true, date: '2027-01-05' });
+    expect(await save(over)).toMatchObject({ enabled: false, date: '2026-12-01' });
+    const off = { ...over, date: '2027-01-04' };
+    fakeServer({ ...lists([off]), 'PUT /api/v1/schedules/s1': put });
+    expect(await save(off, '2027-01-05')).toMatchObject({ enabled: false });
+    vi.useRealTimers();
+  });
+
+  it('keeps zones that are gone when people choose others', async () => {
+    const put = vi.fn((_: unknown) => json(200, radio));
+    fakeServer({ ...lists([radio]), 'PUT /api/v1/schedules/s1': put });
+    render(Editors);
+    automation.editSchedule(radio);
+    await screen.findByRole('dialog', { name: 'Edit schedule' });
+    await press('Living room');
+    await press(/^Den/);
+    await press('Done');
+    await press('Save schedule');
+    await expect.poll(() => automation.schedule).toBeNull();
+    expect(put.mock.calls[0]?.[0]).toMatchObject({ zoneIds: ['b.main', 'gone.main'] });
+  });
+
+  it('keeps zones without music in a scene when people choose others', async () => {
+    const put = vi.fn((_: unknown) => json(200, {}));
+    fakeServer({ ...lists(), 'PUT /api/v1/scenes/d': put });
+    render(Editors);
+    const zones = [{ zoneId: 'a.main', off: true }, { zoneId: 'a.zone4', off: true }];
+    automation.editScene({ id: 'd', name: 'Good night', icon: 'Bedroom', zones } as Scene);
+    await screen.findByRole('dialog', { name: 'Edit scene' });
+    await press('Living room + Projector');
+    await press('Done');
+    await press('Save scene');
+    await expect.poll(() => automation.scene).toBeNull();
+    expect(put.mock.calls[0]?.[0]).toMatchObject({ zones });
+  });
+
+  it('never sends the form from the search of the picker', async () => {
+    fakeServer(lists());
+    render(Editors);
+    for (const open of [() => automation.addSchedule(), () => automation.addScene()]) {
+      open();
+      await userEvent.click(await screen.findByRole('button', { name: /^(Choose what to play|Nothing)$/ }));
+      const search = screen.getByRole<HTMLInputElement>('textbox', { name: 'Search' });
+      expect(search.form).toBeNull();
+      automation.schedule = automation.scene = null;
+      await expect.poll(() => screen.queryByRole('dialog')).toBeNull();
+    }
+  });
+
+  it('says why it waits if the scenes did not load', async () => {
+    const { 'GET /api/v1/scenes': _, ...rest } = lists();
+    fakeServer(rest);
+    render(Editors);
+    automation.addSchedule({ sceneId: 'd', title: 'Dinner' });
+    expect(await screen.findByText(/^Can't reach yamusi/)).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Save schedule' })).toBeDisabled();
+    fakeServer(lists());
+    await press('Try again');
+    await expect.poll(() => screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Save schedule' })).toBeEnabled();
   });
 
   it('saves a schedule that somebody deleted meanwhile', async () => {

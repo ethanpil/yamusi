@@ -14,9 +14,11 @@
     selection: Selection;
     /** Adds an Edit button while it is selected. */
     onedit?: () => void;
+    /** Runs once people said yes to every zone. */
+    onall?: () => void;
   }
 
-  let { entry, selection, onedit }: Props = $props();
+  let { entry, selection, onedit, onall }: Props = $props();
 
   const on = $derived(selection.is(entry.zoneIds));
   const receiver = $derived(entry.kind === 'receiver' ? house.receiver(entry.id) : undefined);
@@ -40,7 +42,9 @@
         body: `Your controls will affect ${affected}.`,
         options: [{ id: 'all', label: 'Yes, everywhere' }],
       });
-      if (answer) selection.set(entry.zoneIds);
+      if (!answer) return;
+      selection.set(entry.zoneIds);
+      onall?.();
       return;
     }
     selection.pick(entry.zoneIds);

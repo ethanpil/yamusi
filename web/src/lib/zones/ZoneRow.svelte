@@ -123,9 +123,9 @@
     white-space: pre;
   }
 
-  /* Who else hears it gives way to the song, but never all of it. */
+  /* Who else hears it gives way to the song, but never all of it. See Line for the factor. */
   .says span:not(:first-child, :only-child) {
-    flex-shrink: 1000;
+    flex-shrink: 1000000;
     min-width: 3em;
   }
 

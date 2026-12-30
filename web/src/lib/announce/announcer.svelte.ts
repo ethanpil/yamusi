@@ -44,6 +44,10 @@ export class Announcer {
   /** How much is sent, from 0 to 1. */
   progress = $state(0);
   clip = $state.raw<Announcement | null>(null);
+  /** How loud to play it, or undefined for the usual volume of each zone. It lasts as long as the recording. */
+  volume = $state<number>();
+  /** Messages up to this ID have nothing to do with this announcement. */
+  since = $state(0);
   /** What the dialog for the name saves. */
   naming = $state.raw<Announcement | null>(null);
   /** What to suggest as its name. */
@@ -52,6 +56,10 @@ export class Announcer {
 
   readonly recorder: Recorder;
   #file: Blob | null = null;
+  /** Whether it plays once it is sent. */
+  #plays = false;
+  /** The question whether to throw it away, until someone answers. */
+  #asking: Promise<unknown> | null = null;
   #request: AbortController | null = null;
   #heldAt = 0;
   /** Counts what people start, so that late answers to older things change nothing. */
@@ -129,15 +137,17 @@ export class Announcer {
 
   /** Sends it again after a failure. */
   async retry(): Promise<void> {
-    if (this.step === 'failed' && this.#file) await this.#send(this.#file, this.quick);
+    if (this.step === 'failed' && this.#file) await this.#send(this.#file, this.#plays);
   }
 
   /** Plays what was recorded or uploaded, without saving it. */
-  async play(volume?: number): Promise<void> {
-    const { clip } = this;
+  async play(): Promise<void> {
+    const { clip, volume } = this;
     if (!clip) return;
     const round = ++this.#round;
     preview.stop();
+    // The dialog closes, and comes back after the message about what went wrong.
+    this.since = toasts.latest;
     this.clip = null;
     this.step = 'closed';
     const played = await actions.announce(clip, {
@@ -173,13 +183,18 @@ export class Announcer {
   async leave(): Promise<void> {
     const round = this.#round;
     const worth =
-      this.step === 'recording' ? this.recorder.seconds > worthAsking : ['review', 'failed'].includes(this.step);
-    if (this.recorded && worth && (this.#file || this.step === 'recording')) {
-      const answer = await questions.ask({
+      this.step === 'recording'
+        ? this.recorder.seconds > worthAsking
+        : ['sending', 'review', 'failed'].includes(this.step);
+    if (this.recorded && worth) {
+      const asking = questions.ask({
         title: 'Discard this recording?',
         body: "This can't be undone.",
         options: [{ id: 'discard', label: 'Discard recording' }],
       });
+      this.#asking = asking;
+      const answer = await asking;
+      if (this.#asking === asking) this.#asking = null;
       if (!answer || round !== this.#round) return;
     }
     this.close();
@@ -198,6 +213,7 @@ export class Announcer {
     const round = this.#round;
     const request = new AbortController();
     this.#file = file;
+    this.#plays = play;
     this.#request = request;
     this.progress = 0;
     this.step = 'sending';
@@ -208,6 +224,8 @@ export class Announcer {
       });
       if (round !== this.#round) return;
       this.clip = clip;
+      if (play) await this.#asking; // It must not play while someone may throw it away.
+      if (round !== this.#round) return;
       if (play) await this.play();
       else this.step = 'review';
     } catch (error) {
@@ -230,6 +248,8 @@ export class Announcer {
     this.#request?.abort();
     this.#request = null;
     this.#file = null;
+    this.volume = undefined;
+    this.since = toasts.latest;
     const { clip } = this;
     this.clip = null;
     // Without this, the server deletes it an hour later.

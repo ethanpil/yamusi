@@ -11,6 +11,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/ethanpil/yamusi/internal/announce"
 	"github.com/ethanpil/yamusi/internal/model"
 	"github.com/ethanpil/yamusi/internal/radio"
 	"github.com/ethanpil/yamusi/internal/store"
@@ -104,6 +105,8 @@ func translate(log *slog.Logger, err error) huma.StatusError {
 		return huma.Error404NotFound("This was deleted. Reload the page.")
 	case errors.Is(err, store.ErrInvalid):
 		return huma.Error422UnprocessableEntity(invalidReason(err))
+	case errors.Is(err, announce.ErrCutOff):
+		return huma.Error400BadRequest("The upload stopped halfway. Try again.")
 	case errors.Is(err, radio.ErrUnavailable):
 		return huma.Error503ServiceUnavailable("Radio Browser doesn't answer. Try again later.")
 	case errors.Is(err, context.Canceled):

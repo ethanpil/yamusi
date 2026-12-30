@@ -1,43 +1,29 @@
 <script lang="ts">
-  // What a schedule or a scene starts.
+  // What a schedule or a scene starts. The picker isn't in here, because Enter in its search would send the form.
   import type { Content } from '$lib/automation.svelte';
-  import ContentPicker from './ContentPicker.svelte';
   import { iconOf, labelOf } from './kinds';
   import Part from './Part.svelte';
   import Picked from './Picked.svelte';
 
   interface Props {
     content: Content | null;
-    /** Offers scenes and announcements, too. */
-    all?: boolean;
-    /** It can go without. */
-    optional?: boolean;
     problem?: string;
-    onpick: (content: Content | null) => void;
+    /** Opens the picker. */
+    onclick: () => void;
+    /** Without it, there must be something. */
+    onremove?: () => void;
   }
 
-  let { content, all, optional, problem, onpick }: Props = $props();
-  let open = $state(false);
+  let { content, problem, onclick, onremove }: Props = $props();
 </script>
 
 <Part label="Play" {problem}>
   <Picked
-    action={optional ? 'Nothing' : 'Choose what to play'}
+    action={onremove ? 'Nothing' : 'Choose what to play'}
     icon={content ? iconOf(content) : undefined}
     title={content?.title}
     detail={content ? labelOf(content) : undefined}
-    onremove={optional && content ? () => onpick(null) : undefined}
-    onclick={() => (open = true)}
+    onremove={content ? onremove : undefined}
+    {onclick}
   />
 </Part>
-
-{#if open}
-  <ContentPicker
-    {all}
-    onpick={(picked) => {
-      open = false;
-      onpick(picked);
-    }}
-    onclose={() => (open = false)}
-  />
-{/if}

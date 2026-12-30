@@ -12,6 +12,7 @@
   import Menu from '$lib/ui/Menu.svelte';
   import PageHeader from '$lib/ui/PageHeader.svelte';
   import Select from '$lib/ui/Select.svelte';
+  import Unloaded from '$lib/ui/Unloaded.svelte';
   import FieldDialog from './FieldDialog.svelte';
   import FolderDialog from './FolderDialog.svelte';
   import { drawings } from './glyphs';
@@ -121,6 +122,7 @@
           disabled={!general.data}
           onchange={schedule}
         />
+        <Unloaded resource={general} />
       </Section>
     {/if}
   {/snippet}
