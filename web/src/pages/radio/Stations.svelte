@@ -1,6 +1,7 @@
 <script lang="ts">
   import { api, call } from '$lib/api/client';
   import type { Station } from '$lib/api/types';
+  import { automation } from '$lib/automation.svelte';
   import { resource } from '$lib/resource.svelte';
   import { router } from '$lib/router.svelte';
   import { deleteStation } from '$lib/stations';
@@ -17,6 +18,8 @@
   /** What the dialog changes, or "new". */
   let editing = $state.raw<Station | 'new' | null>(null);
   let sorting = $state(false);
+  const schedule = ({ id, name }: Station) =>
+    automation.addSchedule({ item: { kind: 'station', id }, title: name });
 </script>
 
 {#snippet add()}
@@ -53,6 +56,7 @@
                 {station}
                 items={[
                   { label: 'Edit', run: () => (editing = station) },
+                  { label: 'Schedule', run: () => schedule(station) },
                   { label: 'Delete station', run: () => void deleteStation(station), danger: true },
                 ]}
               />

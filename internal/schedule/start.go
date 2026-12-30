@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/ethanpil/yamusi/internal/house"
 	"github.com/ethanpil/yamusi/internal/model"
@@ -165,7 +167,7 @@ func (s *Service) reportFailed(name string, out *player.Outcome, byHand bool) {
 		return
 	}
 	for _, z := range out.Failed {
-		s.Player.Notify(player.LevelWarning, name+": "+z.Text)
+		s.Player.Notify(player.LevelWarning, model.Isolated(name)+": "+z.Text)
 	}
 }
 
@@ -231,7 +233,7 @@ func (s *Service) takeOver(r *run, before snapshot) {
 		if planned := later(old.End, old.Expected); ended && len(old.Zones) == 0 && !old.ByHand && !r.ByHand &&
 			old.ScheduleID != r.ScheduleID && planned.Sub(now) > time.Minute {
 			// This happens if a playlist got longer since the schedules were saved. Saving looks at the rest.
-			s.Player.Notify(player.LevelInfo, fmt.Sprintf("%s ended %s early. Choose an end time for it.", r.Name, old.Name))
+			s.Player.Notify(player.LevelInfo, fmt.Sprintf("%s ended %s early. Choose an end time for it.", model.Isolated(r.Name), model.Isolated(old.Name)))
 		}
 	}
 }
@@ -268,10 +270,11 @@ func (s *Service) reportStart(name string, err error) {
 		reason = conflict.Title + "."
 	case errors.Is(err, store.ErrInvalid):
 		if _, text, ok := strings.Cut(err.Error(), store.ErrInvalid.Error()+": "); ok {
-			reason = strings.ToUpper(text[:1]) + text[1:] + "."
+			first, size := utf8.DecodeRuneInString(text) // It can be a name.
+			reason = string(unicode.ToUpper(first)) + text[size:] + "."
 		}
 	default:
 		s.Log.Error("couldn't start a schedule", "schedule", name, "error", err)
 	}
-	s.Player.Notify(player.LevelError, name+" couldn't start. "+reason)
+	s.Player.Notify(player.LevelError, model.Isolated(name)+" couldn't start. "+reason)
 }

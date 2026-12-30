@@ -446,6 +446,16 @@ func TestReceiversThatAreAway(t *testing.T) {
 	})
 }
 
+func TestHebrewNamesInSentences(t *testing.T) {
+	l := newLab(t, newYork, evening)
+	l.add("בוקר 7", nil)
+	_, err := l.Create(t.Context(), radioPlan("Second", nil))
+	wantInvalid(t, err, "this overlaps with \u2068בוקר 7\u2069. Choose")
+	l.refuse = invalid("être doesn't answer")
+	l.lookAt("2026-12-30 07:00")
+	l.wantNotices("\u2068בוקר 7\u2069 couldn't start. Être doesn't answer.")
+}
+
 func TestProblems(t *testing.T) {
 	l := newLab(t, newYork, evening)
 	l.add("Breakfast", nil)

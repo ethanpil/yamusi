@@ -14,12 +14,13 @@
   import { drawings } from './glyphs';
   import Row from './Row.svelte';
   import Section from './Section.svelte';
+  import Segments from '$lib/ui/Segments.svelte';
   import Switch from '$lib/ui/Switch.svelte';
 
-  const themes: { id: ThemeChoice; label: string }[] = [
-    { id: 'system', label: 'Automatic' },
-    { id: 'dark', label: 'Dark' },
-    { id: 'light', label: 'Light' },
+  const themes: { value: ThemeChoice; label: string }[] = [
+    { value: 'system', label: 'Automatic' },
+    { value: 'dark', label: 'Dark' },
+    { value: 'light', label: 'Light' },
   ];
 
   const folders = resource(() => call(api.GET('/api/v1/library/sources')));
@@ -71,6 +72,7 @@
     detail={songs === undefined ? '' : count(songs, 'song')}
     problem={unread.length ? `Can't read ${unread.map((folder) => isolated(folder.name)).join(', ')}` : ''}
   />
+  <Row href="/settings/backup" icon={drawings.backup} title="Backup" />
   <Row
     href="/settings/password"
     icon={drawings.lock}
@@ -103,19 +105,7 @@
 </Section>
 
 <Section title="Appearance">
-  <div class="themes" role="radiogroup" aria-label="Appearance">
-    {#each themes as { id, label } (id)}
-      <label class={{ on: theme.choice === id }}>
-        <input
-          type="radio"
-          name="theme"
-          checked={theme.choice === id}
-          onchange={() => theme.set(id)}
-        />
-        {label}
-      </label>
-    {/each}
-  </div>
+  <Segments label="Appearance" value={theme.choice} options={themes} onchange={(choice) => theme.set(choice)} />
 </Section>
 
 {#if session.passwordSet}
@@ -127,43 +117,6 @@
 </p>
 
 <style>
-  .themes {
-    display: flex;
-    gap: 4px;
-    padding: 4px;
-    border-radius: 26px;
-    background: var(--card);
-  }
-
-  label {
-    position: relative;
-    flex: 1;
-    display: grid;
-    place-items: center;
-    min-height: var(--tap);
-    border-radius: 22px;
-    font-weight: var(--bold);
-    cursor: pointer;
-  }
-
-  .on {
-    color: var(--on-accent);
-    background: var(--accent);
-  }
-
-  input {
-    position: absolute;
-    inset: 0;
-    margin: 0;
-    opacity: 0;
-    cursor: pointer;
-  }
-
-  label:has(:focus-visible) {
-    outline: 3px solid var(--focus);
-    outline-offset: 2px;
-  }
-
   p {
     margin-top: 18px;
     font-size: var(--size-s);

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
+  import { announcer } from '$lib/announce/announcer.svelte';
   import { chooser } from '$lib/chooser.svelte';
   import { house } from '$lib/house.svelte';
   import { live } from '$lib/live.svelte';
@@ -18,6 +19,9 @@
   import ChooserDialog from '$lib/zones/ChooserDialog.svelte';
   import ZoneList from '$lib/zones/ZoneList.svelte';
   import { findPage, nav, redirects } from './pages';
+  import AnnounceDialog from './pages/announcements/AnnounceDialog.svelte';
+  import NameDialog from './pages/announcements/NameDialog.svelte';
+  import AutomationEditors from './pages/automation/Editors.svelte';
   import Login from './pages/Login.svelte';
   import PickerDialog from './pages/playlists/PickerDialog.svelte';
   import NotFound from './pages/NotFound.svelte';
@@ -77,7 +81,18 @@
       {/if}
     {/snippet}
   </Shell>
+  {#if announcer.step !== 'closed'}<AnnounceDialog {announcer} />{/if}
+  {#if announcer.naming}
+    <NameDialog
+      title="Save announcement"
+      value={announcer.suggested}
+      action="Save"
+      onsave={(name) => announcer.save(name)}
+      onclose={() => (announcer.naming = null)}
+    />
+  {/if}
   <ChooserDialog {chooser} />
   <PickerDialog {playlists} />
+  <AutomationEditors />
   <QuestionDialog {questions} />
 {/if}

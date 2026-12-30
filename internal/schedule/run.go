@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ethanpil/yamusi/internal/model"
 	"github.com/ethanpil/yamusi/internal/musiccast/yxc"
 	"github.com/ethanpil/yamusi/internal/player"
 	"github.com/ethanpil/yamusi/internal/store"
@@ -243,7 +244,7 @@ func (s *Service) finish(r *run, now snapshot) {
 		return
 	}
 	if s.now().Sub(due) > maxEnding {
-		s.Player.Notify(player.LevelWarning, r.Name+" couldn't end on time. Check its zones.")
+		s.Player.Notify(player.LevelWarning, model.Isolated(r.Name)+" couldn't end on time. Check its zones.")
 		s.forget(r)
 		return
 	}

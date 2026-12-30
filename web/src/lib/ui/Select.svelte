@@ -5,13 +5,15 @@
 
   interface Props {
     label: string;
+    /** Hides the label, where the same words are already in front. */
+    bare?: boolean;
     value: V;
     options: readonly { value: V; label: string }[];
     disabled?: boolean;
     onchange: (value: V) => unknown;
   }
 
-  let { label, value, options, disabled = false, onchange }: Props = $props();
+  let { label, bare = false, value, options, disabled = false, onchange }: Props = $props();
   /** What the person chose, until the change is done. If it fails, the old value is back. */
   let chosen = $state<V | null>(null);
 
@@ -26,7 +28,7 @@
 </script>
 
 <label>
-  <span>{label}</span>
+  <span class={{ 'visually-hidden': bare }}>{label}</span>
   <div>
     <select
       value={chosen ?? value}

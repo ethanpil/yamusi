@@ -5,8 +5,11 @@ type Schemas = components['schemas'];
 
 export type Album = Schemas['Album'];
 export type AlbumDetail = Schemas['AlbumDetail'];
+export type Announcement = Schemas['Announcement'];
+export type AnnounceOutcome = Schemas['AnnounceOutcome'];
 export type Artist = Schemas['Artist'];
 export type ArtistDetail = Schemas['ArtistDetail'];
+export type BackupCopy = Schemas['BackupCopy'];
 export type FoundStation = Schemas['FoundStation'];
 export type Folder = Schemas['Folder'];
 export type FolderDetail = Schemas['FolderDetail'];
@@ -26,8 +29,15 @@ export type PlaylistImport = Schemas['PlaylistImport'];
 export type QueueInfo = Schemas['QueueInfo'];
 export type QueueItem = Schemas['QueueItem'];
 export type Receiver = Schemas['Receiver'];
+export type RestoreResult = Schemas['RestoreResult'];
 export type Resumable = Schemas['Resumable'];
 export type ScanProgress = Schemas['ScanProgress'];
+export type Scene = Schemas['Scene'];
+export type SceneDraft = Schemas['SceneDraft'];
+export type SceneInput = Schemas['SceneInput'];
+export type SceneZone = Schemas['SceneZone'];
+export type Schedule = Schemas['Schedule'];
+export type SchedulePlan = Schemas['SchedulePlan'];
 export type SearchResult = Schemas['SearchResult'];
 export type Settings = Schemas['Settings'];
 /** A music folder. */
@@ -38,6 +48,7 @@ export type Station = Schemas['Station'];
 export type Stream = Schemas['Stream'];
 export type Track = Schemas['Track'];
 export type TunerState = Schemas['TunerState'];
+export type Weekday = NonNullable<SchedulePlan['weekdays']>[number];
 export type Zone = Schemas['Zone'];
 export type ZonePatch = Schemas['ZonePatch'];
 

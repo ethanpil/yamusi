@@ -7,16 +7,18 @@
     value: IconName;
     /** Offers the icon of receivers, too. */
     receiver?: boolean;
+    /** Shows all of them, for a form that scrolls by itself. */
+    all?: boolean;
   }
 
-  let { value = $bindable(), receiver = false }: Props = $props();
+  let { value = $bindable(), receiver = false, all = false }: Props = $props();
   const id = $props.id();
   const names = $derived(
     (Object.keys(icons) as IconName[]).filter((name) => receiver || name !== 'Receiver'),
   );
 </script>
 
-<div class="icons" role="radiogroup" aria-label="Icon">
+<div class={['icons', { all }]} role="radiogroup" aria-label="Icon">
   {#each names as name (name)}
     <label class={{ on: value === name }}>
       <input type="radio" name={id} value={name} bind:group={value} />
@@ -35,6 +37,10 @@
     max-height: min(354px, 40dvh);
     padding: 3px;
     overflow-y: auto;
+  }
+
+  .all {
+    max-height: none;
   }
 
   label {

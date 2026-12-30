@@ -5,20 +5,24 @@
   import type { Toasts } from '$lib/toasts.svelte';
   import Toast from './Toast.svelte';
 
-  let { toasts }: { toasts: Toasts } = $props();
+  interface Props {
+    toasts: Toasts;
+    /** Leaves out the messages up to this ID, where only news belong. */
+    since?: number;
+  }
+
+  let { toasts, since = 0 }: Props = $props();
   const me = {};
-  const shown = $derived(toasts.places.at(-1) === me);
+  const shown = $derived(toasts.places.at(-1) === me ? toasts.items.filter((toast) => toast.id > since) : []);
 
   onMount(() => toasts.place(me));
 </script>
 
 <!-- Always here, because screen readers only announce changes inside a region they know. -->
 <div role="status">
-  {#if shown}
-    {#each toasts.items as toast (toast.id)}
-      <Toast {toast} onclose={() => toasts.dismiss(toast.id)} />
-    {/each}
-  {/if}
+  {#each shown as toast (toast.id)}
+    <Toast {toast} onclose={() => toasts.dismiss(toast.id)} />
+  {/each}
 </div>
 
 <style>

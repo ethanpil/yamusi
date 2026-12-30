@@ -8,12 +8,15 @@ import { isolated } from './bidi';
 import { SvelteMap } from 'svelte/reactivity';
 import { api, call, withConflicts, type Conflict } from './api/client';
 import type {
+  Announcement,
   Input,
   Outcome,
   PlayItem,
   PlayMode,
   QueueItem,
   Resumable,
+  Scene,
+  Schedule,
   Stream,
   Track,
 } from './api/types';
@@ -25,7 +28,7 @@ import { player } from './player.svelte';
 import { tuning } from './player/tuner';
 import { questions } from './questions.svelte';
 import { selection } from './selection.svelte';
-import { toasts } from './toasts.svelte';
+import { toasts, type ToastOptions } from './toasts.svelte';
 
 /** The server can undo for a little longer. */
 const undoMs = 30_000;
@@ -49,6 +52,17 @@ interface Told {
   text: string;
   /** What Undo selects again. */
   before?: string[];
+  /** A button for what can't be undone. */
+  action?: ToastOptions['action'];
+}
+
+interface AnnounceOptions {
+  /** In percent, for all zones. Without it, each zone uses its announcement volume. */
+  volume?: number;
+  /** Where to play it. Without zones, those that are selected. */
+  zoneIds?: string[];
+  /** A button in the message that it plays. */
+  action?: ToastOptions['action'];
 }
 
 class Actions {
@@ -60,6 +74,10 @@ class Actions {
   #agreed = new Map<string, string>();
   #favorites = new SvelteMap<string, boolean>();
   #volume = latest();
+  /** The message with the latest button other than Undo. The next one replaces it. */
+  #offered = 0;
+  /** The announcements that are about to play. */
+  #announcing = new Set<string>();
 
   constructor() {
     // The lists that load now have the right marks.
@@ -108,6 +126,51 @@ class Actions {
   /** Puts a song after the current one, or at the end of the queue. */
   queueSong(track: Track, mode: 'next' | 'end'): Promise<boolean> {
     return this.play({ kind: 'track', id: track.id, title: track.title }, mode);
+  }
+
+  /**
+   * Interrupts the zones with an announcement, or asks where to play it if none is selected. The music
+   * goes on afterward.
+   */
+  async announce(
+    { id, name }: Pick<Announcement, 'id' | 'name'>,
+    { volume, zoneIds = [], action }: AnnounceOptions = {},
+  ): Promise<boolean> {
+    // The second tap of a double tap would play it twice.
+    if (this.#announcing.has(id)) return false;
+    this.#announcing.add(id);
+    const title = name || 'Announcement';
+    let starting: typeof this.starting = null;
+    try {
+      const known = zoneIds.length ? zoneIds : selection.musicIds;
+      const chosen = known.length ? known : await chooser.ask(name || 'your announcement');
+      if (!chosen?.length) return false;
+      if (!known.length) selection.set(chosen);
+      this.starting = starting = { title, zoneIds: chosen };
+      const skipped: string[] = [];
+      const done = await this.#act(
+        async (ids, resolve) => {
+          const params = { path: { id } };
+          const body = { zoneIds: ids, volume, resolve };
+          const outcome = await call(api.POST('/api/v1/announcements/{id}/play', { params, body }));
+          skipped.push(...outcome.skipped);
+          return outcome;
+        },
+        chosen,
+        (ids, outcome) => ({
+          text:
+            'queued' in outcome && outcome.queued
+              ? `${isolated(title)} waits for another one`
+              : isPlaying(title, ids.filter((zone) => !skipped.includes(zone))),
+          action,
+        }),
+      );
+      if (skipped.length) toasts.show(`${isolated(house.names(skipped))} skipped: do not disturb`);
+      return done;
+    } finally {
+      this.#announcing.delete(id);
+      if (this.starting === starting) this.starting = null;
+    }
   }
 
   /** Plays a stream in more zones. */
@@ -192,6 +255,28 @@ class Actions {
         ),
       house.sort(item.zoneIds),
       (ids) => ({ text: isPlaying(titleOf(item.now), ids) }),
+      null,
+    );
+  }
+
+  /** Does what a scene says, in its own zones. The selection stays. */
+  runScene({ id, name, zones }: Pick<Scene, 'id' | 'name' | 'zones'>): Promise<boolean> {
+    const params = { path: { id } };
+    return this.#act(
+      (_, resolve) => call(api.POST('/api/v1/scenes/{id}/run', { params, body: { resolve } })),
+      house.sort(zones.map((zone) => zone.zoneId)),
+      () => ({ text: `${isolated(name)} started` }),
+      null,
+    );
+  }
+
+  /** Starts a schedule before its time, in its own zones. The selection stays. */
+  runSchedule({ id, name }: Pick<Schedule, 'id' | 'name'>): Promise<boolean> {
+    const params = { path: { id } };
+    return this.#act(
+      (_, resolve) => call(api.POST('/api/v1/schedules/{id}/run', { params, body: { resolve } })),
+      [],
+      (_, { failed, streamId }) => ({ text: failed.length && !streamId ? '' : `${isolated(name)} started` }),
       null,
     );
   }
@@ -365,10 +450,15 @@ class Actions {
     });
   }
 
-  #tell({ text, before }: Told, undoId?: string): void {
+  #tell({ text, before, action }: Told, undoId?: string): void {
     // The server undoes one thing after another only as long as nobody changed the zones since.
     if (this.#undo) toasts.dismiss(this.#undo.toast);
     this.#undo = null;
+    if (action) {
+      if (this.#offered) toasts.dismiss(this.#offered);
+      this.#offered = toasts.show(text, { action, ms: undoMs });
+      return;
+    }
     if (!undoId) {
       toasts.show(text);
       return;

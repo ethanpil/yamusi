@@ -235,6 +235,20 @@ Everything is in `web/src`. Pages only use what `lib` offers:
 - **Inputs and presets** are both in `InputGrid`, so every source is in one place.
 - **Sound** has no list of settings in the app. `SoundControls` shows what the server lists, and loads it again when
   the zone's `soundVersion` changes. 0 means that the zone has none.
+- **`announcer`** (`lib/announce`) takes an announcement from the microphone or a file to the zones. `AnnounceDialog`
+  shows its steps. Each recording is uploaded without a name first, so people listen to what the server made of it, and
+  an upload that failed can be sent again. Browsers offer the microphone only over HTTPS and on localhost.
+- **`upload`** (`lib/api/upload.ts`) sends large files with their progress, because `fetch` can't, and `api` gives up
+  after 90 seconds.
+- **`automation`** opens the forms of schedules and scenes from any page. `Editors` in `App` shows them, as modals, so
+  that nobody takes the zone list beside a page for the zones of the form.
+- **`pages/automation`** has what both forms share. `ContentPicker` finds everything that can play. `kinds.ts` knows what
+  each kind can do, such as shuffle, and `plan.ts` turns a form into a request and back. The server's sentences appear
+  next to the field that `placeOf` finds for them. A test compares it with `internal/schedule/check.go`.
+  Lists of schedules and scenes load again for all `contentTopics`, because the server doesn't announce that
+  something they play was renamed or deleted. Saving what someone else deleted meanwhile makes it anew (`saveOr`).
+- **`times.ts`** writes days and times. The words are English. The order, the first weekday, and 12 or 24 hours follow
+  the browser's region.
 - **Menus keep the entries that they opened with,** because another song can take the row meanwhile. An entry
   must hold the song that it works on, and not read a prop when it runs.
 - **Letters:** `LongList` adds letters to jump to. They come from `GET /library/letters`, because the app

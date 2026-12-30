@@ -4,12 +4,14 @@
     label: string;
     /** Only for what people must know, such as what leaves the house. */
     detail?: string;
+    /** Shows only the switch, where the label is already next to it. */
+    bare?: boolean;
     on: boolean;
     disabled?: boolean;
     onchange: (on: boolean) => Promise<unknown>;
   }
 
-  let { label, detail, on, disabled = false, onchange }: Props = $props();
+  let { label, detail, bare = false, on, disabled = false, onchange }: Props = $props();
   const id = $props.id();
   /** What the person chose, until the server has it. */
   let chosen = $state<boolean | null>(null);
@@ -25,10 +27,12 @@
 </script>
 
 <label>
-  <span class="text">
-    <strong>{label}</strong>
-    {#if detail}<span id={`${id}-detail`} class="muted">{detail}</span>{/if}
-  </span>
+  {#if !bare}
+    <span class="text">
+      <strong>{label}</strong>
+      {#if detail}<span id={`${id}-detail`} class="muted">{detail}</span>{/if}
+    </span>
+  {/if}
   <input
     type="checkbox"
     role="switch"

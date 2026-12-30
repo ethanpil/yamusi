@@ -1,6 +1,7 @@
 <script lang="ts">
   // The bar at the bottom. It is highlighted while zones are selected, because it controls them.
   import { tick } from 'svelte';
+  import AnnounceButton from '$lib/announce/AnnounceButton.svelte';
   import { direction } from '$lib/bidi';
   import { house } from '$lib/house.svelte';
   import { player } from '$lib/player.svelte';
@@ -33,6 +34,7 @@
     await tick();
     none?.focus(); // The button is gone, and keyboards go on from here.
   }
+  const canAnnounce = $derived(house.everywhere.zoneIds.length > 0);
   const played = $derived(
     stream?.now.duration && stream.now.kind !== 'station' ? (house.position(stream) / stream.now.duration) * 100 : null,
   );
@@ -81,9 +83,14 @@
     <strong bind:this={none} class="none" tabindex="-1">No zone selected</strong>
   {/if}
   {#if compact}
-    <button type="button" class="zones clip" onclick={openZones}>
-      {#if selection.ids.length}<ZonesLabel {selection} />{:else}Choose zones{/if}
-    </button>
+    <div class="reach">
+      <button type="button" class="zones clip" onclick={openZones}>
+        {#if selection.ids.length}<ZonesLabel {selection} />{:else}Choose zones{/if}
+      </button>
+      {#if canAnnounce}<AnnounceButton />{/if}
+    </div>
+  {:else if canAnnounce}
+    <AnnounceButton />
   {/if}
 </div>
 
@@ -97,6 +104,12 @@
     min-height: 84px;
     padding: 12px 24px;
     background: var(--raised);
+  }
+
+  @media (max-width: 1199px) {
+    .bar {
+      column-gap: 14px;
+    }
   }
 
   .on {
@@ -123,6 +136,7 @@
   }
 
   .none {
+    flex: 1;
     font-size: var(--size-l);
   }
 
@@ -208,8 +222,15 @@
     margin-left: -10px;
   }
 
-  .zones {
+  .reach {
     flex: 1 0 100%;
+    display: flex;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .zones {
+    flex: 1;
     min-height: 48px;
     padding: 6px 18px;
     border: 0;

@@ -1,6 +1,7 @@
 import type { Component } from 'svelte';
 import { match, type Params } from '$lib/router.svelte';
 import type { NavItem } from '$lib/ui/Shell.svelte';
+import Announcements from './announcements/Announcements.svelte';
 import Home from './home/Home.svelte';
 import Inputs from './inputs/Inputs.svelte';
 import Album from './library/Album.svelte';
@@ -18,7 +19,10 @@ import Queue from './queue/Queue.svelte';
 import FindStations from './radio/FindStations.svelte';
 import Stations from './radio/Stations.svelte';
 import Tuner from './radio/Tuner.svelte';
+import Scenes from './scenes/Scenes.svelte';
+import Schedules from './schedules/Schedules.svelte';
 import Search from './search/Search.svelte';
+import Backup from './settings/Backup.svelte';
 import Groups from './settings/Groups.svelte';
 import MusicFolders from './settings/MusicFolders.svelte';
 import Password from './settings/Password.svelte';
@@ -59,11 +63,15 @@ export const pages: Page[] = [
   { path: '/playlists', component: Playlists },
   { path: '/playlists/:id', component: Playlist },
   { path: '/queue', component: Queue },
+  { path: '/announcements', component: Announcements },
+  { path: '/scenes', component: Scenes },
+  { path: '/schedules', component: Schedules },
   { path: '/settings', component: Settings },
   { path: '/settings/receivers', component: Receivers },
   { path: '/settings/receivers/:id', component: Receiver },
   { path: '/settings/groups', component: Groups },
   { path: '/settings/folders', component: MusicFolders },
+  { path: '/settings/backup', component: Backup },
   { path: '/settings/password', component: Password },
   { path: '/settings/tokens', component: Tokens },
 ];
@@ -75,8 +83,8 @@ export const redirects: Record<string, string> = {
 };
 
 /**
- * The navigation. Favorites is one of the playlists. Schedules, Scenes, and Announcements go after Queue,
- * with more: true. Phones have Inputs in the player, too.
+ * The navigation. Favorites is one of the playlists. Phones have room for five pages. The others are in the
+ * menu, each by its name, because a page that holds several would need a name that explains nothing.
  */
 export const nav: NavItem[] = [
   { label: 'Home', href: '/' },
@@ -86,6 +94,9 @@ export const nav: NavItem[] = [
   { label: 'Inputs', href: '/inputs', more: true },
   { label: 'Search', href: '/search' },
   { label: 'Queue', href: '/queue', more: true },
+  { label: 'Scenes', href: '/scenes', more: true },
+  { label: 'Schedules', href: '/schedules', more: true },
+  { label: 'Announcements', href: '/announcements', more: true },
   { label: 'Settings', href: '/settings', more: true },
 ];
 

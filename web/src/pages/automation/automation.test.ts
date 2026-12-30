@@ -1,0 +1,291 @@
+import { readFileSync } from 'node:fs';
+import { render, screen } from '@testing-library/svelte';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Scene, Schedule } from '$lib/api/types';
+import { automation } from '$lib/automation.svelte';
+import { house } from '$lib/house.svelte';
+import { questions } from '$lib/questions.svelte';
+import { selection } from '$lib/selection.svelte';
+import { toasts } from '$lib/toasts.svelte';
+import { fakeServer, json } from '../../test/fakes';
+import { household } from '../../test/house';
+import SceneTile from '../scenes/SceneTile.svelte';
+import Schedules from '../schedules/Schedules.svelte';
+import Editors from './Editors.svelte';
+import { misfit } from './kinds';
+import { check, draftOf, limitsOf, placeOf, planOf } from './plan';
+
+const radio: Schedule = {
+  id: 's1',
+  name: 'Breakfast radio',
+  enabled: true,
+  weekdays: ['monday', 'tuesday'],
+  start: '07:00',
+  end: '08:00',
+  item: { kind: 'station', id: '3' },
+  itemName: 'Harbor FM',
+  zoneIds: ['a.main', 'gone.main'],
+  volume: 40,
+  fadeIn: 5,
+  next: '2027-01-04T07:00:00Z',
+  running: false,
+};
+const dinner: Scene = {
+  id: 'd',
+  name: 'Dinner',
+  icon: 'Dining',
+  zones: [{ zoneId: 'a.main', volume: 22 }, { zoneId: 'b.main', off: true }],
+  item: { kind: 'album', id: '31' },
+  itemName: 'Hours',
+};
+const hdmi = { id: 'hdmi1', name: 'TV', network: false, linkable: false };
+
+const press = (name: string | RegExp) => userEvent.click(screen.getByRole('button', { name }));
+const lists = (schedules: Schedule[] = [], scenes: Scene[] = [dinner]) => ({
+  'GET /api/v1/schedules': () => json(200, { items: schedules, now: '2026-12-30T12:00:00Z' }),
+  'GET /api/v1/scenes': () => json(200, { items: scenes }),
+});
+
+beforeEach(() => {
+  house.update(household());
+  selection.clear();
+  toasts.clear();
+  automation.schedule = automation.scene = null;
+  while (questions.current) questions.answer(null);
+});
+
+describe('the plan of a schedule', () => {
+  const plan = (more: Partial<Schedule>) => {
+    const draft = draftOf({ from: { ...radio, ...more }, id: 's1' });
+    return planOf(draft, draft.content?.item, { enabled: true, date: '2026-12-31' });
+  };
+
+  it('comes back from the form as it was', () => {
+    const { id: _i, itemName: _n, next: _x, running: _r, ...saved } = radio;
+    expect(JSON.parse(JSON.stringify(plan({})))).toEqual(saved);
+  });
+
+  it('leaves out what has no effect', () => {
+    const scene = plan({ item: undefined, zoneIds: undefined, sceneId: 'd' });
+    expect(scene).not.toHaveProperty('zoneIds');
+    expect(scene).not.toHaveProperty('volume');
+    const bell = plan({ item: { kind: 'announcement', id: '1' } });
+    expect(bell).not.toHaveProperty('end');
+    expect(bell).not.toHaveProperty('volume');
+    expect(plan({ repeat: 'all' })).not.toHaveProperty('repeat');
+  });
+
+  it('gives an end to what has none', () => {
+    const draft = draftOf({ content: { item: { kind: 'station', id: '3' }, title: 'Harbor FM' } });
+    expect(limitsOf(draft, draft.content?.item)).toMatchObject({ endless: true, ends: 'length' });
+    expect(planOf(draft, draft.content?.item, { enabled: true, date: '' }).length).toBe(60);
+    const album = { kind: 'album', id: '1' } as const;
+    expect(limitsOf({ ...draft, repeat: 'off' }, album).ends).toBe('music');
+    expect(limitsOf({ ...draft, content: { item: album, title: '' }, repeat: 'one' }, album).ends).toBe('length');
+  });
+
+  it('finds the first problem from the top', () => {
+    const draft = draftOf({});
+    expect(check(draft, undefined, [])?.field).toBe('content');
+    const content = { item: { kind: 'album', id: '1' } as const, title: 'Hours' };
+    expect(check({ ...draft, content }, content.item, [])?.field).toBe('zones');
+    expect(check({ ...draft, content }, content.item, ['a.main'])?.field).toBe('day');
+    expect(check({ ...draft, content, once: true }, content.item, ['a.main'])?.field).toBe('name');
+  });
+
+  it('knows where each answer of the server belongs', () => {
+    const source = readFileSync('../internal/schedule/check.go', 'utf8');
+    const texts = [...source.matchAll(/invalid\("([^"]+)"/g)].map(([, text = '']) => text);
+    expect(texts.length).toBeGreaterThan(15);
+    const lost = texts
+      .map((text) => text.charAt(0).toUpperCase() + text.slice(1))
+      .filter((text) => placeOf(text) === 'other');
+    // The form can't send these.
+    expect(lost).toEqual(['Choose a fade-in of at most %d minutes', 'Volume must be from 0 to 100']);
+    expect(placeOf('This overlaps with Zone schedule name. Choose another time or other zones.')).toBe('time');
+  });
+});
+
+it('explains an input that stays on its receiver', () => {
+  const state = household();
+  for (const zone of state.receivers[0]?.zones ?? []) zone.inputs = [hdmi];
+  house.update(state);
+  const item = { kind: 'input', id: 'a.hdmi1' } as const;
+  expect(misfit(item, ['a.main', 'a.zone2', 'a.zone4'])).toBe('');
+  expect(misfit(item, ['a.main', 'b.main'])).toBe('TV only plays on RX-A6A. Choose other zones.');
+});
+
+describe('the form of a schedule', () => {
+  it('shows an overlap next to the times, and keeps what was entered', async () => {
+    const text = 'This overlaps with Dinner. Choose another time or other zones.';
+    const put = vi.fn((_: unknown) => json(422, { detail: text }));
+    fakeServer({ ...lists(), 'PUT /api/v1/schedules/s1': put });
+    render(Editors);
+    automation.editSchedule(radio);
+    await screen.findByRole('dialog', { name: 'Edit schedule' });
+    await press('Wednesday');
+    await press('Save schedule');
+    expect(await screen.findByText(text)).toBeVisible();
+    expect(screen.getByRole('group', { name: 'Time' })).toHaveAccessibleDescription(text);
+    expect(put.mock.calls[0]?.[0]).toMatchObject({
+      weekdays: ['monday', 'tuesday', 'wednesday'],
+      zoneIds: ['a.main', 'gone.main'],
+    });
+    expect(screen.getByRole('button', { name: 'Wednesday', pressed: true })).toBeVisible();
+  });
+
+  it('keeps what happened to the schedule meanwhile', async () => {
+    const saved = { ...radio };
+    const put = vi.fn((_: unknown) => json(200, radio));
+    const get = vi.fn(() => json(200, { items: [saved], now: '2026-12-30T12:00:00Z' }));
+    fakeServer({
+      ...lists(),
+      'GET /api/v1/schedules': get,
+      'PUT /api/v1/schedules/s1': put,
+    });
+    saved.enabled = false; // In another tab, after this one got its list.
+    render(Editors);
+    automation.editSchedule(radio);
+    await screen.findByRole('dialog', { name: 'Edit schedule' });
+    await vi.waitFor(() => expect(get).toHaveBeenCalled());
+    await press('Save schedule');
+    await expect.poll(() => automation.schedule).toBeNull();
+    expect(put.mock.calls[0]?.[0]).toMatchObject({ enabled: false });
+  });
+
+  it('saves a schedule that somebody deleted meanwhile', async () => {
+    const post = vi.fn((_: unknown) => json(201, radio));
+    fakeServer({
+      ...lists(),
+      'PUT /api/v1/schedules/s1': () => json(404, { detail: 'This was deleted. Reload the page.' }),
+      'POST /api/v1/schedules': post,
+    });
+    render(Editors);
+    automation.editSchedule(radio);
+    await screen.findByRole('dialog', { name: 'Edit schedule' });
+    await press('Save schedule');
+    await expect.poll(() => automation.schedule).toBeNull();
+    expect(post.mock.calls[0]?.[0]).toMatchObject({ name: 'Breakfast radio', start: '07:00' });
+  });
+
+  it('asks before it forgets changes', async () => {
+    fakeServer(lists());
+    render(Editors);
+    automation.addSchedule({ sceneId: 'd', title: 'Dinner' });
+    const dialog = await screen.findByRole('dialog', { name: 'New schedule' });
+    // A scene has its own zones and volumes.
+    expect(screen.queryByRole('button', { name: 'Choose zones' })).toBeNull();
+    expect(screen.queryByRole('switch', { name: 'Set volume' })).toBeNull();
+    await press('Friday');
+    dialog.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(questions.current?.title).toBe('Discard changes?');
+    questions.answer(null);
+    await expect.poll(() => automation.schedule).not.toBeNull();
+    dialog.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    questions.answer('discard');
+    await expect.poll(() => automation.schedule).toBeNull();
+  });
+});
+
+describe('scenes', () => {
+  it('saves what the zones do now', async () => {
+    const post = vi.fn((_: unknown) => json(201, dinner));
+    fakeServer({
+      ...lists(),
+      'POST /api/v1/scenes/capture': () => json(200, { zones: dinner.zones, item: dinner.item, itemName: 'Hours' }),
+      'POST /api/v1/scenes': post,
+    });
+    render(Editors);
+    await automation.captureScene(['a.main', 'b.main']);
+    await screen.findByRole('dialog', { name: 'New scene' });
+    expect(screen.getByRole('combobox', { name: 'Den' })).toHaveValue('off');
+    expect(screen.getByRole('slider', { name: 'Volume of Living room' })).toHaveValue('22');
+    await press('Save scene');
+    expect(await screen.findByText('Enter a name.')).toBeVisible();
+    await userEvent.type(screen.getByRole('textbox', { name: 'Name' }), 'Dinner');
+    await press('Save scene');
+    await expect.poll(() => automation.scene).toBeNull();
+    expect(post.mock.calls[0]?.[0]).toEqual({
+      name: 'Dinner',
+      icon: 'Living',
+      zones: dinner.zones,
+      item: dinner.item,
+    });
+  });
+
+  it('run with one tap, ask about other zones, and offer Undo', async () => {
+    const undo = vi.fn(() => json(200, { failed: [], late: [] }));
+    const run = vi.fn((body: unknown) =>
+      (body as { resolve?: string }).resolve
+        ? json(200, { failed: [], late: [], undoId: 'u' })
+        : json(409, {
+            kind: 'shared',
+            title: 'Change more zones?',
+            body: 'This also affects Kitchen.',
+            options: [{ id: 'yes', label: 'Play there too', zoneIds: ['a.main', 'a.zone2'] }],
+          }),
+    );
+    fakeServer({ 'POST /api/v1/scenes/d/run': run, 'POST /api/v1/undo/u': undo });
+    selection.pick(['b.zone2']);
+    render(SceneTile, { scene: dinner });
+    await press('Dinner');
+    await press('Dinner'); // It waits for the answer.
+    await expect.poll(() => questions.current?.title).toBe('Change more zones?');
+    questions.answer('yes');
+    await expect.poll(() => toasts.items.map((toast) => toast.text)).toEqual(['Dinner started']);
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(selection.ids).toEqual(['b.zone2']);
+    toasts.items[0]?.action?.run();
+    await vi.waitFor(() => expect(undo).toHaveBeenCalled());
+  });
+});
+
+describe('the list of schedules', () => {
+  it('turns one off, and says why if the server refuses', async () => {
+    const patch = vi.fn((_: unknown) => json(422, { detail: 'This overlaps with Dinner.' }));
+    fakeServer({ ...lists([{ ...radio, enabled: false, next: undefined }]), 'PATCH /api/v1/schedules/s1': patch });
+    render(Schedules);
+    const toggle = await screen.findByRole('switch', { name: 'Breakfast radio' });
+    expect(toggle).not.toBeChecked();
+    await userEvent.click(toggle);
+    expect(patch).toHaveBeenCalledWith({ enabled: true });
+    await expect.poll(() => toasts.items[0]?.text).toBe('This overlaps with Dinner.');
+    await expect.poll(() => (toggle as HTMLInputElement).checked).toBe(false);
+  });
+
+  it('says what one that runs once does during its time and afterward', async () => {
+    const once = { ...radio, enabled: false, weekdays: undefined, next: undefined, date: '2026-01-02' };
+    const show = (more: Partial<Schedule>) => {
+      fakeServer(lists([{ ...once, ...more }]));
+      return render(Schedules);
+    };
+    const { unmount } = show({ running: true, endsAt: '2026-01-02T08:00:00Z' });
+    expect(await screen.findByText(/^Playing until/)).toBeVisible();
+    expect(screen.queryByText('Finished')).toBeNull();
+    expect(screen.queryByText('Off')).toBeNull();
+    unmount();
+    show({});
+    expect(await screen.findByText('Finished')).toBeVisible();
+  });
+
+  it('skips the next time, and takes it back', async () => {
+    let skipped: string | undefined;
+    const answer = () => json(200, radio);
+    fakeServer({
+      ...lists(),
+      'GET /api/v1/schedules': () =>
+        json(200, { items: [{ ...radio, skipped }], now: '2026-12-30T12:00:00Z' }),
+      'POST /api/v1/schedules/s1/skip': () => ((skipped = '2026-12-31T07:00:00Z'), answer()),
+      'DELETE /api/v1/schedules/s1/skip': () => ((skipped = undefined), answer()),
+    });
+    render(Schedules);
+    await screen.findByText(/Mon, Tue/);
+    await press('More for Breakfast radio');
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Skip next time' }));
+    await screen.findByText(/^Skips/);
+    await press('More for Breakfast radio');
+    await userEvent.click(screen.getByRole('menuitem', { name: "Don't skip" }));
+    await expect.poll(() => screen.queryByText(/^Skips/)).toBeNull();
+  });
+});

@@ -2,6 +2,7 @@
   // The one fixed list of zones: Everywhere, groups, then each receiver with its zones. It never
   // rearranges.
   import { actions } from '$lib/actions.svelte';
+  import { automation } from '$lib/automation.svelte';
   import { house, sameZones, type Entry } from '$lib/house.svelte';
   import { selection as shared, type Selection } from '$lib/selection.svelte';
   import { router } from '$lib/router.svelte';
@@ -80,12 +81,25 @@
     {/each}
   </ul>
 
-  {#if canSave}
-    <button type="button" class="save" onclick={() => (editing = { zoneIds: selection.musicIds })}>
-      Save as group
-    </button>
-  {:else if !choosing && house.everywhere.zoneIds.length > 1}
-    <button type="button" class="quiet" onclick={() => (editing = {})}>New group</button>
+  {#if !choosing && house.zones.length > 0}
+    <!-- Always as high, and never gone, so that nothing below moves when someone selects a zone. -->
+    <div class="saves">
+      {#if canSave}
+        <button type="button" class="save" onclick={() => (editing = { zoneIds: selection.musicIds })}>
+          Save as group
+        </button>
+      {:else if house.everywhere.zoneIds.length > 1}
+        <button type="button" class="quiet" onclick={() => (editing = {})}>New group</button>
+      {/if}
+      <button
+        type="button"
+        class={canSave ? 'save' : 'quiet'}
+        disabled={!selection.ids.length}
+        onclick={() => automation.captureScene(selection.ids)}
+      >
+        Save as scene
+      </button>
+    </div>
   {/if}
   {#if !choosing && house.zones.length > 0}
     <button
@@ -123,11 +137,16 @@
     margin-top: 4px;
   }
 
+  .saves {
+    display: flex;
+    gap: 8px;
+    margin-top: 12px;
+  }
+
   .save,
   .quiet {
     width: 100%;
     min-height: 48px;
-    margin-top: 12px;
     border-radius: var(--radius);
     background: none;
     font-weight: var(--bold);
@@ -138,8 +157,11 @@
   }
 
   .quiet {
+    border: 1.5px solid transparent;
+  }
+
+  .saves + .quiet {
     margin-top: 4px;
-    border: 0;
   }
 
   @media (hover: hover) {

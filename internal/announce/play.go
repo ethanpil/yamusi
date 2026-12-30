@@ -208,7 +208,7 @@ func (s *Service) await(a store.Announcement, req Request) {
 		// It was deleted, or somebody wants something else there.
 	default:
 		s.Log.Warn("an announcement didn't play", "error", err)
-		s.Player.Notify(player.LevelWarning, title(a)+" didn't play. Try it again.")
+		s.Player.Notify(player.LevelWarning, model.Isolated(title(a))+" didn't play. Try it again.")
 	}
 }
 
@@ -233,7 +233,7 @@ func (s *Service) interrupt(ctx context.Context, a store.Announcement, req Reque
 		Done: func(err error) {
 			if errors.Is(err, player.ErrNotHeard) {
 				s.Log.Warn("an announcement didn't play to its end", "error", err)
-				s.Player.Notify(player.LevelWarning, title(a)+" didn't play to the end. Try it again.")
+				s.Player.Notify(player.LevelWarning, model.Isolated(title(a))+" didn't play to the end. Try it again.")
 			}
 			s.passTurn(a.ID)
 		},

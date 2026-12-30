@@ -44,9 +44,22 @@ export class ConflictError extends ApiError {
   }
 }
 
+/** Changes something, or makes it anew if somebody deleted it meanwhile, so that nobody types it all again. */
+export async function saveOr<T>(change: () => Promise<T>, create: () => Promise<T>): Promise<T> {
+  try {
+    return await change();
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) return create();
+    throw error;
+  }
+}
+
 /** The server didn't answer. */
 export class UnreachableError extends Error {
   override name = 'UnreachableError';
+  constructor(cause?: unknown) {
+    super("Can't reach yamusi. Check your connection and try again.", { cause });
+  }
 }
 
 export const api = createClient<paths>({
@@ -81,15 +94,18 @@ export async function call<T>(request: Promise<Result<T>>): Promise<T> {
     result = await request;
   } catch (cause) {
     if (cause instanceof DOMException && cause.name === 'AbortError') throw cause;
-    throw new UnreachableError("Can't reach yamusi. Check your connection and try again.", {
-      cause,
-    });
+    throw new UnreachableError(cause);
   }
   const { data, error, response } = result;
   if (response.ok) return data as T;
-  if (response.status === 401) unauthorized();
-  if (response.status === 409 && isConflict(error)) throw new ConflictError(error);
-  throw new ApiError(response.status, describe(error));
+  throw refusal(response.status, error);
+}
+
+/** The error for an answer other than success. If the login ended, it also leads to the sign-in page. */
+export function refusal(status: number, body: unknown): ApiError {
+  if (status === 401) unauthorized();
+  if (status === 409 && isConflict(body)) return new ConflictError(body);
+  return new ApiError(status, describe(body));
 }
 
 export type Outcome<T> = { done: true; value: T } | { done: false };

@@ -24,13 +24,20 @@ export class Toasts {
   /** Shows a message and returns its ID. The oldest one makes room if there are too many. */
   show(text: string, { action, tone = 'info', ms = 10_000 }: ToastOptions = {}): number {
     const id = this.#next++;
-    this.items = [...this.items, { id, text, action, tone, ms }].slice(-maxToasts);
+    // The same problem twice is news, but not two messages.
+    const others = this.items.filter((toast) => toast.action || action || toast.text !== text);
+    this.items = [...others, { id, text, action, tone, ms }].slice(-maxToasts);
     return id;
   }
 
   /** Shows why something failed. Errors from the API client are written for people. */
   error(cause: unknown): number {
     return this.show(cause instanceof Error ? cause.message : String(cause), { tone: 'error' });
+  }
+
+  /** The ID of the latest message. */
+  get latest(): number {
+    return this.#next - 1;
   }
 
   /** Adds a list. Returns a function to remove it. */

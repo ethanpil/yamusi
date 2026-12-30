@@ -24,7 +24,9 @@ const yamusi = await startYamusi();
 const station = await startStation();
 // Without a UTF-8 locale, Chromium on Linux can't name downloads in other scripts.
 const env = { ...process.env, LC_ALL: 'C.UTF-8' };
-const browser = await chromium.launch({ env }).catch(async (error) => {
+// A microphone that beeps, and no question for permission.
+const args = ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'];
+const browser = await chromium.launch({ env, args }).catch(async (error) => {
   station?.stop();
   await yamusi.stop();
   throw error;
@@ -291,7 +293,9 @@ const steps = {
     await page.locator('[data-row="3"] .main').click();
     await until(async () => (await hears('Kitchen'))?.queue.index === 3, 'the last song');
     await button('Undo').click();
-    await until(async () => (await hears('Kitchen'))?.now.album === album.title && (await queue()).length === 5, 'the album');
+    // Undo makes a new stream, so the old one can be gone between two requests.
+    const undone = async () => (await hears('Kitchen'))?.now.album === album.title && (await queue()).length === 5;
+    await until(() => undone().catch(() => false), 'the album');
   },
 
   'imports, exports, and deletes a playlist': async () => {
@@ -520,6 +524,148 @@ const steps = {
     await page.getByRole('link', { name: 'Library' }).click();
   },
 
+  'announces with the microphone, and saves an announcement': async () => {
+    await button('Clear').click();
+    await entry('Den').click();
+    const { x, y } = await button('Announce').boundingBox();
+    await page.mouse.move(x + 20, y + 20);
+    await page.mouse.down();
+    await dialog('Announce in Den').getByText('Release to send').waitFor();
+    await page.waitForTimeout(1200);
+    await page.mouse.up();
+    await page.getByText('Announcement is playing in Den').waitFor();
+    assert.equal((await hears('Den'))?.now.kind, 'announcement');
+    assert.notEqual((await hears('Kitchen'))?.now.kind, 'announcement');
+    await until(async () => (await hears('Den'))?.now.kind !== 'announcement', 'the end');
+
+    await page.getByRole('link', { name: 'Announcements' }).click();
+    await button('Record').click();
+    await page.waitForTimeout(1200);
+    await button('Stop').click();
+    await button('Listen here').click();
+    await button('Save announcement').click();
+    await dialog('Save announcement').getByLabel('Name').fill(hebrew.title);
+    await page.keyboard.press('Enter');
+    await button(`Listen to \u2068${hebrew.title}\u2069 here`).waitFor();
+    await dialog('New announcement').waitFor({ state: 'detached' });
+  },
+
+  'saves a scene, starts it, and undoes it': async () => {
+    await entry('Cooking').click();
+    const before = (await zone('Kitchen')).volume;
+    await button('Save as scene').click();
+    const editor = dialog('New scene');
+    await editor.getByText(album.title).waitFor();
+    await editor.getByRole('slider', { name: 'Volume of Kitchen' }).fill('18');
+    await editor.getByRole('button', { name: 'Save scene' }).click();
+    await editor.getByText('Enter a name.').waitFor();
+    await editor.getByRole('textbox', { name: 'Name' }).fill(hebrew.title);
+    await editor.getByRole('button', { name: 'Save scene' }).click();
+    await editor.waitFor({ state: 'detached' });
+
+    await page.getByRole('link', { name: 'Home', exact: true }).click();
+    await button(hebrew.title).click();
+    await until(async () => (await zone('Kitchen')).volume === 18, 'the volume of the scene');
+    assert.equal((await hears('Kitchen')).now.album, album.title);
+    assert.equal(await hears('Den'), null);
+    await button('Undo').click();
+    await until(async () => (await zone('Kitchen')).volume === before, 'the volume before');
+    await until(async () => (await hears('Kitchen'))?.now.album === album.title, 'the music before');
+  },
+
+  'plans a schedule, skips it, and deletes it': async () => {
+    await page.getByRole('link', { name: 'Schedules' }).click();
+    const plan = async (name) => {
+      await button('New schedule').click();
+      const editor = dialog('New schedule');
+      await editor.getByRole('button', { name: 'Choose what to play' }).click();
+      const picker = dialog('Choose what to play');
+      await picker.getByRole('textbox', { name: 'Search' }).fill(album.title);
+      await picker.getByRole('button', { name: new RegExp(`^${album.title}`) }).first().click();
+      await editor.getByRole('button', { name: 'Choose zones' }).click();
+      await dialog('Choose zones').getByRole('button', { name: /^Den/ }).click();
+      await dialog('Choose zones').getByRole('button', { name: 'Done' }).click();
+      await editor.getByRole('button', { name: 'Monday' }).click();
+      await editor.getByRole('textbox', { name: 'Name' }).fill(name);
+      await editor.getByRole('button', { name: 'Save schedule' }).click();
+      return editor;
+    };
+    await (await plan('Morning')).waitFor({ state: 'detached' });
+    await button('More for Morning').click();
+    await page.getByRole('menuitem', { name: 'Skip next time' }).click();
+    await page.getByText(/^Skips/).waitFor();
+    const [{ skipped, zoneIds }] = (await request('GET', '/schedules')).items;
+    assert(skipped);
+    assert.deepEqual(zoneIds, [(await zone('Den')).id]);
+
+    const second = await plan('Too much');
+    await second.getByText('This overlaps with Morning. Choose another time or other zones.').waitFor();
+    // Over midnight, into Monday, but not into the morning.
+    await second.getByRole('button', { name: 'Monday' }).click();
+    await second.getByRole('button', { name: 'Sunday' }).click();
+    await second.getByLabel('Start', { exact: true }).fill('23:30');
+    await second.getByRole('combobox', { name: 'End' }).selectOption({ label: 'At a time' });
+    await second.getByLabel('End time').fill('07:01');
+    await second.getByRole('button', { name: 'Save schedule' }).click();
+    await second.getByText(/^This overlaps with Morning/).waitFor();
+    await second.getByLabel('End time').fill('00:30');
+    await second.getByRole('button', { name: 'Save schedule' }).click();
+    await second.waitFor({ state: 'detached' });
+
+    // Somebody deletes it while this browser has it open. What was entered isn't lost.
+    await button(/^Too much/).click();
+    const late = (await request('GET', '/schedules')).items.find((one) => one.name === 'Too much');
+    await request('DELETE', `/schedules/${late.id}`);
+    await dialog('Edit schedule').getByRole('textbox', { name: 'Name' }).fill('Night');
+    await dialog('Edit schedule').getByRole('button', { name: 'Save schedule' }).click();
+    await button(/^Night/).waitFor();
+    await button('More for Night').click();
+    await page.getByRole('menuitem', { name: 'Delete schedule' }).click();
+    await dialog(/Delete/).getByRole('button', { name: 'Delete schedule' }).click();
+    await button('More for Night').waitFor({ state: 'detached' });
+
+    await button('More for Morning').click();
+    await page.getByRole('menuitem', { name: 'Delete schedule' }).click();
+    await dialog(/Delete/).getByRole('button', { name: 'Delete schedule' }).click();
+    await page.getByText('No schedules yet').waitFor();
+  },
+
+  'restores a backup': async () => {
+    await page.getByRole('link', { name: 'Settings' }).click();
+    await page.getByRole('link', { name: 'Backup' }).click();
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      button('Download backup').click(),
+    ]);
+    const buffer = await readFile(await download.path());
+    await request('PATCH', `/zones/${(await zone('Den')).id}`, { name: 'Cellar' });
+    await entry('Cellar').waitFor();
+    for (const kind of ['scenes', 'announcements']) {
+      const [{ id }] = (await request('GET', `/${kind}`)).items;
+      await request('DELETE', `/${kind}/${id}`);
+    }
+    const restore = async (name, buffer) => {
+      await page.locator('main input[type=file]').setInputFiles({ name, mimeType: 'application/zip', buffer });
+      await dialog(`Restore ${name}?`).getByRole('button', { name: 'Restore backup' }).click();
+    };
+    const damaged = Buffer.from(buffer);
+    damaged[buffer.length >> 1] ^= 0xff;
+    await restore('damaged.zip', damaged);
+    await page.getByText(/Choose another file/).waitFor();
+    await entry('Cellar').waitFor();
+
+    const { now } = await hears('Kitchen');
+    await restore('mine.zip', buffer);
+    await page.getByText('Backup restored').waitFor();
+    await entry('Den').waitFor();
+    assert.equal((await hears('Kitchen')).now.album, now.album);
+    for (const kind of ['scenes', 'announcements']) {
+      assert.deepEqual((await request('GET', `/${kind}`)).items.map(({ name }) => name), [hebrew.title]);
+    }
+    await page.getByRole('heading', { name: 'Copies before restores' }).waitFor();
+    await page.getByRole('link', { name: 'Library' }).click();
+  },
+
   'returns to the same place with Back': async () => {
     await page.setViewportSize({ width: 1100, height: 420 });
     const main = page.locator('main');
@@ -548,7 +694,7 @@ const steps = {
     phone.setDefaultTimeout(15_000);
     page = await open(phone);
     const paths = ['/', '/library/albums', '/library/songs', '/playlists', '/radio', '/radio/tuner', '/queue'];
-    for (const path of [...paths, '/inputs', '/settings']) {
+    for (const path of [...paths, '/inputs', '/scenes', '/schedules', '/announcements', '/settings', '/settings/backup']) {
       await page.goto(yamusi.url + path);
       await page.getByRole('heading', { level: 1 }).waitFor();
       const extra = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);

@@ -9,6 +9,9 @@ export function isolated(name: string): string {
   return rightToLeft.test(name) ? `\u2068${name}\u2069` : name;
 }
 
+/** Whether a text joins names, one of which was isolated. Such a text needs no direction of its own. */
+export const hasIsolated = (text: string): boolean => text.includes('\u2068');
+
 /** Undoes isolated, for a name that gets an element of its own. */
 export function plain(text: string): string {
   return text.replace(/^\u2068([^\u2068\u2069]*)\u2069$/, '$1');

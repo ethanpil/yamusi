@@ -52,3 +52,47 @@ export class FakeEventSource extends EventTarget {
     this.closed = true;
   }
 }
+
+/** Answers uploads from a map such as { 'POST /api/v1/announcements': () => json(201, {...}) }. */
+export function fakeUploads(routes: Record<string, (file: Blob) => Response | Promise<Response>>) {
+  const sent = vi.fn(async (route: string, file: Blob) => {
+    const answer = routes[route];
+    if (!answer) throw new TypeError('Failed to fetch');
+    return answer(file);
+  });
+  class FakeRequest {
+    upload: { onprogress?: (event: object) => void; onload?: () => void } = {};
+    status = 0;
+    responseText = '';
+    onload?: () => void;
+    onerror?: () => void;
+    onabort?: () => void;
+    onloadend?: () => void;
+    #route = '';
+    #aborted = false;
+
+    open(method: string, path: string) {
+      this.#route = `${method} ${path}`;
+    }
+    setRequestHeader() {}
+    abort() {
+      this.#aborted = true;
+      this.onabort?.();
+      this.onloadend?.();
+    }
+    send(file: Blob) {
+      void sent(this.#route, file)
+        .then(async (response) => {
+          this.status = response.status;
+          this.responseText = await response.text();
+          if (this.#aborted) return;
+          this.upload.onload?.();
+          this.onload?.();
+        })
+        .catch(() => this.onerror?.())
+        .finally(() => this.onloadend?.());
+    }
+  }
+  vi.stubGlobal('XMLHttpRequest', FakeRequest);
+  return sent;
+}

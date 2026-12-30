@@ -13,6 +13,7 @@
   import LibraryEmpty from '../library/LibraryEmpty.svelte';
   import Shelf from '../library/Shelf.svelte';
   import PlaylistCard from '../playlists/PlaylistCard.svelte';
+  import SceneTiles from '../scenes/SceneTiles.svelte';
 
   const query = (limit: number) => ({ params: { query: { limit } } });
   const recent = resource(() => call(api.GET('/api/v1/library/recent', query(20))));
@@ -44,6 +45,7 @@
 
 <PageHeader title="Home" actions={songs.data?.total ? buttons : undefined} />
 <Notices />
+<SceneTiles />
 
 {#if recent.data?.items.length}
   <Shelf title="Recently added" href="/library/albums?sort=added">

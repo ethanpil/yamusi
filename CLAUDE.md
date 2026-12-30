@@ -105,6 +105,8 @@ Self-hosted MusicCast server and controller. Go server with an embedded Svelte a
   scrolling the zones would change the volume. See `Slider`.
 - **Selecting a zone moves the rows below**, because of its volume slider. `steady` and `.arriving` drop the
   second tap of a double tap, or it would hit another zone, a volume, or an answer in a dialog.
+- **The Announce button opens a dialog while a finger is still down**, so it listens for the end of the press on the window. A
+  release sends only after a real hold. After a tap, a question for permission, or a canceled press, people must tap Send.
 - **Playwright isn't an npm dependency**, because it downloads browsers. `make e2e` uses an installed one.
 - **`make e2e` must not contact Radio Browser**, which volunteers run. It turns the search off before it opens
   "Find stations".
@@ -132,3 +134,9 @@ Self-hosted MusicCast server and controller. Go server with an embedded Svelte a
 - **Receivers in a backup have IP addresses only.** Yamusi connects to them, and a backup can come from a stranger.
 - **Answers to questions can be old**, or belong to another question. So `house` drops zones with do not disturb from them
   (`choices.avoiding`), and nothing may trust an answer to name only zones that the question had.
+- **Times of schedules are the server's wall clock**, also in the web app. It never turns them into a `Date` of the browser,
+  which can be in another time zone. The page then shows the server's time.
+- **A schedule keeps its place in the list when it is turned off or skipped once.** `order.ts` works out when it would start,
+  so the switch doesn't move away under a finger.
+- **A copy of a schedule opens as a form and isn't saved yet**, because it would overlap with the original.
+- **Starting a scene or schedule leaves the selection alone**, or the next tap would play in zones nobody selected.

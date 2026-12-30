@@ -226,14 +226,15 @@ func (s *Service) reportMissed(one store.Schedule, last occurrence, times int) {
 	_, waited := s.waiting[one.ID]
 	delete(s.waiting, one.ID)
 	s.mu.Unlock()
+	name := model.Isolated(one.Plan.Name)
 	at := last.start.In(s.Location).Format("Monday, January 2, at 3:04 PM")
 	switch {
 	case waited:
-		s.Player.Notify(player.LevelWarning, one.Plan.Name+" couldn't start. Check the power and network of its zones.")
+		s.Player.Notify(player.LevelWarning, name+" couldn't start. Check the power and network of its zones.")
 	case times == 1:
-		s.Player.Notify(player.LevelWarning, fmt.Sprintf("Yamusi missed %s on %s.", one.Plan.Name, at))
+		s.Player.Notify(player.LevelWarning, fmt.Sprintf("Yamusi missed %s on %s.", name, at))
 	default:
-		s.Player.Notify(player.LevelWarning, fmt.Sprintf("Yamusi missed %s %d times, last on %s.", one.Plan.Name, times, at))
+		s.Player.Notify(player.LevelWarning, fmt.Sprintf("Yamusi missed %s %d times, last on %s.", name, times, at))
 	}
 }
 

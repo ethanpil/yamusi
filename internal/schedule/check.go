@@ -168,7 +168,7 @@ func (s *Service) checkZones(plan, old model.SchedulePlan) error {
 		case err != nil:
 			return err
 		case !zone.Music && plan.Item.Kind != kindInput:
-			return invalid("%s can't play music. Choose another zone", zone.Name)
+			return invalid("%s can't play music. Choose another zone", model.Isolated(zone.Name))
 		}
 	}
 	return nil
@@ -190,7 +190,7 @@ func (s *Service) checkOverlap(ctx context.Context, id string, t timing, zones [
 		if what.brief || !overlap(t, newTiming(other.Plan, what.songs)) || !share(players, s.players(what.zones)) {
 			continue
 		}
-		return invalid("this overlaps with %s. Choose another time or other zones", other.Plan.Name)
+		return invalid("this overlaps with %s. Choose another time or other zones", model.Isolated(other.Plan.Name))
 	}
 	return nil
 }

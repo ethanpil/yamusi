@@ -37,6 +37,10 @@ All notable changes to this project are documented in this file. The format is b
 - Web app: playlists that people make, order, import, and export, and "Add to playlist" in every menu.
 - Web app: radio with saved stations, search, and adding by address, a page for the tuner, receiver presets
   among the inputs, and sound settings for each zone.
+- Web app: announcements by microphone or from a file, an Announce button that works while people hold it, and backup
+  and restore in the settings.
+- Web app: scenes on the start page, "Save as scene" for what zones do now, and schedules that play music, scenes,
+  or announcements once or every week.
 - API: `GET /library/letters`, `folderId` of songs, and the playlists `favorites` and `songs` for `/play`.
 - `make e2e` tries the web app in a real browser, with simulated receivers and a local radio station.
 - Receivers of the same model get numbers, such as "RX-S602 2".

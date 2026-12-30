@@ -40,6 +40,8 @@ describe('Toasts', () => {
     const toasts = new Toasts();
     toasts.error(new Error('No receiver'));
     expect(toasts.items[0]).toMatchObject({ text: 'No receiver', tone: 'error' });
+    toasts.error(new Error('No receiver'));
+    expect(toasts.items).toHaveLength(1); // The same words twice help nobody.
   });
 });
 
