@@ -122,6 +122,19 @@ func TestTune(t *testing.T) {
 	l.wantPolite()
 }
 
+// Switching to the tuner ends the music, so a preset without a station must be refused before.
+func TestEmptyTunerPresetKeepsTheMusic(t *testing.T) {
+	l := newLab(t, labOptions{}, sim.RXA6A)
+	l.play("One", "a.main")
+	item := model.PlayItem{Kind: "tuner", ID: l.id("a") + ":preset:20"}
+	if _, err := l.Play(t.Context(), PlayRequest{ZoneIDs: l.ids("a.main"), Item: item}); !errors.Is(err, store.ErrInvalid) {
+		t.Errorf("got %v", err)
+	}
+	if got := l.zone("a.main").Input; got != yxc.InputServer || l.owned() != 1 {
+		t.Errorf("Main is on %s, with %d streams of yamusi", got, l.owned())
+	}
+}
+
 // A receiver's message that another zone came along can get lost. That must not keep yamusi from asking.
 func TestTuneAsksAboutUnseenZones(t *testing.T) {
 	for name, deed := range map[string]func(l *lab) error{

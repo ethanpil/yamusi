@@ -263,7 +263,8 @@ func (h *House) Sound(zoneID string) ([]model.SoundControl, error) {
 }
 
 // SetSound changes a sound setting of a zone. value has the type of model.SoundControl.Value, or is a float64 for a
-// slider. While a request is on its way, only the latest value for the same setting counts.
+// slider. While a request is on its way, only the latest value for the same setting counts. It is sent even if ctx ends,
+// because those before it have given up for it.
 func (h *House) SetSound(ctx context.Context, zoneID, controlID string, value any) error {
 	d, key, err := h.findZone(zoneID)
 	if err != nil {
@@ -284,6 +285,7 @@ func (h *House) SetSound(ctx context.Context, zoneID, controlID string, value an
 	if err != nil {
 		return err
 	}
+	ctx = context.WithoutCancel(ctx)
 	if err := d.sounding.take(ctx); err != nil {
 		return err
 	}

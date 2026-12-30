@@ -210,7 +210,7 @@ func (d *device) playing(input string) (now model.NowPlaying, art string) {
 		return now, ""
 	}
 	now.Kind = "service"
-	if input == "net_radio" {
+	if input == inputNetRadio {
 		now.Kind = "station"
 	}
 	if play.Input != input {

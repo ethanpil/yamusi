@@ -172,11 +172,11 @@ func (s *Store) SearchStations(ctx context.Context, text string, limit int) ([]S
 	return list[:min(len(list), limit)], nil
 }
 
-// HeardStation returns a station from Radio Browser that played before, and when it was noted. It returns ErrNotFound
-// if that is too long ago.
-func (s *Store) HeardStation(ctx context.Context, radioBrowserID string) (st Station, at time.Time, err error) {
+// HeardStation returns a station from Radio Browser that played before, and when Radio Browser last confirmed what is
+// known about it. It returns ErrNotFound if it played too long ago.
+func (s *Store) HeardStation(ctx context.Context, radioBrowserID string) (st Station, confirmed time.Time, err error) {
 	var ms int64
-	err = s.read.QueryRowContext(ctx, "SELECT name, url, favicon, heard_at FROM heard_stations WHERE radio_browser_id = ?", radioBrowserID).
+	err = s.read.QueryRowContext(ctx, "SELECT name, url, favicon, confirmed_at FROM heard_stations WHERE radio_browser_id = ?", radioBrowserID).
 		Scan(&st.Name, &st.URL, &st.Favicon, &ms)
 	if err != nil {
 		return Station{}, time.Time{}, fmt.Errorf("get a station that played: %w", notFound(err))
@@ -185,11 +185,12 @@ func (s *Store) HeardStation(ctx context.Context, radioBrowserID string) (st Sta
 	return st, fromMillis(ms), nil
 }
 
-// SaveHeardStation notes a station from Radio Browser that plays, and forgets the oldest ones.
-func (s *Store) SaveHeardStation(ctx context.Context, st Station) error {
+// SaveHeardStation notes a station from Radio Browser that plays, and forgets the oldest ones. confirmed is when
+// Radio Browser said what st contains, which can be long before it plays.
+func (s *Store) SaveHeardStation(ctx context.Context, st Station, confirmed time.Time) error {
 	err := s.write(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, "INSERT OR REPLACE INTO heard_stations (radio_browser_id, name, url, favicon, heard_at) VALUES (?, ?, ?, ?, ?)",
-			st.RadioBrowserID, st.Name, st.URL, st.Favicon, s.now().UnixMilli())
+		_, err := tx.ExecContext(ctx, "INSERT OR REPLACE INTO heard_stations (radio_browser_id, name, url, favicon, heard_at, confirmed_at) VALUES (?, ?, ?, ?, ?, ?)",
+			st.RadioBrowserID, st.Name, st.URL, st.Favicon, s.now().UnixMilli(), confirmed.UnixMilli())
 		if err != nil {
 			return err
 		}

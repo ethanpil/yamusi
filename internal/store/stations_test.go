@@ -73,15 +73,16 @@ func TestHeardStations(t *testing.T) {
 	ctx := t.Context()
 	for i := range maxHeard + 5 {
 		c.advance(time.Second)
-		must(t, s.SaveHeardStation(ctx, Station{Name: "S", URL: "http://a", RadioBrowserID: fmt.Sprint(i)}))
+		must(t, s.SaveHeardStation(ctx, Station{Name: "S", URL: "http://a", RadioBrowserID: fmt.Sprint(i)}, c.now()))
 	}
 	_, _, err := s.HeardStation(ctx, "4")
 	wantErr(t, err, ErrNotFound)
 	c.advance(time.Second)
-	must(t, s.SaveHeardStation(ctx, Station{Name: "Again", URL: "http://b", RadioBrowserID: "5"}))
+	confirmed := c.now().Add(-time.Hour)
+	must(t, s.SaveHeardStation(ctx, Station{Name: "Again", URL: "http://b", RadioBrowserID: "5"}, confirmed))
 	st, at, err := s.HeardStation(ctx, "5")
 	must(t, err)
-	if st.Name != "Again" || st.URL != "http://b" || st.RadioBrowserID != "5" || !at.Equal(c.now()) {
+	if st.Name != "Again" || st.URL != "http://b" || st.RadioBrowserID != "5" || !at.Equal(confirmed) {
 		t.Errorf("got %+v at %s", st, at)
 	}
 }

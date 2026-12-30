@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"sync"
 )
 
 // proxy is an HTTP proxy for FFmpeg alone. FFmpeg opens the many addresses inside an HLS playlist by
@@ -29,6 +30,10 @@ type proxy struct {
 	server   *http.Server
 	address  string
 	password string
+
+	mu sync.Mutex
+	// runs has the trail of each run of FFmpeg, by the user name that it has here.
+	runs map[string]*trail
 }
 
 func newProxy(ctx context.Context, u *upstream, log *slog.Logger) (*proxy, error) {
@@ -36,7 +41,7 @@ func newProxy(ctx context.Context, u *upstream, log *slog.Logger) (*proxy, error
 	if err != nil {
 		return nil, fmt.Errorf("prepare for HLS stations: %w", err)
 	}
-	p := &proxy{upstream: u, address: listener.Addr().String(), password: rand.Text()}
+	p := &proxy{upstream: u, address: listener.Addr().String(), password: rand.Text(), runs: map[string]*trail{}}
 	p.server = &http.Server{
 		Handler:           p,
 		ReadHeaderTimeout: dialTimeout,
@@ -52,39 +57,44 @@ func newProxy(ctx context.Context, u *upstream, log *slog.Logger) (*proxy, error
 
 func (p *proxy) close() error { return p.server.Close() }
 
-// Users of the proxy. foreignUser reaches only the internet: see trail.
-const (
-	proxyUser   = "yamusi"
-	foreignUser = "yamusi-foreign"
-)
-
-// environment makes FFmpeg use the proxy.
-func (p *proxy) environment(foreign bool) []string {
-	user := proxyUser
-	if foreign {
-		user = foreignUser
-	}
+// begin returns the environment that makes one run of FFmpeg use the proxy. All its requests follow one trail, because a
+// server on the internet that answers one of them can choose the addresses of the others. The caller must call end after
+// the run.
+func (p *proxy) begin(foreign bool) (env []string, end func()) {
+	user := rand.Text()
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.runs[user] = newTrail(foreign)
 	u := url.URL{Scheme: "http", User: url.UserPassword(user, p.password), Host: p.address}
-	return []string{"http_proxy=" + u.String()}
+	return []string{"http_proxy=" + u.String()}, func() {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		delete(p.runs, user)
+	}
 }
 
 func (p *proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	foreign, ok := p.authorized(r)
+	way, ok := p.authorized(r)
 	if !ok {
 		w.Header().Set("Proxy-Authenticate", `Basic realm="yamusi"`)
 		w.WriteHeader(http.StatusProxyAuthRequired)
 		return
 	}
-	ctx, _ := withTrail(r.Context(), foreign)
-	p.forward(w, r.WithContext(ctx))
+	p.forward(w, r.WithContext(withTrail(r.Context(), way)))
 }
 
-func (p *proxy) authorized(r *http.Request) (foreign, ok bool) {
+// authorized returns the trail of the run that sent a request.
+func (p *proxy) authorized(r *http.Request) (*trail, bool) {
 	// The header has the same form as Authorization, which net/http can read.
 	probe := http.Request{Header: http.Header{"Authorization": r.Header["Proxy-Authorization"]}}
 	user, password, ok := probe.BasicAuth()
-	ok = ok && (user == proxyUser || user == foreignUser) && subtle.ConstantTimeCompare([]byte(password), []byte(p.password)) == 1
-	return user == foreignUser, ok
+	if !ok || subtle.ConstantTimeCompare([]byte(password), []byte(p.password)) != 1 {
+		return nil, false
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	way, ok := p.runs[user]
+	return way, ok
 }
 
 // secureHost goes before the name of a host that must be reached over https.

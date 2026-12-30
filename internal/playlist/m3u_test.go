@@ -76,6 +76,10 @@ func TestMatch(t *testing.T) {
 		song("top-01", "01.ogg", "Elm", "Untitled", 77),
 		song("lower", "Fir/Twins/song.mp3", "Fir", "Song", 10),
 		song("upper", "Fir/Twins/SONG.mp3", "Fir", "Song", 10),
+		song("abba", "ABBA/Greatest Hits/01.flac", "ABBA", "SOS", 200),
+		song("short", "Best/01.mp3", "Hazel", "Nut", 200),
+		song("retitled", "Best/01 Kernel.mp3", "Hazel", "Kernel (Live)", 200),
+		song("short-other", "Hazel/Best/01.flac", "Iris", "Bloom", 300),
 		song("percent", "Gum/100% Gum.mp3", "Gum", "100% Gum", 10),
 		{TrackID: "copy", MusicFolder: "/srv/more", Path: "Ash/Embers/01 Ember.flac", Artist: "Ash", Title: "Ember", Duration: 200, Missing: true},
 	}
@@ -111,6 +115,18 @@ func TestMatch(t *testing.T) {
 		{"length decides between albums", "Hits/01.mp3", "", 222, "one-b"},
 		{"title decides between albums", "Hits/01.mp3", "Cedar - First", 0, "one-a"},
 		{"title that the album doesn't have", "/x/Wrong/Hits/02.mp3", "Cedar - First", 0, ""},
+		{"only the end of the path fits", "Greatest Hits/01.mp3", "Queen - Bohemian Rhapsody", 215, ""},
+		{"only the end and no length", "Greatest Hits/01.mp3", "Queen - Bohemian Rhapsody", 0, ""},
+		{"only the end and no title", "Greatest Hits/01.mp3", "", 355, ""},
+		{"the end and the length", "Greatest Hits/01.mp3", "SOS (Remastered)", 201, "abba"},
+		{"longer path of another song", "/home/me/music/Best/01.wma", "Queen - Bohemian Rhapsody", 215, ""},
+		{"file name as title", "/home/me/Best/01 Kernel.mp3", "01 Kernel", 0, "retitled"},
+		{"file name with extension as title", "/home/me/Best/01 Kernel.mp3", "01 Kernel.mp3", 0, "retitled"},
+		{"file name as title, but another length", "/home/me/Best/01 Kernel.mp3", "01 Kernel", 100, ""},
+		{"other title at the same path", "Best/01.mp3", "Hazel - Shell", 100, "short"},
+		{"other title at the same full path", "/srv/music/Best/01.mp3", "Hazel - Shell", 100, "short"},
+		{"other title in another music folder", "/mnt/Ash/Embers/01 Ember.flac", "Ash - Glow", 100, "ember"},
+		{"what fits is better than the path", "Best/01.mp3", "Iris - Bloom", 300, "short-other"},
 		{"unknown", "Ash/Embers/09 Nothing.flac", "Ash - Nothing", 5, ""},
 		{"nothing at all", "/", "", 0, ""},
 	} {
@@ -146,6 +162,22 @@ func TestExportAndImportAgain(t *testing.T) {
 		for i, w := range m.wanted {
 			if got, _ := m.find(w); got != files[i].TrackID || isAddress(w.location) {
 				t.Errorf("full %v: %q finds %q, want %s", full, w.location, got, files[i].TrackID)
+			}
+		}
+
+		// Also if the songs have other tags and lengths since. A name without a folder isn't enough then.
+		m = newMatcher(entries)
+		for _, f := range files {
+			f.Artist, f.Title, f.Duration = "Somebody", "New "+f.TrackID, f.Duration+500
+			m.offer(f)
+		}
+		for i, w := range m.wanted {
+			want := files[i].TrackID
+			if !full && !strings.Contains(files[i].Path, "/") {
+				want = ""
+			}
+			if got, _ := m.find(w); got != want {
+				t.Errorf("full %v, after changes: %q finds %q, want %s", full, w.location, got, want)
 			}
 		}
 	}

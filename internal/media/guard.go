@@ -107,15 +107,23 @@ func PublicClient(allowLoopback bool) *http.Client {
 // server on the internet has answered, which can redirect or send a playlist. From then on, only public addresses are
 // allowed. Otherwise, a station could use yamusi to send commands to receivers and other devices at home, because many
 // need no more than a request for an address.
+//
+// A trail lasts from the station's address to its sound. FFmpeg opens the addresses of HLS by itself, so each of its runs
+// has one trail for all requests: see proxy. A public address in a playlist at home therefore closes the way to other
+// addresses at home, because nobody can tell anymore who named them.
 type trail struct{ foreign atomic.Bool }
 
 type trailKey struct{}
 
-// withTrail starts a trail for all connections that are made with the context.
-func withTrail(ctx context.Context, foreign bool) (context.Context, *trail) {
+func newTrail(foreign bool) *trail {
 	t := &trail{}
 	t.foreign.Store(foreign)
-	return context.WithValue(ctx, trailKey{}, t), t
+	return t
+}
+
+// withTrail makes all connections with the context follow a trail.
+func withTrail(ctx context.Context, t *trail) context.Context {
+	return context.WithValue(ctx, trailKey{}, t)
 }
 
 // stationDialer is guardedDialer for stations. It follows the trail in the context.

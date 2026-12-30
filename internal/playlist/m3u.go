@@ -155,7 +155,8 @@ func format(name string, files []store.SongFile, full bool) []byte {
 		path := f.Path
 		if full {
 			path = filepath.Join(f.MusicFolder, filepath.FromSlash(f.Path))
-		} else if path != strings.TrimSpace(path) || strings.HasPrefix(path, "#") || strings.Contains(path, "://") {
+		} else if path != strings.TrimSpace(path) || strings.HasPrefix(path, "#") ||
+			strings.HasPrefix(strings.ToLower(path), "file:") || strings.Contains(path, "://") {
 			// Otherwise, it would be taken for a comment or an address.
 			path = "./" + path
 		}

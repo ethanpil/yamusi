@@ -344,18 +344,117 @@ func TestStrangersCantLeadHome(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, foreign := range []bool{true, false} {
-		proxied, _ := url.Parse(strings.TrimPrefix(p.environment(foreign)[0], "http_proxy="))
-		client := http.Client{Transport: &http.Transport{Proxy: http.ProxyURL(proxied)}, Timeout: 200 * time.Millisecond}
-		text := ""
-		if response, err := client.Get(home); err == nil {
-			answer, _ := io.ReadAll(response.Body)
-			_ = response.Body.Close()
-			text = string(answer)
+	// A run of FFmpeg may go home until a server on the internet has answered it.
+	fetch := func(run *http.Client, address string) string {
+		response, err := run.Get(address)
+		if err != nil {
+			return "" // Nobody is at home.
 		}
-		if strings.Contains(text, ErrStationAddress.Error()) != foreign {
-			t.Errorf("foreign %v: the proxy answered %q", foreign, text)
+		defer func() { _ = response.Body.Close() }()
+		answer, _ := io.ReadAll(response.Body)
+		return string(answer)
+	}
+	start := func(foreign bool) (run *http.Client, end func()) {
+		env, end := p.begin(foreign)
+		proxied, _ := url.Parse(strings.TrimPrefix(env[0], "http_proxy="))
+		return &http.Client{Transport: &http.Transport{Proxy: http.ProxyURL(proxied)}, Timeout: 200 * time.Millisecond}, end
+	}
+	refused := func(run *http.Client) bool { return strings.Contains(fetch(run, home), ErrStationAddress.Error()) }
+	foreigner, end := start(true)
+	defer end()
+	one, endOne := start(false)
+	other, endOther := start(false)
+	defer endOther()
+	if !refused(foreigner) || refused(one) || refused(other) {
+		t.Error("only the foreign run must be refused")
+	}
+	if text := fetch(one, origin.URL+"/list.m3u"); text != home {
+		t.Errorf("got %q", text)
+	}
+	if !refused(one) || refused(other) {
+		t.Error("only the run that was on the internet must be refused")
+	}
+	endOne()
+	if response, err := one.Get(origin.URL + "/list.m3u"); err != nil || response.StatusCode != http.StatusProxyAuthRequired {
+		t.Errorf("after the run: got %v, %v", response, err)
+	} else {
+		_ = response.Body.Close()
+	}
+	if len(p.runs) != 2 {
+		t.Errorf("%d runs are left", len(p.runs))
+	}
+}
+
+// atHome starts a server and returns its address, which looks like one in a home network. Not every machine has one.
+func (s *setup) atHome(t *testing.T, handler http.Handler) string {
+	t.Helper()
+	server := httptest.NewServer(handler)
+	t.Cleanup(server.Close)
+	const home = "10.255.255.1:80"
+	transport := s.upstream.client.Transport.(*http.Transport)
+	dial := transport.DialContext
+	transport.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
+		if address != home {
+			return dial(ctx, network, address)
 		}
+		if ctx.Value(trailKey{}).(*trail).foreign.Load() {
+			return nil, ErrStationAddress
+		}
+		return new(net.Dialer).DialContext(ctx, network, server.Listener.Addr().String())
+	}
+	return "http://" + home
+}
+
+// A station with an address at home moved to the internet, and its new server tries to lead back.
+func TestHLSFromHomeCantLeadBackHome(t *testing.T) {
+	needFFmpeg(t)
+	var commands atomic.Int32
+	mux := http.NewServeMux()
+	mux.HandleFunc("/v1/", func(http.ResponseWriter, *http.Request) { commands.Add(1) })
+	s := newSetup(t) // Here, this machine counts as the internet.
+	home := s.atHome(t, mux)
+	command := home + "/v1/main/setVolume?volume=161"
+	internet := newStation(t)
+	const head = "#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXTINF:2,\n"
+	internet.play("/direct.m3u8", "application/vnd.apple.mpegurl", []byte(head+command+"\n#EXT-X-ENDLIST\n"), false)
+	internet.play("/moved.m3u8", "application/vnd.apple.mpegurl", []byte(head+"/redirect\n#EXT-X-ENDLIST\n"), false)
+	internet.mux.Handle("/redirect", http.RedirectHandler(command, http.StatusFound))
+	r := &relay{server: s.Server, codec: codecMP3, out: &receiverWriter{response: &response{ResponseWriter: httptest.NewRecorder()}}}
+	for _, name := range []string{"/direct.m3u8", "/moved.m3u8"} {
+		mux.HandleFunc(name, func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = fmt.Fprintf(w, "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=128000\n%s\n", internet.URL+name)
+		})
+		if err := r.convertHLS(t.Context(), &stream{hls: home + name}); err == nil || errors.Is(err, io.EOF) {
+			t.Errorf("%s: got %v", name, err)
+		}
+	}
+	if internet.connections.Load() == 0 {
+		t.Error("it didn't get as far as the internet")
+	}
+	if n := commands.Load(); n > 0 {
+		t.Errorf("%d commands arrived at home", n)
+	}
+}
+
+// A station that is only at home plays, also after its connection broke.
+func TestHLSAtHome(t *testing.T) {
+	files := http.FileServer(http.Dir(makeHLS(t)))
+	var playlists atomic.Int32
+	s := newSetup(t)
+	home := s.atHome(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/main.m3u8" {
+			playlists.Add(1)
+			_, _ = io.WriteString(w, "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=128000\n/live.m3u8\n")
+			return
+		}
+		files.ServeHTTP(w, r)
+	}))
+	item := s.station(t, home+"/main.m3u8")
+	before := playlists.Load()
+	// The playlist ends after 6 seconds, so this takes a second run. Each run also looks at the playlist first.
+	_, data := listen(t, item.URL, 9*radioBitrate*1000/8)
+	if got := probeData(t, data); got.Codec != "mp3" || playlists.Load()-before < 4 {
+		t.Errorf("got %+v after %d playlists", got, playlists.Load()-before)
 	}
 }
 

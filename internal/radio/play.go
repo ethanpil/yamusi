@@ -16,12 +16,13 @@ const clickPause = 24 * time.Hour
 
 // Resolve is for the player. The ID is that of a saved station or of a search result.
 func (s *Service) Resolve(ctx context.Context, item model.PlayItem) (*player.Program, error) {
-	st, err := s.find(ctx, item.ID)
+	found, err := s.find(ctx, item.ID)
 	if err != nil {
 		return nil, err
 	}
+	st := found.Station
 	if st.ID == "" {
-		if err := s.store.SaveHeardStation(ctx, st); err != nil {
+		if err := s.store.SaveHeardStation(ctx, st, found.at); err != nil {
 			return nil, err
 		}
 	}
@@ -45,53 +46,60 @@ func (s *Service) StationURL(ctx context.Context, id string) (address string, fo
 }
 
 // find returns a saved station or one from Radio Browser.
-func (s *Service) find(ctx context.Context, id string) (store.Station, error) {
+func (s *Service) find(ctx context.Context, id string) (foundStation, error) {
 	if uuid, ok := browserID(id); ok {
 		return s.lookUp(ctx, uuid)
 	}
-	return s.store.Station(ctx, id)
+	st, err := s.store.Station(ctx, id)
+	return foundStation{Station: st}, err
 }
 
 // lookUp returns a station from Radio Browser. It asks only for one that yamusi knows nothing recent about. Without an
 // answer, old news are good enough, so what played once doesn't depend on Radio Browser.
-func (s *Service) lookUp(ctx context.Context, uuid string) (store.Station, error) {
-	known, at, ok := s.recall(ctx, uuid)
-	if ok && s.now().Sub(at) < foundAge {
+func (s *Service) lookUp(ctx context.Context, uuid string) (foundStation, error) {
+	known, ok := s.recall(ctx, uuid)
+	if now := s.now(); ok && (now.Sub(known.at) < foundAge || now.Sub(known.tried) < retryAge) {
 		return known, nil
 	}
-	st, err := s.ask(ctx, uuid)
-	if err != nil && ok && ctx.Err() == nil {
-		return known, nil
+	found, err := s.ask(ctx, uuid)
+	if err == nil || !ok || ctx.Err() != nil {
+		return found, err
 	}
-	return st, err
+	known.tried = s.now()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.found[uuid].at.After(known.at) { // Somebody else can have got an answer meanwhile.
+		s.found[uuid] = known
+	}
+	return known, nil
 }
 
 // recall returns what yamusi knows about a station from Radio Browser without asking there.
-func (s *Service) recall(ctx context.Context, uuid string) (st store.Station, at time.Time, ok bool) {
+func (s *Service) recall(ctx context.Context, uuid string) (found foundStation, ok bool) {
 	s.mu.Lock()
-	found, ok := s.found[uuid]
+	found, ok = s.found[uuid]
 	s.mu.Unlock()
 	if ok {
-		return found.Station, found.at, true
+		return found, true
 	}
-	st, at, err := s.store.HeardStation(ctx, uuid)
-	return st, at, err == nil
+	st, confirmed, err := s.store.HeardStation(ctx, uuid)
+	return foundStation{Station: st, at: confirmed}, err == nil
 }
 
-func (s *Service) ask(ctx context.Context, uuid string) (store.Station, error) {
+func (s *Service) ask(ctx context.Context, uuid string) (foundStation, error) {
 	if err := s.allowed(ctx); err != nil {
-		return store.Station{}, err
+		return foundStation{}, err
 	}
 	entry, err := s.browser.station(ctx, uuid)
 	if err != nil {
-		return store.Station{}, err
+		return foundStation{}, err
 	}
 	st, ok := entry.station()
 	if !ok || st.RadioBrowserID != uuid {
-		return store.Station{}, fmt.Errorf("look up a station: %w", store.ErrNotFound)
+		return foundStation{}, fmt.Errorf("look up a station: %w", store.ErrNotFound)
 	}
 	s.remember(st)
-	return st, nil
+	return foundStation{Station: st, at: s.now()}, nil
 }
 
 func (s *Service) remember(list ...store.Station) {
@@ -101,7 +109,7 @@ func (s *Service) remember(list ...store.Station) {
 		clear(s.found)
 	}
 	for _, st := range list {
-		s.found[st.RadioBrowserID] = foundStation{st, s.now()}
+		s.found[st.RadioBrowserID] = foundStation{Station: st, at: s.now()}
 	}
 }
 

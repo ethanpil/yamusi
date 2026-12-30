@@ -1,11 +1,13 @@
 package house
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/ethanpil/yamusi/internal/model"
 	"github.com/ethanpil/yamusi/internal/musiccast/sim"
@@ -138,5 +140,37 @@ func TestSoundSliderSendsTheLatest(t *testing.T) {
 	}
 	if got := l.control("a.main", "bass").Value; got != 5 {
 		t.Errorf("bass is %v", got)
+	}
+}
+
+// Older values give up for the newest one. So it must arrive even if nobody waits for it anymore.
+func TestSoundArrivesWithoutItsClient(t *testing.T) {
+	l := newLab(t, labOptions{}, sim.RXS602)
+	l.sims["a"].SetPowerByRemote("main", true)
+	l.eventually("the zone is on", func() bool { return !l.control("a.main", "bass").Disabled })
+	d, err := l.find(l.id("a"))
+	must(t, err)
+	must(t, d.sounding.take(t.Context())) // As if another setting were on its way.
+	var clients sync.WaitGroup
+	set := func(ctx context.Context, value, count int) {
+		clients.Go(func() { _ = l.SetSound(ctx, l.id("a.main"), "bass", value) })
+		l.eventually("the request waits", func() bool {
+			l.mu.Lock()
+			defer l.mu.Unlock()
+			return d.sounds["main/bass"] == count
+		})
+	}
+	set(t.Context(), 3, 1)
+	ctx, leave := context.WithCancel(t.Context())
+	set(ctx, 7, 2)
+	leave()
+	time.Sleep(50 * time.Millisecond)
+	d.sounding.release()
+	clients.Wait()
+	if got := l.control("a.main", "bass").Value; got != 7 {
+		t.Errorf("bass is %v", got)
+	}
+	if n := len(l.sims["a"].CallsTo("main/setToneControl")); n != 1 {
+		t.Errorf("%d requests", n)
 	}
 }

@@ -91,6 +91,8 @@ type Quirks struct {
 	DropNext int
 	// FailLinks makes this many attempts to link receivers fail after they were accepted.
 	FailLinks int
+	// IgnoreStore accepts requests to store presets of the network player, but stores nothing.
+	IgnoreStore bool
 	// IgnorePlay accepts this many requests to play pushed music, but plays nothing, like the first one
 	// after standby sometimes does.
 	IgnorePlay int

@@ -70,7 +70,7 @@ func (r *Receiver) storePreset(args arguments) (answer, yxc.Code) {
 		return nil, yxc.CodeInvalidParameter
 	}
 	it := r.player.item
-	if it == nil || it.pushed || it.input != r.player.input {
+	if it == nil || it.pushed || it.input != r.player.input || r.quirks.IgnoreStore {
 		r.presetResult("store", num, "error")
 		return nil, codeOK
 	}

@@ -23,16 +23,16 @@ func (p *Player) resolvePreset(ctx context.Context, item model.PlayItem) (*Progr
 }
 
 // resolveTuner plays a station on a receiver's tuner. house.ParseTuning explains the ID.
-func (p *Player) resolveTuner(_ context.Context, item model.PlayItem) (*Program, error) {
+func (p *Player) resolveTuner(ctx context.Context, item model.PlayItem) (*Program, error) {
 	receiverID, tuning, err := house.ParseTuning(item.ID)
 	if err != nil {
 		return nil, err
 	}
-	return p.tuneIn(receiverID, tuning)
+	return p.tuneIn(ctx, receiverID, tuning)
 }
 
-func (p *Player) tuneIn(receiverID string, tuning house.Tuning) (*Program, error) {
-	if err := p.house.CheckTuning(receiverID, tuning); err != nil {
+func (p *Player) tuneIn(ctx context.Context, receiverID string, tuning house.Tuning) (*Program, error) {
+	if err := p.house.CheckTuning(ctx, receiverID, tuning); err != nil {
 		return nil, err
 	}
 	return &Program{
@@ -53,7 +53,7 @@ type TuneRequest struct {
 // Tune changes what a tuner plays. All zones that hear it get the same, so if some of them aren't selected, it asks first.
 // If a selected zone doesn't hear the tuner yet, this is like Play.
 func (p *Player) Tune(ctx context.Context, req TuneRequest) (*Outcome, error) {
-	program, err := p.tuneIn(req.ReceiverID, req.Tuning)
+	program, err := p.tuneIn(ctx, req.ReceiverID, req.Tuning)
 	if err != nil {
 		return nil, err
 	}

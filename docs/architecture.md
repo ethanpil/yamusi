@@ -114,7 +114,8 @@ knowing models. To add a setting, add a line there. `soundVersion` of a zone tel
 - **Songs never disappear from playlists by themselves.** Removing a music folder is the only thing that
   deletes tracks. Then `lost_tracks` keeps what is needed to show, export, and recognize them.
 - **M3U files come from other computers.** `playlist/match.go` compares paths from the end, and guesses
-  only if the title or length supports it. It reports the rest.
+  only if the title or length supports it. If both contradict, only the song's whole path counts, so that exports
+  work after tags change. It reports the rest.
 
 ## State and live updates
 
@@ -163,13 +164,15 @@ at public addresses, and makes new JPEGs of them.
 ## Radio
 
 A station from Radio Browser can play without being saved. Its ID is `rb-` and Radio Browser's UUID. What played is
-noted in `heard_stations`, so it can play again after a restart, without Radio Browser. A saved station has an ID of
+noted in `heard_stations`, so it can play again after a restart, without Radio Browser. `confirmed_at` is the age of
+its address, and `heard_at` only when it played last. A saved station has an ID of
 its own, and that one as `foundId`. Everything that contacts
 Radio Browser first checks the setting `radioSearch`.
 
 People can enter the address of a station at home. Addresses that strangers choose must be public: those from Radio
 Browser, and all that a server on the internet redirects or links to. `internal/media/guard.go` checks each
-connection. Yamusi tries at most 20 addresses to open a station, because playlists can name each other forever.
+connection. FFmpeg opens the addresses of HLS stations by itself, through a proxy in yamusi. Once a server on the internet
+has answered one of its runs, that run reaches no address at home anymore. Yamusi tries at most 20 addresses to open a station, because playlists can name each other forever.
 
 ## Media URLs
 

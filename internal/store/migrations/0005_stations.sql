@@ -18,5 +18,6 @@ CREATE TABLE heard_stations (
     name             TEXT NOT NULL,
     url              TEXT NOT NULL,
     favicon          TEXT NOT NULL,
-    heard_at         INTEGER NOT NULL
+    heard_at         INTEGER NOT NULL, -- when it played last
+    confirmed_at     INTEGER NOT NULL  -- when Radio Browser last said all this
 ) STRICT;

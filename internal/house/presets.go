@@ -82,6 +82,19 @@ func (h *House) RecallPreset(ctx context.Context, zoneID string, number int) err
 	return h.explain(err)
 }
 
+const inputNetRadio = "net_radio"
+
+// isPlaying reports whether a preset is what a receiver plays, going by its text.
+func isPlaying(p yxc.Preset, play *yxc.PlayInfo) bool {
+	names := []string{play.Track, play.Album}
+	if play.Input == inputNetRadio { // Stations are the artists of their songs.
+		names = append(names, play.Artist)
+	}
+	text := strings.TrimSpace(p.Text)
+	return p.Input == play.Input && text != "" &&
+		slices.ContainsFunc(names, func(name string) bool { return strings.TrimSpace(name) == text })
+}
+
 var errEmptyPreset = invalid("this preset is empty. Choose another one")
 
 // StorePreset stores what a receiver plays by itself under a number, and replaces what was there.
@@ -137,9 +150,13 @@ func (h *House) StorePreset(ctx context.Context, receiverID string, number int) 
 		}
 		late := h.now().Sub(begin) > h.pace.react/2
 		switch {
-		case after != before, result != nil && result.Result == "success", late && result == nil && after.Input == play.Input:
+		case after != before, result != nil && result.Result == "success", late && result == nil && isPlaying(after, play):
 			h.presetsChanged()
 			return nil
+		case late && result == nil && after.Input == play.Input:
+			// All stations have the same input, so this can still be the old one.
+			h.presetsChanged()
+			return invalid("the receiver didn't confirm this. Check the preset")
 		case result != nil, late:
 			h.log.Info("a receiver didn't store a preset", "receiver", d.id, "number", number)
 			return invalid("the receiver can't store this")

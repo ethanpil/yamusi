@@ -179,10 +179,10 @@ const (
 // matches returns the candidates that an entry can mean.
 func (w wantedFile) matches(p filePlace, candidates []*candidate) []match {
 	var matches []match
-	plain := plainName.MatchString(p.name())
+	informative, plain := w.isInformative(p), plainName.MatchString(p.name())
 	for _, c := range candidates {
 		got := match{candidate: c, shared: sharedNames(p.names, c.full.names), known: w.compare(c)}
-		if got.enough(w.entry, p, plain) {
+		if got.enough(p, informative, plain) {
 			got.exact = strings.HasSuffix("/"+p.exact, "/"+c.place.exact) || strings.HasSuffix("/"+c.full.exact, "/"+p.exact)
 			matches = append(matches, got)
 		}
@@ -193,7 +193,8 @@ func (w wantedFile) matches(p filePlace, candidates []*candidate) []match {
 // choose returns the best match, unless that would be a guess.
 func choose(matches []match) (trackID string, ok bool) {
 	order := func(a, b match) int {
-		return cmp.Or(cmp.Compare(b.shared, a.shared), yesFirst(a.exact, b.exact), cmp.Compare(b.known, a.known))
+		return cmp.Or(yesFirst(a.known > fitsNothing, b.known > fitsNothing),
+			cmp.Compare(b.shared, a.shared), yesFirst(a.exact, b.exact), cmp.Compare(b.known, a.known))
 	}
 	slices.SortStableFunc(matches, func(a, b match) int { return cmp.Or(order(a, b), yesFirst(!a.Missing, !b.Missing)) })
 	best := matches[0]
@@ -206,20 +207,38 @@ func choose(matches []match) (trackID string, ok bool) {
 	return best.TrackID, true
 }
 
-// enough reports whether an entry can mean this song at all. plain is true if many songs have such a file name.
-func (got match) enough(e entry, p filePlace, plain bool) bool {
+// isInformative reports whether an entry says more about its song than the path. Some programs write the file name as title.
+func (w wantedFile) isInformative(p filePlace) bool {
+	withoutExtension := strings.TrimSuffix(w.wantedTitle, path.Ext(w.wantedTitle))
+	return w.duration > 0 || w.wantedTitle != "" && w.wantedTitle != p.name() && withoutExtension != p.name()
+}
+
+// enough reports whether an entry can mean this song at all. informative is as in isInformative, and plain is true if many
+// songs have such a file name.
+func (got match) enough(p filePlace, informative, plain bool) bool {
 	switch {
+	case got.known == fitsNothing && informative:
+		return got.samePath(p) // Otherwise, it is another song with the same file name.
 	case got.shared > 1 && (got.shared == len(p.names) || got.shared >= len(got.place.names)):
 		return true // One path is the end of the other.
 	case got.known == fitsTitle, got.known == fitsLength && !plain:
 		return true
-	case e.title != "" || e.duration > 0:
-		return false // It is another song with the same file name.
 	case len(p.names) == 1:
 		return !plain
 	default:
 		return got.shared > 1
 	}
+}
+
+// samePath reports whether an entry means the file of a song even if title and length changed since. Playlists that
+// yamusi exported have its path in the music folder, or all of it. Two names such as "Greatest Hits/01" are in many
+// libraries, so then the rest must be the same, too. With more, the music folder may have moved, or the music been
+// converted.
+func (got match) samePath(p filePlace) bool {
+	if names := len(got.place.names); names > 2 && got.shared >= names {
+		return true
+	}
+	return got.shared > 1 && (p.exact == got.place.exact || p.exact == got.full.exact)
 }
 
 func yesFirst(a, b bool) int {

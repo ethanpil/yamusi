@@ -1,11 +1,15 @@
 package house
 
 import (
+	"context"
 	"errors"
+	"log/slog"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/ethanpil/yamusi/internal/model"
+	"github.com/ethanpil/yamusi/internal/musiccast/events"
 	"github.com/ethanpil/yamusi/internal/musiccast/sim"
 	"github.com/ethanpil/yamusi/internal/musiccast/yxc"
 	"github.com/ethanpil/yamusi/internal/store"
@@ -100,6 +104,51 @@ func TestTuner(t *testing.T) {
 	wantInvalid(t, l.StoreTunerPreset(ctx, id, 1), "the receiver doesn't answer. Check its power and network")
 }
 
+// Zones switch to the tuner before it tunes, so everything that can't work must come up before.
+func TestCheckTuningWithPresetsByBand(t *testing.T) {
+	l := newLab(t, labOptions{}, sim.RXA6A)
+	d, err := l.find(l.id("a"))
+	must(t, err)
+	separate := func(bands ...string) {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		features, tuner := *d.features, *d.features.Tuner
+		tuner.Preset.Type, tuner.Funcs = "separate", bands
+		features.Tuner = &tuner
+		d.features = &features
+	}
+	check := func(tuning Tuning) error { return l.CheckTuning(t.Context(), l.id("a"), tuning) }
+	separate("am", "fm", "rds")
+	must(t, check(Tuning{Band: "fm", Preset: 1}))
+	wantInvalid(t, check(Tuning{Preset: 1}), "choose the band of the preset")
+	for _, band := range []string{"dab", "rds", "common", "x"} {
+		wantInvalid(t, check(Tuning{Band: band, Preset: 1}), "choose a band that this receiver has")
+	}
+	separate()
+	wantInvalid(t, check(Tuning{Band: "fm", Preset: 1}), "choose a band that this receiver has")
+}
+
+// A receiver without power would keep people waiting until the request ends.
+func TestCheckTuningDoesntWaitForMissingReceiver(t *testing.T) {
+	l := newLab(t, labOptions{}, sim.RXA6A)
+	d, err := l.find(l.id("a"))
+	must(t, err)
+	l.sims["a"].SetOffline(true)
+	l.eventually("the receiver is missing", func() bool {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		return !d.online
+	})
+	must(t, d.turn.take(t.Context())) // Whoever asks the receiver waits for this.
+	defer d.turn.release()
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	must(t, l.CheckTuning(ctx, l.id("a"), Tuning{Preset: 20}))
+	if ctx.Err() != nil {
+		t.Error("it asked the receiver")
+	}
+}
+
 func TestDAB(t *testing.T) {
 	info := &yxc.TunerPlayInfo{Band: yxc.BandDAB}
 	if s := tunerState(info); s.Band != "dab" || s.Station != "" {
@@ -165,6 +214,26 @@ func TestReceiverPresets(t *testing.T) {
 			t.Errorf("stored %+v, %v", p, err)
 		}
 	}
+}
+
+// All stations have the same input, so an old entry looks like the new one unless its name counts.
+func TestStorePresetWithoutNews(t *testing.T) {
+	listener := events.Listen(t.Context(), 0, slog.New(slog.DiscardHandler))
+	l := newLab(t, labOptions{options: Options{Events: listener}}, sim.RXA6A)
+	ctx, id := t.Context(), l.id("a")
+	l.sims["a"].SetPowerByRemote("main", true)
+	l.eventually("the zone is on", func() bool { return l.zone("a.main").On })
+	must(t, l.RecallPreset(ctx, l.id("a.main"), 1))
+	l.eventually("the station plays", func() bool { return l.zone("a.main").Input == "net_radio" })
+
+	l.sims["a"].ChangeQuirks(func(q *sim.Quirks) { q.DropEvents, q.IgnoreStore = true, true })
+	wantInvalid(t, l.StorePreset(ctx, id, 2), "the receiver didn't confirm this. Check the preset")
+	wantInvalid(t, l.StorePreset(ctx, id, 9), "the receiver can't store this")
+	must(t, l.StorePreset(ctx, id, 1)) // It has this station already.
+
+	l.sims["a"].ChangeQuirks(func(q *sim.Quirks) { q.DropEvents = false })
+	l.eventually("the receiver sends events", func() bool { return l.sims["a"].State().Subscribers > 0 })
+	wantInvalid(t, l.StorePreset(ctx, id, 2), "the receiver can't store this")
 }
 
 // Zones that hear an input already would notice that something else begins there.

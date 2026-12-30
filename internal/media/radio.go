@@ -273,7 +273,9 @@ func (r *relay) convertHLS(ctx context.Context, st *stream) error {
 	// reach it: its HLS reader refuses them in playlists.
 	args := append(r.server.ffmpeg.hlsArgs(ctx), "-protocol_whitelist", "http,tcp,crypto",
 		"-user_agent", "yamusi", "-i", plainAddress(st.hls))
-	return r.convert(ctx, nil, p.environment(st.foreign), args)
+	env, end := p.begin(st.foreign)
+	defer end()
+	return r.convert(ctx, nil, env, args)
 }
 
 // convert sends what FFmpeg makes of an input.

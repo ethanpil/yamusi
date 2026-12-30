@@ -33,6 +33,8 @@ const (
 	// foundAge is how long yamusi trusts what it knows about a station that isn't saved. Radio Browser corrects
 	// addresses.
 	foundAge = 24 * time.Hour
+	// retryAge is how long yamusi goes on with old news after Radio Browser didn't answer. Each start would wait for it.
+	retryAge = 10 * time.Minute
 	// maxRemembered limits the maps in memory. A full one is emptied.
 	maxRemembered = 5000
 	// SaveAnyway answers the question whether to save a station that doesn't answer.
@@ -91,7 +93,8 @@ type Service struct {
 
 type foundStation struct {
 	store.Station
-	at time.Time
+	// at is when Radio Browser said this, and tried when yamusi last asked again in vain.
+	at, tried time.Time
 }
 
 // New returns a Service. Before anything plays, SetMedia must be called.
@@ -183,10 +186,11 @@ func (s *Service) AddFound(ctx context.Context, id, name string) (model.Station,
 	if !ok {
 		return model.Station{}, fmt.Errorf("save a station: %w", store.ErrNotFound)
 	}
-	st, err := s.lookUp(ctx, uuid)
+	found, err := s.lookUp(ctx, uuid)
 	if err != nil {
 		return model.Station{}, err
 	}
+	st := found.Station
 	if name = store.CleanStationName(name); name != "" {
 		st.Name = name
 	}

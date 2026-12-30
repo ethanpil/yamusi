@@ -74,11 +74,11 @@ func (s *Service) known(ctx context.Context, id string) (store.Station, error) {
 	if !ok {
 		return s.store.Station(ctx, id)
 	}
-	st, _, ok := s.recall(ctx, uuid)
+	found, ok := s.recall(ctx, uuid)
 	if !ok {
 		return store.Station{}, artwork.ErrNone
 	}
-	return st, nil
+	return found.Station, nil
 }
 
 func (s *Service) isPictureless(address string) bool {

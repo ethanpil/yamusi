@@ -394,6 +394,51 @@ func TestNewAddressFromRadioBrowser(t *testing.T) {
 	}
 }
 
+// Playing a station says nothing about whether its address is still right.
+func TestNewAddressAlthoughItPlaysDaily(t *testing.T) {
+	l := newLab(t)
+	id := "rb-" + jazzID
+	l.start(id)
+	l.mu.Lock()
+	l.entries[jazzID] = l.entry(jazzID, "Night Jazz", "http://moved.example/live", "MP3", "")
+	l.mu.Unlock()
+	wantAddress := func(want string) {
+		t.Helper()
+		if address, _, err := l.StationURL(t.Context(), id); err != nil || address != want {
+			t.Errorf("address = %s, %v, want %s", address, err, want)
+		}
+	}
+
+	// Yamusi restarts and plays it while Radio Browser is down, and asks only once.
+	l.clock.Add((foundAge - time.Hour).Milliseconds())
+	l.restart()
+	l.start(id)
+	l.clock.Add(time.Hour.Milliseconds())
+	l.restart()
+	l.down.Store(true)
+	l.asked()
+	l.start(id)
+	l.start(id)
+	lookUps := 0
+	for _, path := range l.asked() {
+		if strings.HasPrefix(path, "/json/stations/byuuid") {
+			lookUps++
+		}
+	}
+	if lookUps != 1 {
+		t.Errorf("asked %d times", lookUps)
+	}
+	wantAddress("http://jazz.example/live")
+
+	l.down.Store(false)
+	l.clock.Add(retryAge.Milliseconds())
+	wantAddress("http://moved.example/live")
+
+	// The same if it is off when Radio Browser is back.
+	l.restart()
+	wantAddress("http://moved.example/live")
+}
+
 func TestArt(t *testing.T) {
 	l := newLab(t)
 	ctx := t.Context()

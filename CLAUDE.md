@@ -92,3 +92,4 @@ Self-hosted MusicCast server and controller. Go server with an embedded Svelte a
 - **Addresses that strangers choose must be public.** That covers station pictures, stations from Radio
   Browser, and whatever a server on the internet redirects or links to. Many devices at home, receivers
   included, take commands as plain requests. Only people may enter an address at home (`media/guard.go`).
+  Each run of FFmpeg has one `trail` for all its requests, or an HLS station could lead back home.

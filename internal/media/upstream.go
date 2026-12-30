@@ -102,7 +102,8 @@ type search struct {
 // open follows redirects and playlists until it finds sound. foreign is as in StationSource. onTitle gets the titles
 // inside the stream. The caller must close the stream.
 func (u *upstream) open(ctx context.Context, address string, foreign bool, onTitle func(string)) (*stream, error) {
-	ctx, way := withTrail(ctx, foreign)
+	way := newTrail(foreign)
+	ctx = withTrail(ctx, way)
 	s := search{upstream: u, onTitle: onTitle, attempts: maxAttempts}
 	st, err := s.follow(ctx, address, maxPlaylistDepth)
 	if err != nil {

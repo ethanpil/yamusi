@@ -105,9 +105,12 @@ func tunerBands(f *yxc.TunerFeatures) []model.TunerBand {
 	return bands
 }
 
+// presetsByBand is the type of presets if each band has its own.
+const presetsByBand = "separate"
+
 // presetBands lists what to ask for the presets of all bands.
 func presetBands(f *yxc.TunerFeatures) []string {
-	if f.Preset.Type != "separate" {
+	if f.Preset.Type != presetsByBand {
 		return []string{yxc.BandCommon}
 	}
 	var bands []string
@@ -115,6 +118,15 @@ func presetBands(f *yxc.TunerFeatures) []string {
 		bands = append(bands, band.ID)
 	}
 	return bands
+}
+
+// presetList returns which list has the presets of a band. If each band has its own, it is the band's, and empty without
+// a band.
+func presetList(f *yxc.TunerFeatures, band string) string {
+	if f.Preset.Type != presetsByBand {
+		return yxc.BandCommon
+	}
+	return band
 }
 
 // Tuner returns what the tuner of a receiver can do, with its presets. A receiver without one is store.ErrNotFound.
@@ -186,8 +198,9 @@ func tunerState(t *yxc.TunerPlayInfo) *model.TunerState {
 	return state
 }
 
-// CheckTuning returns an error if a receiver's tuner can't do what is asked.
-func (h *House) CheckTuning(receiverID string, t Tuning) error {
+// CheckTuning returns an error if a receiver's tuner can't do what is asked. It finds out as much as possible, because
+// zones switch to the tuner before Tune, and what they played has ended then.
+func (h *House) CheckTuning(ctx context.Context, receiverID string, t Tuning) error {
 	d, f, err := h.findTuner(receiverID)
 	if err != nil {
 		return err
@@ -207,8 +220,14 @@ func (h *House) CheckTuning(receiverID string, t Tuning) error {
 		if t.Preset > f.Preset.Count {
 			return invalid("choose a preset from 1 to %d", f.Preset.Count)
 		}
-		if lists := presetBands(f); t.Band == "" && lists[0] != yxc.BandCommon || t.Frequency > 0 {
+		list := presetList(f, t.Band)
+		switch {
+		case list == "" || t.Frequency > 0:
 			return invalid("choose the band of the preset")
+		case !slices.Contains(presetBands(f), list):
+			return errNoBand
+		case h.isEmptyPreset(ctx, d, list, t.Preset):
+			return errEmptyPreset
 		}
 		return nil
 	}
@@ -216,7 +235,7 @@ func (h *House) CheckTuning(receiverID string, t Tuning) error {
 	i := slices.IndexFunc(bands, func(b model.TunerBand) bool { return b.ID == t.Band })
 	switch {
 	case i < 0:
-		return invalid("choose a band that this receiver has")
+		return errNoBand
 	case t.Frequency == 0:
 		return nil
 	case bands[i].Step == 0:
@@ -232,7 +251,7 @@ func (h *House) CheckTuning(receiverID string, t Tuning) error {
 // Tune changes what the tuner of a receiver plays, in all zones that hear it. It asks nothing: whoever calls it knows
 // who listens. One of the receiver's zones must be on the tuner.
 func (h *House) Tune(ctx context.Context, receiverID string, t Tuning) error {
-	if err := h.CheckTuning(receiverID, t); err != nil {
+	if err := h.CheckTuning(ctx, receiverID, t); err != nil {
 		return err
 	}
 	d, f, err := h.findTuner(receiverID)
@@ -251,15 +270,8 @@ func (h *House) Tune(ctx context.Context, receiverID string, t Tuning) error {
 			return h.insist(ctx, h.pace.react, func() error { return h.request(ctx, d, request) })
 		}
 		if t.Preset > 0 {
-			list := yxc.BandCommon
-			if presetBands(f)[0] != yxc.BandCommon {
-				list = t.Band
-			}
-			err := send(func(ctx context.Context, c *yxc.Client) error { return c.RecallTunerPreset(ctx, key, list, t.Preset) })
-			if yxc.ErrorCode(err) != 0 && h.isEmptyPreset(ctx, d, list, t.Preset) {
-				return errEmptyPreset
-			}
-			return err
+			list := presetList(f, t.Band)
+			return send(func(ctx context.Context, c *yxc.Client) error { return c.RecallTunerPreset(ctx, key, list, t.Preset) })
 		}
 		now, err := ask(ctx, h, d, (*yxc.Client).GetTunerPlayInfo)
 		if err != nil {
@@ -281,7 +293,14 @@ func (h *House) Tune(ctx context.Context, receiverID string, t Tuning) error {
 	})
 }
 
+// isEmptyPreset returns false if the receiver doesn't tell. It doesn't wait for one that is off the network.
 func (h *House) isEmptyPreset(ctx context.Context, d *device, list string, number int) bool {
+	h.mu.Lock()
+	online := d.online
+	h.mu.Unlock()
+	if !online {
+		return false
+	}
 	stored, err := ask(ctx, h, d, func(c *yxc.Client, ctx context.Context) ([]yxc.TunerPreset, error) {
 		return c.GetTunerPresets(ctx, list)
 	})
@@ -299,6 +318,8 @@ func stepTuner(ctx context.Context, c *yxc.Client, band, to string) error {
 		return c.SwitchDABService(ctx, to == StepUp || to == StepSearchUp)
 	}
 }
+
+var errNoBand = invalid("choose a band that this receiver has")
 
 var errNoTuner = invalid("choose the tuner in this zone first")
 
