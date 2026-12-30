@@ -1,0 +1,12 @@
+# Only what the build needs, so that other changes don't invalidate its cache.
+*
+!api
+!cmd
+!internal
+!web
+!go.mod
+!go.sum
+!LICENSE
+web/node_modules
+web/dist/*
+!web/dist/.gitkeep

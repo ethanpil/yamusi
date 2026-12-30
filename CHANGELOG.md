@@ -1,0 +1,13 @@
+# Changelog
+
+All notable changes to this project are documented in this file. The format is based on
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project follows
+[Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+### Added
+
+- Server foundation: configuration, SQLite storage, versioned API with live updates, optional
+  admin password, and API tokens.
+- Web app frame with dark and light themes, for phones, tablets, and desktops.

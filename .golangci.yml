@@ -1,0 +1,66 @@
+version: "2"
+
+linters:
+  enable:
+    - bodyclose
+    - contextcheck
+    - errorlint
+    - gocritic
+    - misspell
+    - nilerr
+    - noctx
+    - nolintlint
+    - revive
+    - rowserrcheck
+    - sqlclosecheck
+    - unconvert
+    - unparam
+    - usestdlibvars
+    - wastedassign
+  settings:
+    staticcheck:
+      checks:
+        - all
+        # The defaults without these. Package and name style is up to revive.
+        - -ST1000
+        - -ST1003
+        - -ST1016
+        - -ST1020
+        - -ST1021
+        - -ST1022
+        # Ranges read better as "not (a to z)".
+        - -QF1001
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+    errcheck:
+      exclude-functions:
+        # Printing to a terminal or into memory. Failures have nowhere to go.
+        - fmt.Fprint
+        - fmt.Fprintf
+        - fmt.Fprintln
+        # Always deferred before the commit, where the error says only that it is done.
+        - (*database/sql.Tx).Rollback
+  exclusions:
+    presets:
+      - std-error-handling
+    rules:
+      - path: _test\.go
+        linters:
+          - bodyclose
+          - contextcheck
+          - noctx
+          - usestdlibvars
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - github.com/ethanpil/yamusi
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0

@@ -1,0 +1,39 @@
+export interface ToastOptions {
+  action?: { label: string; run: () => void };
+  tone?: 'info' | 'error';
+  /** How long it stays, unless someone points at it or focuses it. */
+  ms?: number;
+}
+
+export interface ToastItem extends ToastOptions {
+  id: number;
+  text: string;
+  tone: 'info' | 'error';
+  ms: number;
+}
+
+const maxToasts = 3;
+
+/** Short messages above the player bar. */
+export class Toasts {
+  items = $state<ToastItem[]>([]);
+  #next = 1;
+
+  /** Shows a message and returns its ID. The oldest one makes room if there are too many. */
+  show(text: string, { action, tone = 'info', ms = 10_000 }: ToastOptions = {}): number {
+    const id = this.#next++;
+    this.items = [...this.items, { id, text, action, tone, ms }].slice(-maxToasts);
+    return id;
+  }
+
+  /** Shows why something failed. Errors from the API client are written for people. */
+  error(cause: unknown): number {
+    return this.show(cause instanceof Error ? cause.message : String(cause), { tone: 'error' });
+  }
+
+  dismiss(id: number): void {
+    this.items = this.items.filter((item) => item.id !== id);
+  }
+}
+
+export const toasts = new Toasts();

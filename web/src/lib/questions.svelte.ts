@@ -1,0 +1,34 @@
+/** Something to ask. A Conflict from the API fits as it is. */
+export interface Question {
+  title: string;
+  body: string;
+  options: { id: string; label: string }[];
+}
+
+interface Pending {
+  question: Question;
+  answer: (choice: string | null) => void;
+}
+
+/** Asks one question at a time, in the dialog that App shows. */
+export class Questions {
+  #queue = $state.raw<Pending[]>([]);
+
+  get current(): Question | null {
+    return this.#queue[0]?.question ?? null;
+  }
+
+  /** Returns the ID of the chosen option, or null if the person cancels. */
+  ask = (question: Question): Promise<string | null> =>
+    new Promise((answer) => {
+      this.#queue = [...this.#queue, { question, answer }];
+    });
+
+  answer(choice: string | null): void {
+    const [first, ...rest] = this.#queue;
+    this.#queue = rest;
+    first?.answer(choice);
+  }
+}
+
+export const questions = new Questions();

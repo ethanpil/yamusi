@@ -1,0 +1,85 @@
+<script lang="ts">
+  // The base of Dialog and Sheet. A native modal dialog keeps the focus inside, makes the rest of
+  // the page inert, and sits above everything else.
+  import type { Snippet } from 'svelte';
+  import type { Attachment } from 'svelte/attachments';
+
+  interface Props {
+    label: string;
+    /** Runs when the person asks to close it with Escape, the Back gesture, or the backdrop. */
+    onclose: () => void;
+    class?: string;
+    children: Snippet;
+  }
+
+  let { label, onclose, class: extra, children }: Props = $props();
+
+  const modal: Attachment<HTMLDialogElement> = (dialog) => {
+    const before = document.activeElement;
+    dialog.showModal();
+    // Removing a dialog doesn't give the focus back, so do it here.
+    return () => {
+      dialog.close();
+      if (before instanceof HTMLElement && before.isConnected) before.focus();
+    };
+  };
+
+  function keydown(event: KeyboardEvent) {
+    if (event.key !== 'Escape') return;
+    event.preventDefault();
+    event.stopPropagation();
+    onclose();
+  }
+
+  function cancel(event: Event) {
+    if (event.target !== event.currentTarget) return; // A file picker inside sends it too.
+    event.preventDefault();
+    onclose();
+  }
+
+  // Only a press that starts on the backdrop closes it, not a drag that ends there. It closes when
+  // the press ends: if it were gone earlier, a tap would go on to press what is behind it.
+  let onBackdrop = false;
+
+  function press(event: PointerEvent) {
+    onBackdrop = event.target === event.currentTarget;
+  }
+
+  function click(event: MouseEvent) {
+    if (onBackdrop && event.target === event.currentTarget) onclose();
+  }
+</script>
+
+<dialog
+  class={extra}
+  aria-label={label}
+  onkeydown={keydown}
+  oncancel={cancel}
+  onpointerdown={press}
+  onclick={click}
+  {@attach modal}
+>
+  <!-- Fills the dialog, so a press on the dialog itself is a press on the backdrop. -->
+  <div class="content">{@render children()}</div>
+</dialog>
+
+<style>
+  dialog {
+    max-width: none;
+    max-height: none;
+    padding: 0;
+    border: 0;
+    color: var(--text);
+    background: var(--bg);
+  }
+
+  dialog::backdrop {
+    background: var(--backdrop);
+  }
+
+  .content {
+    display: flex;
+    flex-direction: column;
+    max-height: inherit;
+  }
+</style>

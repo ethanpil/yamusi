@@ -1,0 +1,290 @@
+// Package model holds the types shared by yamusi's packages and its API.
+package model
+
+import "time"
+
+// Zone features the UI can offer. They are the receiver's own func_list names, passed through.
+// Unknown names must be kept and ignored.
+const (
+	FeaturePower  = "power"
+	FeatureVolume = "volume"
+	FeatureMute   = "mute"
+)
+
+// Receiver is one MusicCast device.
+type Receiver struct {
+	ID       string `json:"id"`
+	Name     string `json:"name" doc:"Name shown to people. Defaults to the model"`
+	Model    string `json:"model"`
+	Host     string `json:"host"`
+	Firmware string `json:"firmware"`
+	Icon     string `json:"icon"`
+	Online   bool   `json:"online"`
+	// Problem explains, in plain words, why the receiver can't be used right now.
+	Problem string `json:"problem,omitempty"`
+	Zones   []Zone `json:"zones"`
+}
+
+// Zone is one output of a receiver.
+type Zone struct {
+	ID         string `json:"id"`
+	ReceiverID string `json:"receiverId"`
+	Key        string `json:"key" doc:"The receiver's own name: main, zone2, zone3, zone4"`
+	Name       string `json:"name"`
+	Music      bool   `json:"music" doc:"False for HDMI-only zones, which are left out of music, groups, and Everywhere"`
+	// FollowsMain is true when network music reaches the zone only by following Main.
+	FollowsMain    bool     `json:"followsMain"`
+	Power          bool     `json:"power"`
+	Volume         int      `json:"volume" minimum:"0" maximum:"100"`
+	MaxVolume      int      `json:"maxVolume" minimum:"1" maximum:"100"`
+	AnnounceVolume int      `json:"announceVolume" minimum:"1" maximum:"100"`
+	DoNotDisturb   bool     `json:"doNotDisturb"`
+	Muted          bool     `json:"muted"`
+	Input          string   `json:"input" doc:"Input ID the zone is on now"`
+	Inputs         []Input  `json:"inputs"`
+	Features       []string `json:"features"`
+	// StreamID names the stream the zone hears, or is empty.
+	StreamID string `json:"streamId,omitempty"`
+	// SleepAt is when the sleep timer turns the zone off.
+	SleepAt *time.Time `json:"sleepAt,omitempty"`
+}
+
+// Input is a source a zone can select.
+type Input struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Network  bool   `json:"network" doc:"True when it uses the receiver's one network player"`
+	Linkable bool   `json:"linkable" doc:"True when it can be sent to other receivers"`
+}
+
+// PlayState is what a stream is doing.
+type PlayState string
+
+// Play states.
+const (
+	StatePlaying PlayState = "playing"
+	StatePaused  PlayState = "paused"
+	StateLoading PlayState = "loading"
+	StateStopped PlayState = "stopped"
+)
+
+// Repeat modes.
+const (
+	RepeatOff = "off"
+	RepeatAll = "all"
+	RepeatOne = "one"
+)
+
+// Stream is one thing playing in one or more zones that hear it together.
+type Stream struct {
+	ID      string   `json:"id"`
+	ZoneIDs []string `json:"zoneIds"`
+	// Owned is true when yamusi plays it, and so has a queue. False for sources the receiver
+	// plays by itself, such as HDMI or Spotify.
+	Owned    bool       `json:"owned"`
+	State    PlayState  `json:"state"`
+	Now      NowPlaying `json:"now"`
+	Position float64    `json:"position" doc:"Seconds, at the time in positionAt"`
+	// PositionAt lets clients move the progress bar without polling.
+	PositionAt time.Time  `json:"positionAt"`
+	Queue      *QueueInfo `json:"queue,omitempty"`
+	CanSeek    bool       `json:"canSeek"`
+	CanSkip    bool       `json:"canSkip"`
+	CanPause   bool       `json:"canPause"`
+	Error      string     `json:"error,omitempty"`
+}
+
+// NowPlaying describes the current item.
+type NowPlaying struct {
+	Kind      string  `json:"kind" enum:"track,station,input,service,announcement,none"`
+	Title     string  `json:"title"`
+	Artist    string  `json:"artist,omitempty"`
+	Album     string  `json:"album,omitempty"`
+	TrackID   string  `json:"trackId,omitempty"`
+	AlbumID   string  `json:"albumId,omitempty"`
+	StationID string  `json:"stationId,omitempty"`
+	Input     string  `json:"input,omitempty"`
+	ArtURL    string  `json:"artUrl,omitempty" doc:"Path on this server"`
+	Duration  float64 `json:"duration,omitempty"`
+}
+
+// QueueInfo summarizes a queue. Fetch the items from the queue endpoint.
+type QueueInfo struct {
+	Length  int    `json:"length"`
+	Index   int    `json:"index"`
+	Shuffle bool   `json:"shuffle"`
+	Repeat  string `json:"repeat" enum:"off,all,one"`
+	// Version changes when the items change, so clients know when to fetch them again.
+	Version int64  `json:"version"`
+	From    string `json:"from,omitempty" doc:"What the queue was started from, for display"`
+}
+
+// QueueItem is one entry of a queue. ID is unique within the queue.
+type QueueItem struct {
+	ID    string `json:"id"`
+	Track Track  `json:"track"`
+}
+
+// Resumable is a queue that gave way to something else.
+type Resumable struct {
+	ID      string     `json:"id"`
+	ZoneIDs []string   `json:"zoneIds"`
+	Now     NowPlaying `json:"now"`
+	At      time.Time  `json:"at"`
+	Reason  string     `json:"reason"`
+}
+
+// State is the live picture of the house.
+type State struct {
+	Receivers []Receiver  `json:"receivers"`
+	Groups    []Group     `json:"groups"`
+	Streams   []Stream    `json:"streams"`
+	Resumable []Resumable `json:"resumable"`
+	Notices   []Notice    `json:"notices"`
+}
+
+// Group is a saved set of zones.
+type Group struct {
+	ID      string   `json:"id"`
+	Name    string   `json:"name" minLength:"1" maxLength:"60"`
+	Icon    string   `json:"icon"`
+	ZoneIDs []string `json:"zoneIds" minItems:"1"`
+}
+
+// Notice is something people should know, such as a skipped schedule.
+type Notice struct {
+	ID    string    `json:"id"`
+	Level string    `json:"level" enum:"info,warning,error"`
+	Text  string    `json:"text"`
+	At    time.Time `json:"at"`
+}
+
+// PlayItem names anything that can be played, by schedules and scenes too.
+type PlayItem struct {
+	Kind string `json:"kind" enum:"track,album,artist,genre,folder,playlist,station,input,preset,announcement"`
+	// ID is the item's ID. For a folder it is the folder ID, for an input the input ID, and for a
+	// preset its number.
+	ID string `json:"id" minLength:"1"`
+	// StartTrackID starts at that track instead of the first.
+	StartTrackID string `json:"startTrackId,omitempty"`
+	Shuffle      bool   `json:"shuffle,omitempty"`
+}
+
+// ConflictOption is one way to go on.
+type ConflictOption struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
+	// ZoneIDs is the selection this option acts on.
+	ZoneIDs []string `json:"zoneIds"`
+}
+
+// Conflict says that a request would change zones that weren't asked for.
+type Conflict struct {
+	Kind    string           `json:"kind"`
+	Title   string           `json:"title"`
+	Body    string           `json:"body"`
+	Options []ConflictOption `json:"options"`
+}
+
+// Error lets a conflict travel as an error until the API turns it into HTTP 409.
+func (c *Conflict) Error() string { return c.Title }
+
+// Track is one song in the library.
+type Track struct {
+	ID          string    `json:"id"`
+	Title       string    `json:"title"`
+	Artist      string    `json:"artist"`
+	ArtistID    string    `json:"artistId,omitempty"`
+	AlbumArtist string    `json:"albumArtist,omitempty"`
+	Album       string    `json:"album"`
+	AlbumID     string    `json:"albumId,omitempty"`
+	Genre       string    `json:"genre,omitempty"`
+	Year        int       `json:"year,omitempty"`
+	Disc        int       `json:"disc,omitempty"`
+	Number      int       `json:"number,omitempty"`
+	Duration    float64   `json:"duration"`
+	Format      string    `json:"format" doc:"Lowercase codec name, such as flac or mp3"`
+	SampleRate  int       `json:"sampleRate,omitempty"`
+	BitDepth    int       `json:"bitDepth,omitempty"`
+	Channels    int       `json:"channels,omitempty"`
+	Bitrate     int       `json:"bitrate,omitempty" doc:"kbit/s"`
+	ArtURL      string    `json:"artUrl,omitempty"`
+	Favorite    bool      `json:"favorite"`
+	AddedAt     time.Time `json:"addedAt"`
+}
+
+// Album groups tracks.
+type Album struct {
+	ID         string  `json:"id"`
+	Title      string  `json:"title"`
+	Artist     string  `json:"artist"`
+	ArtistID   string  `json:"artistId,omitempty"`
+	Year       int     `json:"year,omitempty"`
+	TrackCount int     `json:"trackCount"`
+	Duration   float64 `json:"duration"`
+	ArtURL     string  `json:"artUrl,omitempty"`
+}
+
+// Artist is an album artist or track artist.
+type Artist struct {
+	ID         string `json:"id"`
+	Name       string `json:"name"`
+	AlbumCount int    `json:"albumCount"`
+	TrackCount int    `json:"trackCount"`
+	ArtURL     string `json:"artUrl,omitempty"`
+}
+
+// Genre is a genre with its size.
+type Genre struct {
+	ID         string `json:"id"`
+	Name       string `json:"name"`
+	TrackCount int    `json:"trackCount"`
+}
+
+// Folder is a directory inside a music folder.
+type Folder struct {
+	ID         string `json:"id"`
+	ParentID   string `json:"parentId,omitempty"`
+	Name       string `json:"name"`
+	TrackCount int    `json:"trackCount" doc:"Including subfolders"`
+	ArtURL     string `json:"artUrl,omitempty"`
+}
+
+// Page is one page of a list.
+type Page[T any] struct {
+	Items []T `json:"items"`
+	Total int `json:"total"`
+}
+
+// Settings are the general settings that people change while yamusi runs.
+type Settings struct {
+	ScanEvery string `json:"scanEvery" enum:"hourly,daily,weekly,monthly,manual" doc:"How often the whole library is checked. Local changes are noticed right away in any case"`
+	OnlineArt bool   `json:"onlineArt" doc:"Look up missing album art on MusicBrainz and the Cover Art Archive"`
+	// RadioSearch is on by default. Turning it off keeps yamusi from contacting Radio Browser.
+	RadioSearch bool `json:"radioSearch" doc:"Search for stations with Radio Browser"`
+}
+
+// ScanProgress reports a library check while it runs, and its result afterward.
+type ScanProgress struct {
+	Running bool `json:"running"`
+	Checked int  `json:"checked" doc:"Files looked at so far"`
+	Total   int  `json:"total" doc:"Files to look at, or 0 while they are still being counted"`
+	Added   int  `json:"added"`
+	Updated int  `json:"updated"`
+	Removed int  `json:"removed"`
+	// StartedAt and FinishedAt are missing until they happen.
+	StartedAt  *time.Time `json:"startedAt,omitempty"`
+	FinishedAt *time.Time `json:"finishedAt,omitempty"`
+	Error      string     `json:"error,omitempty"`
+}
+
+// Topics that a Changed event can name.
+const (
+	TopicSettings = "settings"
+	TopicTokens   = "tokens"
+)
+
+// Changed tells clients that a list or setting they may have loaded is out of date.
+type Changed struct {
+	Topic string `json:"topic" doc:"What to fetch again, such as playlists"`
+}

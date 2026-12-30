@@ -1,0 +1,122 @@
+import { session } from './session.svelte';
+
+export type LiveStatus = 'idle' | 'connecting' | 'open' | 'lost';
+type Handler = (data: unknown) => void;
+
+const firstRetryMs = 1000;
+const maxRetryMs = 15_000;
+const maxHiddenMs = 60_000;
+
+/**
+ * The stream of live updates from the server.
+ *
+ * It handles reconnecting itself, because EventSource gives up for good after an HTTP error, such
+ * as from a restarting server. It also disconnects while the page is hidden for more than a
+ * minute: browsers allow only six connections to a server, so forgotten tabs would block new
+ * ones, and a phone that wakes up often holds a dead connection without noticing.
+ */
+export class Live {
+  status = $state<LiveStatus>('idle');
+
+  #url: string;
+  #onFailure: () => void;
+  #handlers = new Map<string, Set<Handler>>();
+  #source: EventSource | null = null;
+  #retry: ReturnType<typeof setTimeout> | undefined;
+  #hide: ReturnType<typeof setTimeout> | undefined;
+  #failures = 0;
+  /** Not reactive like status, so an effect can call start without depending on it. */
+  #running = false;
+  #hiddenAt = 0;
+
+  /** onFailure runs after each failed connection. EventSource can't tell why, such as a 401. */
+  constructor(url: string, onFailure: () => void) {
+    this.#url = url;
+    this.#onFailure = onFailure;
+  }
+
+  /** Calls the handler with the data of each event of that name. Returns a function to stop. */
+  on<T>(event: string, handler: (data: T) => void): () => void {
+    let handlers = this.#handlers.get(event);
+    if (!handlers) {
+      handlers = new Set();
+      this.#handlers.set(event, handlers);
+      this.#source?.addEventListener(event, this.#dispatch);
+    }
+    handlers.add(handler as Handler);
+    return () => handlers.delete(handler as Handler);
+  }
+
+  start(): void {
+    if (this.#running) return;
+    this.#running = true;
+    this.status = 'connecting';
+    window.addEventListener('online', this.#reconnect);
+    document.addEventListener('visibilitychange', this.#visibility);
+    this.#connect();
+  }
+
+  stop(): void {
+    this.#running = false;
+    this.status = 'idle';
+    this.#failures = 0;
+    window.removeEventListener('online', this.#reconnect);
+    document.removeEventListener('visibilitychange', this.#visibility);
+    clearTimeout(this.#hide);
+    this.#disconnect();
+  }
+
+  #connect(): void {
+    this.#disconnect();
+    const source = new EventSource(this.#url);
+    this.#source = source;
+    source.onopen = () => {
+      this.#failures = 0;
+      this.status = 'open';
+    };
+    source.onerror = () => this.#fail();
+    for (const event of this.#handlers.keys()) source.addEventListener(event, this.#dispatch);
+  }
+
+  #disconnect(): void {
+    clearTimeout(this.#retry);
+    this.#source?.close();
+    this.#source = null;
+  }
+
+  #fail(): void {
+    this.#disconnect();
+    this.status = 'lost';
+    this.#retry = setTimeout(() => this.#connect(), retryDelay(this.#failures));
+    this.#failures++;
+    this.#onFailure();
+  }
+
+  #dispatch = (event: Event): void => {
+    const message = event as MessageEvent<string>;
+    const data: unknown = JSON.parse(message.data);
+    for (const handler of this.#handlers.get(message.type) ?? []) handler(data);
+  };
+
+  #reconnect = (): void => {
+    this.#failures = 0;
+    this.#connect();
+  };
+
+  #visibility = (): void => {
+    clearTimeout(this.#hide);
+    if (document.hidden) {
+      this.#hiddenAt = Date.now();
+      this.#hide = setTimeout(() => this.#disconnect(), maxHiddenMs);
+    } else if (this.status === 'lost' || Date.now() - this.#hiddenAt >= maxHiddenMs) {
+      this.#reconnect();
+    }
+  };
+}
+
+/** Doubles from one second up to 15 seconds. */
+export function retryDelay(failures: number): number {
+  return Math.min(firstRetryMs * 2 ** failures, maxRetryMs);
+}
+
+export const live = new Live('/api/v1/events', () => void session.refresh());

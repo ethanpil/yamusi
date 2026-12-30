@@ -1,0 +1,115 @@
+import { render, screen } from '@testing-library/svelte';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import App from './App.svelte';
+import { questions } from './lib/questions.svelte';
+import { session } from './lib/session.svelte';
+import { FakeEventSource, fakeServer, json } from './test/fakes';
+
+const password = 'correct horse';
+
+/** A server with a password and one login. */
+function protectedServer({ keepsLogin = true } = {}) {
+  let authenticated = false;
+  return fakeServer({
+    'GET /api/v1/session': () => json(200, { passwordSet: true, authenticated, version: '0.1.0' }),
+    'POST /api/v1/login': (body) => {
+      if ((body as { password: string }).password !== password) {
+        return json(401, { title: 'Unauthorized' });
+      }
+      authenticated = keepsLogin;
+      return new Response(null, { status: 204 });
+    },
+    'POST /api/v1/logout': () => {
+      authenticated = false;
+      return new Response(null, { status: 204 });
+    },
+  });
+}
+
+async function logIn(text: string) {
+  const field = await screen.findByLabelText('Password');
+  await userEvent.clear(field);
+  await userEvent.type(field, text);
+  await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+}
+
+describe('App', () => {
+  beforeEach(() => {
+    session.status = 'loading';
+    history.replaceState(null, '', '/');
+    FakeEventSource.install();
+  });
+
+  it('opens the start page and live updates when there is no password', async () => {
+    fakeServer({
+      'GET /api/v1/session': () =>
+        json(200, { passwordSet: false, authenticated: false, version: '0.1.0' }),
+    });
+    render(App);
+    expect(await screen.findByRole('heading', { name: 'Settings' })).toBeVisible();
+    expect(location.pathname).toBe('/settings');
+    expect(FakeEventSource.last.url).toBe('/api/v1/events');
+    expect(screen.queryByRole('button', { name: 'Sign out' })).toBeNull();
+  });
+
+  it('asks for the password, rejects a wrong one, then opens and logs out', async () => {
+    protectedServer();
+    render(App);
+    await logIn('wrong');
+    expect(await screen.findByText("Wrong password. Try again.")).toBeVisible();
+    expect(screen.getByLabelText('Password')).toHaveFocus();
+    expect(FakeEventSource.all).toHaveLength(0);
+
+    await logIn(password);
+    await userEvent.click(await screen.findByRole('button', { name: 'Sign out' }));
+    expect(await screen.findByLabelText('Password')).toBeVisible();
+    expect(FakeEventSource.last.closed).toBe(true);
+  });
+
+  it('explains blocked cookies', async () => {
+    protectedServer({ keepsLogin: false });
+    render(App);
+    await logIn(password);
+    expect(await screen.findByText(/Allow cookies/)).toBeVisible();
+  });
+
+  it('offers another try when the server is down', async () => {
+    fakeServer({});
+    render(App);
+    expect(await screen.findByRole('heading', { name: "Can't reach yamusi" })).toBeVisible();
+    protectedServer();
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByLabelText('Password')).toBeVisible();
+  });
+
+  it('returns to the login page when the login runs out', async () => {
+    const info = { passwordSet: true, authenticated: true, version: '0.1.0' };
+    fakeServer({ 'GET /api/v1/session': () => json(200, info) });
+    render(App);
+    await screen.findByRole('heading', { name: 'Settings' });
+    info.authenticated = false;
+    FakeEventSource.last.onerror?.();
+    expect(await screen.findByLabelText('Password')).toBeVisible();
+  });
+
+  it('shows questions and returns the answer', async () => {
+    fakeServer({
+      'GET /api/v1/session': () =>
+        json(200, { passwordSet: false, authenticated: false, version: '0.1.0' }),
+    });
+    render(App);
+    await screen.findByRole('heading', { name: 'Settings' });
+    const answered = vi.fn();
+    void questions
+      .ask({
+        title: 'Play to every zone on all devices?',
+        body: 'Your controls will affect them.',
+        options: [{ id: 'all', label: 'Yes, everywhere' }],
+      })
+      .then(answered);
+    await userEvent.click(await screen.findByRole('button', { name: 'Yes, everywhere' }));
+    expect(answered).toHaveBeenCalledExactlyOnceWith('all');
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});

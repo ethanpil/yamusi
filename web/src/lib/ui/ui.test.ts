@@ -1,0 +1,188 @@
+import { fireEvent, render, screen } from '@testing-library/svelte';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { html } from '../../test/snippets';
+import { Toasts } from '../toasts.svelte';
+import Button from './Button.svelte';
+import ConnectionBanner from './ConnectionBanner.svelte';
+import Dialog from './Dialog.svelte';
+import Menu from './Menu.svelte';
+import Slider from './Slider.svelte';
+import Toast from './Toast.svelte';
+
+describe('Button', () => {
+  it('ignores clicks while busy but keeps the focus', async () => {
+    const onclick = vi.fn();
+    const props = { onclick, children: html('<span>Save</span>') };
+    const { rerender } = render(Button, props);
+    const button = screen.getByRole('button', { name: 'Save' });
+    await userEvent.click(button);
+    await rerender({ busy: true });
+    await userEvent.click(button);
+    expect(onclick).toHaveBeenCalledOnce();
+    expect(button).toHaveFocus();
+  });
+});
+
+describe('Dialog', () => {
+  const children = html('<button>Inside</button>');
+
+  it('closes with Escape and on the backdrop, not on its content', async () => {
+    const onclose = vi.fn();
+    render(Dialog, { open: true, title: 'Where to?', onclose, children });
+    const dialog = screen.getByRole('dialog', { name: 'Where to?' });
+    await userEvent.click(screen.getByText('Inside'));
+    // A drag from the content to the backdrop ends in a click on the dialog.
+    await fireEvent.pointerDown(screen.getByText('Inside'));
+    await fireEvent.click(dialog);
+    expect(onclose).not.toHaveBeenCalled();
+    await userEvent.keyboard('{Escape}');
+    expect(onclose).toHaveBeenCalledTimes(1);
+    // Closing before the press ends would let a tap go on to what is behind the dialog.
+    await fireEvent.pointerDown(dialog);
+    expect(onclose).toHaveBeenCalledTimes(1);
+    await fireEvent.click(dialog);
+    expect(onclose).toHaveBeenCalledTimes(2);
+  });
+
+  it('gives the focus back', async () => {
+    const opener = document.body.appendChild(document.createElement('button'));
+    opener.focus();
+    const { rerender } = render(Dialog, { open: true, title: 'T', onclose() {}, children });
+    expect(opener).not.toHaveFocus();
+    await rerender({ open: false });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(opener).toHaveFocus();
+    opener.remove();
+  });
+});
+
+describe('Menu', () => {
+  const play = vi.fn();
+  const items = [
+    { label: 'Play next', run: play },
+    { label: 'Add to queue', run() {}, disabled: true },
+    { label: 'Delete', run() {}, danger: true },
+  ];
+
+  async function open() {
+    render(Menu, { label: 'More', items });
+    const button = screen.getByRole('button', { name: 'More' });
+    button.focus();
+    await userEvent.keyboard('{ArrowDown}');
+    return button;
+  }
+
+  it('moves with the arrow keys and skips disabled items', async () => {
+    await open();
+    const next = screen.getByRole('menuitem', { name: 'Play next' });
+    const last = screen.getByRole('menuitem', { name: 'Delete' });
+    expect(next).toHaveFocus();
+    await userEvent.keyboard('{ArrowDown}');
+    expect(last).toHaveFocus();
+    await userEvent.keyboard('{ArrowDown}');
+    expect(next).toHaveFocus();
+    await userEvent.keyboard('{End}');
+    expect(last).toHaveFocus();
+  });
+
+  it('runs the chosen item and closes', async () => {
+    const button = await open();
+    await userEvent.keyboard('{Enter}');
+    expect(play).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(button).toHaveFocus();
+  });
+
+  it('closes with Escape without closing what is around it', async () => {
+    const outer = vi.fn();
+    document.body.addEventListener('keydown', outer);
+    const button = await open();
+    outer.mockClear();
+    await userEvent.keyboard('{Escape}');
+    document.body.removeEventListener('keydown', outer);
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(button).toHaveFocus();
+    expect(outer).not.toHaveBeenCalled();
+  });
+
+  it('closes when someone presses elsewhere or the page scrolls', async () => {
+    const button = await open();
+    await userEvent.click(screen.getByRole('presentation'));
+    expect(screen.queryByRole('menu')).toBeNull();
+    await userEvent.click(button);
+    await fireEvent.scroll(screen.getByRole('menu'));
+    expect(screen.getByRole('menu')).toBeVisible();
+    await fireEvent.scroll(document.body);
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+});
+
+describe('with timers', () => {
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+
+  describe('Slider', () => {
+    it('ignores late updates while someone moves it and shortly after', async () => {
+      const oninput = vi.fn();
+      const onchange = vi.fn();
+      const { rerender } = render(Slider, { label: 'Volume', value: 20, oninput, onchange });
+      const slider = screen.getByRole<HTMLInputElement>('slider', { name: 'Volume' });
+
+      await fireEvent.input(slider, { target: { value: '60' } });
+      expect(oninput).toHaveBeenLastCalledWith(60);
+      expect(onchange).not.toHaveBeenCalled();
+      await rerender({ value: 35 });
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(slider.value).toBe('60');
+
+      await fireEvent.change(slider);
+      expect(onchange).toHaveBeenCalledExactlyOnceWith(60);
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(slider.value).toBe('60');
+      await vi.advanceTimersByTimeAsync(600);
+      expect(slider.value).toBe('35');
+    });
+  });
+
+  describe('Toast', () => {
+    function show(action?: { label: string; run: () => void }) {
+      const toasts = new Toasts();
+      toasts.show('Playing in Kitchen', { action, ms: 5000 });
+      const onclose = vi.fn();
+      render(Toast, { toast: toasts.items[0]!, onclose });
+      return onclose;
+    }
+
+    it('goes away, but not while someone points at it', async () => {
+      const onclose = show();
+      const toast = screen.getByText('Playing in Kitchen').parentElement!;
+      await fireEvent.pointerEnter(toast);
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(onclose).not.toHaveBeenCalled();
+      await fireEvent.pointerLeave(toast);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(onclose).toHaveBeenCalledOnce();
+    });
+
+    it('runs its action and closes', async () => {
+      const run = vi.fn();
+      const onclose = show({ label: 'Undo', run });
+      await fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+      expect(run).toHaveBeenCalledOnce();
+      expect(onclose).toHaveBeenCalledOnce();
+    });
+  });
+
+  describe('ConnectionBanner', () => {
+    it('shows only after a moment and goes when the connection returns', async () => {
+      const { rerender } = render(ConnectionBanner, { status: 'lost' as const });
+      const banner = screen.getByRole('status');
+      expect(banner).toBeEmptyDOMElement();
+      await vi.advanceTimersByTimeAsync(1500);
+      expect(banner).toHaveTextContent('Reconnecting…');
+      await rerender({ status: 'open' as const });
+      expect(banner).toBeEmptyDOMElement();
+    });
+  });
+});

@@ -1,0 +1,18 @@
+{
+ "response_code": 0,
+ "model_name": "RX-A6A",
+ "destination": "U",
+ "device_id": "00A0DE0000A6",
+ "system_id": "00000001",
+ "system_version": 2.27,
+ "api_version": 2.17,
+ "netmodule_generation": 2,
+ "netmodule_version": "2503    ",
+ "netmodule_checksum": "B03D5749",
+ "serial_number": "SIMULATED",
+ "category_code": 1,
+ "operation_mode": "normal",
+ "update_error_code": "00000000",
+ "net_module_num": 1,
+ "update_data_type": 1
+}

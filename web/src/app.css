@@ -1,0 +1,131 @@
+/* Design tokens and element defaults. Components use the tokens, never raw colors. */
+
+:root {
+  /* Dark comes from the approved mockup. Light keeps its hues. theme.js and theme.svelte.ts set
+     data-theme to override the OS. */
+  color-scheme: light dark;
+
+  --bg: light-dark(#f8f0f3, #1d151b); /* Page, navigation, dialogs */
+  --panel: light-dark(#ffffff, #251a22); /* Main column */
+  --card: light-dark(#eee1e7, #2b2028); /* Rows and fields */
+  --raised: light-dark(#dfcbd4, #4a3843); /* Current page, idle player bar, quiet buttons */
+  --line: light-dark(#8f7180, #846b79); /* Borders */
+  --text: light-dark(#2a1119, #f8eff3);
+  --muted: light-dark(#64495a, #d9c6d0);
+  --accent: light-dark(#a32c50, #ff9db0); /* Selected things, and links */
+  --on-accent: light-dark(#ffffff, #2a1119);
+  --invert: light-dark(#2a1119, #f8eff3); /* Messages and the main button */
+  --on-invert: light-dark(#f8eff3, #2a1119);
+  --invert-accent: light-dark(#ff9db0, #8c2443);
+  --danger: light-dark(#b3201f, #ffb4a9);
+  --backdrop: light-dark(rgb(42 17 25 / 0.5), rgb(15 9 13 / 0.75));
+  --focus: var(--text);
+
+  --radius-s: 8px;
+  --radius: 14px;
+  --radius-l: 18px;
+  --tap: 44px; /* Smallest touch target */
+  --size-s: 14px;
+  --size-l: 20px;
+  --size-title: 36px;
+  --bold: 700;
+  --heavy: 800;
+
+  font: 16px/1.4 'Figtree Variable', system-ui, sans-serif;
+  color: var(--text);
+  background: var(--bg);
+  accent-color: var(--accent);
+  -webkit-text-size-adjust: 100%;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+}
+
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+
+h1 {
+  font-size: var(--size-title);
+  line-height: 1.1;
+  font-weight: var(--heavy);
+}
+
+h2 {
+  font-size: 22px;
+  line-height: 1.2;
+  font-weight: var(--heavy);
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+button:disabled {
+  cursor: not-allowed;
+}
+
+a {
+  color: var(--accent);
+}
+
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (max-width: 999px) {
+  :root {
+    --size-title: 32px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -1,0 +1,26 @@
+# Yamusi: notes for developers and LLMs
+
+Self-hosted MusicCast server and controller. Go server with an embedded Svelte app.
+
+- What and why: [docs/design.md](docs/design.md), approved by the owner. Don't drift from it silently.
+- Code layout and rules: [docs/architecture.md](docs/architecture.md).
+- Receiver behavior and how sure we are: [docs/musiccast-notes.md](docs/musiccast-notes.md).
+- Every piece of visible text follows [docs/ui-text.md](docs/ui-text.md).
+
+## Working on the code
+
+- `make web build test lint` must pass before a commit. `make web` first: `build` embeds it.
+- `make openapi` after changing routes. A test fails when `api/openapi.json` is stale.
+- Never commit real device IDs, serial numbers, or UUIDs. The repository is public.
+- Changelog entries are short, in keepachangelog format.
+
+## Decisions worth remembering
+
+- **Svelte + Vite, not SvelteKit:** a single embedded page needs no server rendering or adapter.
+- **TypeScript version:** use the one that `svelte-check` supports, not always the newest.
+- **modernc.org/sqlite:** pure Go keeps `CGO_ENABLED=0`, so cross-compiling stays simple.
+- **One SQLite writer connection:** never call a writing method inside a `write` callback. It
+  waits for itself until the context ends.
+- **SSE write deadlines:** Huma sets a 5-second write deadline per message and never clears it.
+  Over HTTP/2 that resets idle streams. `internal/api/live.go` clears it.
+- **Passwords from the environment** have no flag, because other users can read command lines.

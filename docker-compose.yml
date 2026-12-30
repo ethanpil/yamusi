@@ -1,0 +1,24 @@
+services:
+  yamusi:
+    image: ghcr.io/ethanpil/yamusi:latest
+    container_name: yamusi
+    restart: unless-stopped
+    # Finding receivers uses multicast, which Docker's own networks don't pass on. This needs
+    # Linux. The web app is at http://<this server>:8480.
+    network_mode: host
+    # The user and group that yamusi runs as. They must be able to read the music and write to
+    # /data.
+    user: "1000:1000"
+    environment:
+      # Schedules run in this time zone.
+      TZ: Etc/UTC
+      # Optional. Used on first start only, and changed in yamusi afterward.
+      YAMUSI_ADMIN_PASSWORD: ""
+    volumes:
+      # The database must be on a local disk, not on a network share.
+      - yamusi-data:/data
+      # Your music. Yamusi never writes to it.
+      - ./music:/music:ro
+
+volumes:
+  yamusi-data:
