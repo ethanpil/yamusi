@@ -17,4 +17,10 @@ All notable changes to this project are documented in this file. The format is b
   art, in the API under `/api/v1/library`.
 - Signed media addresses for receivers, with FFmpeg conversion of what they can't play.
 - `scripts/demo-music` creates made-up music for trying yamusi.
+- Receivers are found, followed, and controlled: power, volume, inputs, sleep timers, and links that
+  never change other zones without asking.
+- Player: queues, gapless playback, resume after a restart or when someone else used the receiver, and
+  undo.
+- API for receivers, zones, and groups of zones, under `/receivers`, `/zones`, and `/groups`.
+- API for playback: play, transport buttons, queues, resume, and undo.
 - Web app frame with dark and light themes, for phones, tablets, and desktops.

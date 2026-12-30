@@ -61,6 +61,14 @@ func TestCacheKeepsWhatWasUsedLast(t *testing.T) {
 	}
 }
 
+func TestCacheSurvivesCleaning(t *testing.T) {
+	c := testCache(t, filepath.Join(t.TempDir(), "transcode"), 13)
+	if err := os.RemoveAll(c.dir); err != nil {
+		t.Fatal(err)
+	}
+	c.release(c.take(t, "a"))
+}
+
 func TestCacheKeepsWhatIsInUse(t *testing.T) {
 	c := testCache(t, t.TempDir(), 1)
 	a, b := c.take(t, "a"), c.take(t, "b")

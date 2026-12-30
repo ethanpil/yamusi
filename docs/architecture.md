@@ -51,12 +51,55 @@ Dependencies point downward only. `house` never imports `player`. Features never
 - Never log or return passwords, tokens, or media signatures.
 - Real identifiers from anyone's receivers never enter the repository.
 
+## How the house changes something
+
+1. An action claims the receivers that it needs, and looks at them again.
+1. The planner tries every zone as the leader on a copy of the house, and takes the way that changes
+   the least. If a zone that nobody selected would hear something else, the action ends here with a
+   `model.Conflict`.
+1. The steps run, at the same time for different receivers. A zone that fails is left out, and
+   the rest goes on.
+1. The house looks at what came of it and returns a `house.Route`. `player` starts the music there.
+
+A newer action for the same zones ends an older one, but only between steps, so no group stays half
+linked. `house` knows which receivers play yamusi's music (`Own`), because only that music can go on
+from another receiver.
+
+Only `player` calls `Connect`, `Release`, and `Restore`, because it looks after the queues that a `house.Result`
+moves or ends. Everything else that changes what zones hear calls `player`: `Play`, also for inputs, `Join`,
+`Stop`, and `AllOff`.
+
+## How the player plays
+
+A stream is one queue, or one endless thing such as a station, in the zones that hear it together.
+
+- **One goroutine per stream sends the music.** Commands such as "next" change only what the stream
+  should do, and return at once. The goroutine catches up, and drops what a newer command made pointless.
+- **Actions change zones.** `player` lets actions that touch the same streams wait for each other. The
+  streams rest meanwhile, and then follow the `house.Result`.
+- **It compares, and never assumes.** Each start gets an address with a new tag. `judge` recognizes by it
+  whether the receiver plays the current song, went on to the next one, or plays something foreign.
+- **It gives way.** If someone else takes a receiver, the stream becomes a `model.Resumable`. If only
+  some zones leave, the others keep the music, from another receiver if necessary.
+- **Gapless changes are a bonus.** The receiver gets the next song about a minute before the end. If it
+  forgets it, the player starts the song itself.
+- **Everything is saved.** After a restart, a stream goes on if its receiver still plays its address.
+  Otherwise, people can resume it. At shutdown, the player ends before `media` and `house`, so that it doesn't
+  mistake their end for a problem with the music.
+- **The queue has its own table.** SQLite rewrites whole rows, and the position is saved every 10 seconds.
+  A row with both would cost megabytes each time for a long queue.
+- **Random households test it.** `TestChaos` and its neighbors compare what yamusi shows with what
+  simulated zones hear. To look for rare problems, set `YAMUSI_TEST_SEEDS=10`.
+
+To add something new to play, give `player.Options.Resolvers` a `player.Resolver` for its kind.
+
 ## State and live updates
 
 `GET /api/v1/state` returns `model.State`. `GET /api/v1/events` is an SSE stream: event `state`
 with a full `model.State` on every change (coalesced to at most 5 per second), plus `library`
 for scan progress and `changed` with `{topic}` when a list such as `playlists` should be fetched
-again. A full snapshot keeps clients simple: no merging, no missed deltas.
+again. A full snapshot keeps clients simple: no merging, no missed deltas. `liveState` in
+`cmd/yamusi/state.go` puts the state together.
 
 ## Pictures
 
@@ -64,6 +107,9 @@ again. A full snapshot keeps clients simple: no merging, no missed deltas.
 number that changes when pictures do, so a page that is open shows a new cover. Clients add
 `&size=`. An `artUrl` doesn't promise a picture: 404 means there is none.
 `artwork.Service.LinkTracks` and its siblings fill in the addresses.
+
+`GET /api/v1/receivers/{id}/art` passes on the cover of what a receiver plays by itself, because browsers
+can't fetch it over HTTPS and receivers dislike parallel requests.
 
 ## Media URLs
 
@@ -75,7 +121,8 @@ the local address that routes to that receiver.
 
 `internal/musiccast/sim` runs fake receivers from captured capability reports. They speak YXC,
 AVTransport, and UDP events, enforce the one-player rule, fetch the media they are told to play,
-and advance time. `yamusi simulate` runs them for hand testing; tests start them in-process.
+and advance time. `yamusi simulate` runs them for hand testing; tests start them in-process. Linked receivers
+need different IP addresses, so `simulate` uses 127.0.0.1 and 127.0.0.2 on Linux, and can't link elsewhere.
 
 `scripts/demo-music DIRECTORY` creates 40 made-up albums in many formats, for hand testing and
 screenshots. It takes about a minute.

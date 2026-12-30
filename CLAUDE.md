@@ -38,6 +38,22 @@ Self-hosted MusicCast server and controller. Go server with an embedded Svelte a
   only hidden, and are back with their favorites after the next scan.
 - **File dates are compared as nanoseconds**, also when they overflow. Files dated after 2262 would
   otherwise be read again in every scan.
+- **`house.Connect` adds zones and never removes them.** Only `Release` removes zones. Only `player` may
+  call them, or queues lose track of their zones.
+- **Every request to a receiver takes its `turn`**, and isn't canceled halfway, because the receiver still
+  works on it. The simulator's `MaxParallel` shows violations.
+- **After a pause, the player starts the song again at the position** instead of sending "play". Receivers
+  often begin anew or forget the song.
+- **A stop can be the first sign of a zone that leaves.** So `player` lets the music go on in the other
+  zones if one leaves within 2 seconds after the receiver stopped.
+- **Music that goes on without anybody asking uses `ConnectRequest.Unasked`**, or it turns on zones that
+  someone just turned off.
+- **Party mode hides the zones' own inputs**: receivers report Main's instead. What yamusi remembers is a
+  guess, so it sets the input again after party mode ends.
+- **An undo needs copies of all streams**, not only those of the selected zones. Others can move away, and
+  without a copy the undo makes their zones silent.
+- **`TestTheRuleOverHTTP` compares with the simulators, not with yamusi's state.** Run it with new
+  `YAMUSI_RULE_SEEDS` after changes to `house` or `player`.
 - **Passwords from the environment** have no flag, because other users can read command lines.
 - **Host names without a password:** another website can point its own name at yamusi (DNS
   rebinding), and the browser then treats it as the same site. So `/api` answers only to IP

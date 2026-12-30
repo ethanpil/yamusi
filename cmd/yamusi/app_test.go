@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -12,6 +13,7 @@ import (
 	"net/http"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -20,13 +22,23 @@ import (
 	"github.com/ethanpil/yamusi/internal/library/audiotest"
 	"github.com/ethanpil/yamusi/internal/media"
 	"github.com/ethanpil/yamusi/internal/model"
+	"github.com/ethanpil/yamusi/internal/musiccast/sim"
 	"github.com/ethanpil/yamusi/internal/store"
 )
 
 // startApp runs the whole server on a free port until the test ends, and returns its address.
 func startApp(t *testing.T, cfg *config.Config) (*app, string) {
 	t.Helper()
-	cfg.HTTPAddr, cfg.FFmpeg, cfg.FFprobe = "127.0.0.1:0", "ffmpeg", "ffprobe"
+	cfg.HTTPAddr = "127.0.0.1:0"
+	a, base, stop := runApp(t, cfg)
+	t.Cleanup(stop)
+	return a, base
+}
+
+// runApp runs the whole server until the caller stops it.
+func runApp(t *testing.T, cfg *config.Config) (a *app, base string, stop func()) {
+	t.Helper()
+	cfg.FFmpeg, cfg.FFprobe = "ffmpeg", "ffprobe"
 	log := slog.New(slog.DiscardHandler)
 	a, err := newApp(t.Context(), cfg, log)
 	if err != nil {
@@ -36,16 +48,15 @@ func startApp(t *testing.T, cfg *config.Config) (*app, string) {
 	if err != nil {
 		t.Fatal(errors.Join(err, a.close()))
 	}
-	ctx, stop := context.WithCancel(t.Context())
+	ctx, cancel := context.WithCancel(t.Context())
 	stopped := make(chan error, 1)
 	go func() { stopped <- runServer(ctx, a, listeners, log) }()
-	t.Cleanup(func() {
-		stop()
+	return a, "http://" + listeners[0].Addr().String(), func() {
+		cancel()
 		if err := errors.Join(<-stopped, a.close()); err != nil {
 			t.Error(err)
 		}
-	})
-	return a, "http://" + listeners[0].Addr().String()
+	}
 }
 
 func fetch(t *testing.T, url string) (int, []byte) {
@@ -108,6 +119,51 @@ func TestLibraryReachesClientsAndReceivers(t *testing.T) {
 	}
 	if status, content := fetch(t, item.URL); status != http.StatusOK || !bytes.HasPrefix(content, []byte("fLaC")) {
 		t.Errorf("the receiver's song: status %d, %d bytes", status, len(content))
+	}
+}
+
+// TestReceiversReachClients starts with a configured receiver, and follows music from another app into the live
+// updates.
+func TestReceiversReachClients(t *testing.T) {
+	r, err := sim.New(sim.Options{Fixture: sim.RXA6A})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	_, base := startApp(t, &config.Config{DataDir: t.TempDir(), Receivers: []string{r.Addr()}})
+	response, err := http.Get(base + "/api/v1/events")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	giveUp := time.AfterFunc(30*time.Second, func() { _ = response.Body.Close() })
+	defer giveUp.Stop()
+	lines := bufio.NewScanner(response.Body)
+	lines.Buffer(nil, 1<<20)
+	next := func(what string, ready func(model.State) bool) model.State {
+		t.Helper()
+		for lines.Scan() {
+			var state model.State
+			data, isData := strings.CutPrefix(lines.Text(), "data: ")
+			if isData && json.Unmarshal([]byte(data), &state) == nil && ready(state) {
+				return state
+			}
+		}
+		t.Fatalf("the live updates ended before %s", what)
+		return model.State{}
+	}
+
+	next("the receiver was there", func(s model.State) bool { return len(s.Receivers) == 1 && s.Receivers[0].Online })
+	r.PlayByOtherApp("main", "spotify", "Paper Moons", time.Hour)
+	state := next("the music was there", func(s model.State) bool {
+		return len(s.Streams) == 1 && s.Streams[0].State == model.StatePlaying && s.Streams[0].Now.ArtURL != ""
+	})
+	stream, zone := state.Streams[0], state.Receivers[0].Zones[0]
+	if stream.Now.Title != "Paper Moons" || stream.Owned || zone.StreamID != stream.ID || !slices.Equal(stream.ZoneIDs, []string{zone.ID}) {
+		t.Errorf("stream = %+v in zone %+v", stream, zone)
+	}
+	if status, _ := fetch(t, base+stream.Now.ArtURL); status != http.StatusOK {
+		t.Errorf("the cover: status %d", status)
 	}
 }
 

@@ -11,11 +11,15 @@ import (
 
 	"github.com/ethanpil/yamusi/internal/api"
 	"github.com/ethanpil/yamusi/internal/config"
+	"github.com/ethanpil/yamusi/internal/house"
 	"github.com/ethanpil/yamusi/internal/library"
 	"github.com/ethanpil/yamusi/internal/library/artwork"
 	"github.com/ethanpil/yamusi/internal/library/tags"
 	"github.com/ethanpil/yamusi/internal/media"
 	"github.com/ethanpil/yamusi/internal/model"
+	"github.com/ethanpil/yamusi/internal/musiccast/events"
+	"github.com/ethanpil/yamusi/internal/musiccast/upnp"
+	"github.com/ethanpil/yamusi/internal/player"
 	"github.com/ethanpil/yamusi/internal/store"
 	"github.com/ethanpil/yamusi/internal/web"
 )
@@ -24,12 +28,15 @@ import (
 // is enough to describe the API.
 type services struct {
 	library api.LibraryServices
+	house   api.HouseServices
+	groups  api.GroupServices
+	player  *player.Player
 }
 
 // features lists the API's feature routes. The server and the OpenAPI document both use it, so
 // they can't disagree.
 func (s services) features() []api.Feature {
-	return []api.Feature{api.Library(s.library)}
+	return []api.Feature{api.Library(s.library), api.House(s.house), api.Groups(s.groups), api.Playback(s.player)}
 }
 
 // app is the assembled server.
@@ -61,12 +68,13 @@ func newApp(ctx context.Context, cfg *config.Config, log *slog.Logger) (_ *app, 
 		return nil, err
 	}
 
-	hub := api.NewHub(currentState(db), log)
+	state := &liveState{store: db}
+	hub := api.NewHub(state.read, log)
 	songs, err := newLibrary(ctx, cfg, db, hub, log)
 	if err != nil {
 		return nil, err
 	}
-	mediaServer, err := newMedia(ctx, cfg, db, songs.Artwork, log)
+	mediaServer, err := newMedia(ctx, cfg, db, songs.Artwork, state, log)
 	if err != nil {
 		return nil, err
 	}
@@ -75,14 +83,29 @@ func newApp(ctx context.Context, cfg *config.Config, log *slog.Logger) (_ *app, 
 			err = errors.Join(err, mediaServer.Close())
 		}
 	}()
+	if state.house, err = newHouse(ctx, cfg, db, state, hub, log); err != nil {
+		return nil, err
+	}
+	state.player, err = player.New(ctx, player.Options{
+		Store: db, House: state.house, Media: mediaServer, Log: log,
+		LinkTracks: songs.Artwork.LinkTracks, SourceArt: api.SourceArtURL, OnChange: hub.StateChanged,
+	})
+	if err != nil {
+		return nil, err
+	}
 	handler, err := api.New(api.Options{
-		Store:    db,
-		Log:      log,
-		Hub:      hub,
-		Version:  version,
-		Web:      webApp,
-		Media:    mediaServer,
-		Features: services{library: songs}.features(),
+		Store:   db,
+		Log:     log,
+		Hub:     hub,
+		Version: version,
+		Web:     webApp,
+		Media:   mediaServer,
+		Features: services{
+			library: songs,
+			house:   api.HouseServices{Store: db, House: state.house, Player: state.player},
+			groups:  api.GroupServices{Store: db, House: state.house, Hub: hub},
+			player:  state.player,
+		}.features(),
 
 		AllowedHosts:   cfg.AllowedHosts,
 		TrustedProxies: cfg.TrustedProxies,
@@ -92,14 +115,37 @@ func newApp(ctx context.Context, cfg *config.Config, log *slog.Logger) (_ *app, 
 	}
 	return &app{handler: handler, store: db, media: mediaServer, background: []func(context.Context){
 		hub.Run, songs.Library.Run, songs.Artwork.Run,
-		func(ctx context.Context) {
-			// Radio streams never end by themselves, and would hold up the shutdown.
-			<-ctx.Done()
-			if err := mediaServer.Close(); err != nil {
-				log.Warn("couldn't stop media cleanly", "error", err)
-			}
-		},
+		func(ctx context.Context) { runMusic(ctx, state, mediaServer, log) },
 	}}, nil
+}
+
+// runMusic runs everything that plays, until ctx ends. Then the player goes first, and saves what plays. Otherwise, it
+// would take the end of the others for a problem with the music. Receivers play on, and the next start takes over
+// again.
+func runMusic(ctx context.Context, state *liveState, mediaServer *media.Server, log *slog.Logger) {
+	houseCtx, stopHouse := context.WithCancel(context.WithoutCancel(ctx))
+	defer stopHouse()
+	var running sync.WaitGroup
+	running.Go(func() { state.house.Run(houseCtx) })
+	state.player.Run(ctx)
+	// Radio streams never end by themselves, and would hold up the shutdown.
+	if err := mediaServer.Close(); err != nil {
+		log.Warn("couldn't stop media cleanly", "error", err)
+	}
+	stopHouse()
+	running.Wait()
+}
+
+// newHouse opens the port for events and loads the known receivers. Nothing contacts them until House.Run, and
+// state must have a player by then.
+func newHouse(ctx context.Context, cfg *config.Config, db *store.Store, state *liveState, hub *api.Hub, log *slog.Logger) (*house.House, error) {
+	return house.New(ctx, house.Options{
+		Store: db, Finder: upnp.NewFinder(log), Log: log,
+		Receivers: cfg.Receivers, Discovery: cfg.Discovery,
+		Events:   events.Listen(ctx, cfg.EventPort, log),
+		OnChange: hub.StateChanged,
+		OnSleep:  func(ctx context.Context, zoneIDs []string) { state.player.Sleep(ctx, zoneIDs) },
+	})
 }
 
 // newLibrary connects the scanner and the pictures with each other and with the clients.
@@ -125,7 +171,8 @@ func newLibrary(ctx context.Context, cfg *config.Config, db *store.Store, hub *a
 	return api.LibraryServices{Store: db, Library: scanner, Artwork: pictures, Hub: hub}, nil
 }
 
-func newMedia(ctx context.Context, cfg *config.Config, db *store.Store, pictures *artwork.Service, log *slog.Logger) (*media.Server, error) {
+// newMedia prepares the server for receivers. Before it gets requests, state must have a player.
+func newMedia(ctx context.Context, cfg *config.Config, db *store.Store, pictures *artwork.Service, state *liveState, log *slog.Logger) (*media.Server, error) {
 	secret, err := media.LoadSecret(ctx, db)
 	if err != nil {
 		return nil, err
@@ -133,6 +180,9 @@ func newMedia(ctx context.Context, cfg *config.Config, db *store.Store, pictures
 	return media.New(media.Options{
 		Secret: secret, DataDir: cfg.DataDir, MediaURL: cfg.MediaURL, HTTPAddr: cfg.HTTPAddr, FFmpeg: cfg.FFmpeg,
 		Tracks: db, Art: receiverArt{pictures}, Log: log,
+		OnFetch:    func(f media.Fetch) { state.player.Fetched(f) },
+		OnFetchEnd: func(f media.Fetch, result media.FetchResult) { state.player.FetchEnded(f, result) },
+		OnTitle:    func(f media.Fetch, title string) { state.player.SetTitle(f, title) },
 	})
 }
 
@@ -159,20 +209,3 @@ func (a *app) start(ctx context.Context) (wait func()) {
 }
 
 func (a *app) close() error { return errors.Join(a.media.Close(), a.store.Close()) }
-
-// currentState describes the house from the database alone.
-func currentState(db *store.Store) api.StateFunc {
-	return func(ctx context.Context) (model.State, error) {
-		groups, err := db.Groups(ctx)
-		if err != nil {
-			return model.State{}, err
-		}
-		return model.State{
-			Receivers: []model.Receiver{},
-			Groups:    groups,
-			Streams:   []model.Stream{},
-			Resumable: []model.Resumable{},
-			Notices:   []model.Notice{},
-		}, nil
-	}
-}

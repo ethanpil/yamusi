@@ -34,7 +34,8 @@ links them. There is no separate linking step.
 - With nothing selected, choosing music asks where to play it.
 - **Zones that aren't selected never change without asking.** The server enforces this for
   every client. See "Conflicts" below.
-- **Undo** is offered after starting or stopping music.
+- **Undo** is offered for 30 seconds after starting or stopping music. Zones that someone changed since
+  then stay as they are.
 - Each zone shows what it plays and with whom. Selected zones show a volume slider. The
   player bar has a volume for the whole selection that keeps the balance between zones.
 - Each zone has a maximum volume that nothing in yamusi can exceed.
@@ -47,8 +48,10 @@ links them. There is no separate linking step.
 | Playing network music in a zone whose receiver already plays network music in unselected zones | Play there too, or stop those zones |
 | Playing network music in a zone that can only follow Main (RX-S602 Zone 2) without Main | Add Main, or leave the zone out |
 | Stopping a zone that another zone follows | Stop both |
+| Turning on a zone when silent zones that follow it would start to sound | Turn it on anyway |
 | Resuming a zone whose partners are paused on the same music | Resume together |
-| Skipping or seeking when unselected zones hear the same music | Do it for all of them |
+| Pausing, skipping, or seeking when unselected zones hear the same music | Do it for all of them |
+| Changing the queue, shuffle, or repeat when unselected zones hear the same music | Change it for all of them |
 | Playing an input that some selected zones can't reach | Play in the rest |
 
 ### Outside changes
@@ -59,9 +62,10 @@ a schedule or an announcement.
 
 ### Power
 
-Playing to a sleeping zone wakes it. Stopping leaves it on. Each zone has a power button, and
-one button turns everything off. Schedules and announcements turn off only the zones they
-turned on.
+Playing to a sleeping zone wakes it. Stopping leaves it on, except when other zones of the
+same receiver keep playing the same music. They share one network player, so the zone is turned
+off. Each zone has a power button, and one button turns everything off. Schedules and
+announcements turn off only the zones they turned on.
 
 ## Library
 
@@ -79,6 +83,7 @@ turned on.
 
 - One queue per stream. Playing a song queues the rest of its album or playlist, as Spotify
   does. **Play next**, **Add to queue**, drag to reorder, shuffle, repeat, and save as playlist.
+- One answer to the question about queue changes is good for more changes, until other zones hear the queue.
 - Original files are sent untouched. FFmpeg converts only what a receiver can't play.
 - The queue and position survive a restart.
 - Radio always goes through yamusi, which handles HTTPS, playlists files, and odd codecs.
@@ -91,7 +96,7 @@ turned on.
 - Tuner, inputs, and Yamaha's presets, in the same interface as everything else.
 - A sound page per zone shows only what that zone supports. Changing Wi-Fi or IP settings is
   deliberately left out, because a mistake cuts the receiver off.
-- Sleep timer.
+- Sleep timer, up to 12 hours. It ends when the zone is turned off.
 
 ## Automation
 

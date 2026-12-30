@@ -1,0 +1,535 @@
+package house
+
+import (
+	"context"
+	"fmt"
+	"maps"
+	"net"
+	"slices"
+	"strings"
+
+	"github.com/ethanpil/yamusi/internal/model"
+	"github.com/ethanpil/yamusi/internal/musiccast/yxc"
+	"github.com/ethanpil/yamusi/internal/store"
+)
+
+// ConnectRequest asks that zones hear one source together.
+type ConnectRequest struct {
+	// ZoneIDs are the selected zones. With Keep, the ones that hear it already are added: Connect takes no zone
+	// away from music. Release does.
+	ZoneIDs []string
+	// Input is the source. Empty means the server input, on which receivers play yamusi's music.
+	Input string
+	// ReceiverID says whose input it is, such as the receiver with the TV. Empty leaves the choice to the house.
+	ReceiverID string
+	// Keep is the receiver whose network player or input some of the zones hear already. The house then
+	// changes as little as possible, so that the music goes on.
+	Keep string
+	// Unasked is for music that goes on without anybody asking for that, such as after its leader left. Zones that
+	// were turned off or switched to another input by now are left alone.
+	Unasked bool
+	// Resolve is the ID of the chosen option of an earlier *model.Conflict, or ResolveAuto.
+	Resolve string
+}
+
+// ReleaseRequest asks for silence in zones.
+type ReleaseRequest struct {
+	ZoneIDs []string
+	// Off also turns the zones off. Otherwise they stay on where that is possible.
+	Off bool
+	// Resolve is like in ConnectRequest.
+	Resolve string
+}
+
+// Route is where to play something so that zones hear it.
+type Route struct {
+	// ReceiverID is the receiver that plays, and LeaderZoneID its zone that the others get their music from.
+	ReceiverID   string
+	LeaderZoneID string
+	// Host is the receiver's address, for media.Server.
+	Host  string
+	Input string
+	// ZoneIDs are the zones that hear it now, the leader's included.
+	ZoneIDs []string
+	// Listeners describe the same zones for media.Server.
+	Listeners []Listener
+	// Restart is true if the music has to be started. It is false if music that was to be kept plays on, and
+	// for sources that need no music from yamusi.
+	Restart bool
+	// Late are zones among ZoneIDs whose receivers are still linking. They join by themselves.
+	Late []string
+}
+
+// Listener has the same fields as media.Listener.
+type Listener struct {
+	ReceiverID  string
+	Model       string
+	Zone        string
+	FollowsMain bool
+}
+
+// Move says that music of yamusi has to go on from another receiver, or start again on the same one.
+type Move struct {
+	// From is the receiver that played it.
+	From  string
+	Route Route
+}
+
+// ZoneProblem says why a zone didn't take part.
+type ZoneProblem struct {
+	ZoneID string
+	// Text is a sentence for people.
+	Text string
+}
+
+// Result is what an action did. If several streams change receivers, they do it at the same time: a receiver in
+// Ended or From can also be the one where something else goes on.
+type Result struct {
+	// Route is where to play now. It is nil after a Release.
+	Route *Route
+	// Moves are other streams that lost their receiver. Start them again at their positions.
+	Moves []Move
+	// Ended are the receivers whose network player played for nobody but the zones that changed. If it was
+	// yamusi's music, its stream is over. This includes music that should have moved, but no zone could follow.
+	Ended []string
+	// Failed are zones that didn't do what was asked. The rest did.
+	Failed []ZoneProblem
+	// Before is what all zones that were part of this did before, for Restore.
+	Before Saved
+}
+
+// Connect lets zones hear one source together. It wakes them, selects inputs, uses party mode or main sync for
+// zones that can only follow Main, links receivers, and waits until that works.
+//
+// It returns a *model.Conflict if it would change other zones, before it changes anything. If some zones fail,
+// the others go on. It fails only if none is left. Next to an error there can be a Result with Moves and Ended,
+// which count anyway. Yamusi's music isn't started: see Route.Restart and Player.Start.
+//
+// From then on, the server input of the route's receiver counts as yamusi's. See Own.
+func (h *House) Connect(ctx context.Context, req ConnectRequest) (*Result, error) {
+	if req.Input == "" {
+		req.Input = yxc.InputServer
+	}
+	if slices.Contains(hidden, req.Input) {
+		return nil, invalid("choose another source")
+	}
+	return h.change(ctx, req.ZoneIDs, req.Resolve, manner{unasked: req.Unasked}, func(w *world, zones []string) planner {
+		task := req.task(w, zones)
+		return func(c choices) *draft { return planConnect(w, task, c) }
+	})
+}
+
+func (req ConnectRequest) task(w *world, zones []string) connectTask {
+	if req.Keep != "" {
+		zones = union(zones, w.listeners(source{req.Keep, req.Input}))
+	}
+	return connectTask{zones: zones, input: req.Input, receiver: req.ReceiverID, keep: req.Keep}
+}
+
+// Release silences zones. Music that others hear goes on for them. Linked receivers leave their group and get their
+// earlier inputs back. A zone that can't be silenced otherwise is turned off, and the others stay on.
+//
+// It returns a *model.Conflict if other zones can't go on.
+func (h *House) Release(ctx context.Context, req ReleaseRequest) (*Result, error) {
+	return h.change(ctx, req.ZoneIDs, req.Resolve, manner{}, func(w *world, zones []string) planner {
+		return func(c choices) *draft { return planRelease(w, releaseTask{zones: zones, off: req.Off}, c) }
+	})
+}
+
+// CheckConnect returns the error that Connect would return for what is known now, and changes nothing.
+func (h *House) CheckConnect(req ConnectRequest) error {
+	if req.Input == "" {
+		req.Input = yxc.InputServer
+	}
+	w := h.snapshot()
+	zones, _, err := w.available(req.ZoneIDs)
+	if err != nil {
+		return err
+	}
+	task := req.task(w, zones)
+	_, err = decide(w, func(c choices) *draft { return planConnect(w, task, c) }, parseChoices(req.Resolve))
+	return err
+}
+
+// PowerOn turns zones on. Nothing starts to play. Unlike the others, it doesn't supersede older actions. It returns a
+// *model.Conflict if zones that are on, but silent, would begin to sound because they follow one of these.
+func (h *House) PowerOn(ctx context.Context, zoneIDs []string, resolve string) (*Result, error) {
+	return h.change(ctx, zoneIDs, resolve, manner{polite: true}, func(w *world, zones []string) planner {
+		return func(c choices) *draft { return planPowerOn(w, zones, c) }
+	})
+}
+
+// AllOff turns off every zone that can be reached.
+func (h *House) AllOff(ctx context.Context) (*Result, error) {
+	w := h.snapshot()
+	on := w.zoneIDs(func(r *receiver, _ *zone) bool { return r.online })
+	if len(on) == 0 {
+		return &Result{}, nil
+	}
+	return h.Release(ctx, ReleaseRequest{ZoneIDs: on, Off: true})
+}
+
+// Own says whether the music on a receiver's server input is yamusi's, also while it is paused. Such music may go on
+// from another receiver when its zones have to split up, and its zones aren't silent during a pause. Connect,
+// Release, and Player.Start keep track of it. Others call it when a stream ends, when someone else takes over the
+// receiver, and to take over music that plays on after a restart.
+func (h *House) Own(receiverID string, yes bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.owned[receiverID] != yes {
+		delete(h.owned, receiverID)
+		if yes {
+			h.owned[receiverID] = true
+		}
+		h.changed()
+	}
+}
+
+func (r *receiver) keys(zones []string) []string {
+	var keys []string
+	for i := range r.zones {
+		if slices.Contains(zones, r.zones[i].id) {
+			keys = append(keys, r.zones[i].key)
+		}
+	}
+	return keys
+}
+
+// available splits zones into those that can be controlled now and problems. It fails if a zone is unknown or none
+// is left.
+func (w *world) available(zones []string) (ok []string, problems map[string]string, err error) {
+	problems = map[string]string{}
+	for _, id := range union(zones) {
+		switch r, z := w.zone(id); {
+		case z == nil:
+			return nil, nil, unknownZone(id)
+		case !r.online:
+			problems[id] = "doesn't answer"
+		default:
+			ok = append(ok, id)
+		}
+	}
+	switch {
+	case len(zones) == 0:
+		return nil, nil, invalid("choose a zone")
+	case len(ok) == 0:
+		return nil, nil, w.nothingLeft(problems)
+	}
+	return ok, problems, nil
+}
+
+func (w *world) nothingLeft(problems map[string]string) error {
+	names := namer{w}
+	var ids []string
+	text := ""
+	for _, id := range w.zoneIDs(func(_ *receiver, z *zone) bool { return problems[z.id] != "" }) {
+		ids, text = append(ids, id), problems[id]
+	}
+	if len(ids) == 1 {
+		return invalid("%s %s. Check its power and network", names.list(ids), text)
+	}
+	return invalid("these zones don't work now. Check their power and network")
+}
+
+// decide plans, and turns questions without an answer into errors.
+func decide(w *world, p planner, c choices) (*draft, error) {
+	d, conflict := p.decide(c, namer{w})
+	switch {
+	case conflict != nil && len(conflict.Options) > 0:
+		return nil, conflict
+	case conflict != nil, d == nil:
+		if conflict != nil && conflict.Kind == model.ConflictNeedsMain {
+			return nil, invalid("%s", strings.TrimSuffix(conflict.Body, "."))
+		}
+		return nil, invalid("the selected zones can't play this. Choose another source")
+	}
+	return d, nil
+}
+
+// manner says how an action treats others. A polite one doesn't end older actions.
+type manner struct{ polite, unasked bool }
+
+// change plans and carries out an action. If the leader fails, it plans again without it. If zones didn't get where they
+// should, such as because a group fell apart on the way, it tries once more from where everything is then.
+func (h *House) change(ctx context.Context, zones []string, resolve string, how manner, plan func(*world, []string) planner) (*Result, error) {
+	c := parseChoices(resolve)
+	all := union(zones, c.add, c.stop)
+	a := h.begin(ctx, all, how.polite)
+	a.exact = how.unasked
+	defer a.finish()
+	total := &Result{}
+	out := map[string]string{}    // Why zones don't take part.
+	missed := map[string]string{} // The same, if another attempt may help.
+	for again := false; ; {
+		w, err := a.survey(all) //nolint:contextcheck // It uses a.ctx, which comes from ctx.
+		if err != nil {
+			return nil, err
+		}
+		w.chosen = zones
+		ready, problems, err := w.available(zones)
+		if err != nil {
+			return nil, err
+		}
+		if how.unasked {
+			for _, id := range ready {
+				if !w.waits(w.zone(id)) {
+					problems[id] = "plays something else"
+				}
+			}
+		}
+		maps.Copy(out, problems)
+		ready = slices.DeleteFunc(ready, func(id string) bool { return out[id] != "" })
+		if len(ready) == 0 {
+			return total.orNil(), w.nothingLeft(out)
+		}
+		var d *draft
+		if how.unasked {
+			if d = plan(w, ready).unasked(); d == nil {
+				err = invalid("nobody can play this without a change in other zones")
+			}
+		} else {
+			d, err = decide(w, plan(w, ready), c)
+		}
+		if err != nil {
+			if total.Route != nil && len(total.Route.ZoneIDs) > 0 {
+				// It's too late for questions.
+				maps.Copy(out, missed)
+				break
+			}
+			return total.orNil(), err
+		}
+		if grew, err := a.claim(d.touched()); err != nil {
+			return total.orNil(), err
+		} else if grew {
+			continue
+		}
+		if len(total.Before.Zones) == 0 {
+			total.Before = h.Save(d.involved())
+		}
+		if d.carries {
+			defer a.steady()()
+		}
+		r := a.runner()
+		h.rememberInputs(ctx, w, d.steps)
+		if err := r.run(a.ctx, d.steps); err != nil { //nolint:contextcheck // a.ctx comes from ctx.
+			h.refresh(context.WithoutCancel(ctx), a.awake(), 0, h.pace.look)
+			return total.orNil(), err
+		}
+		result := r.conclude(a.ctx, d) //nolint:contextcheck // As above.
+		total.add(result)
+		known := len(out)
+		maps.Copy(out, r.failed)
+		if d.lead != "" && len(out) > known && r.failed[d.lead] != "" {
+			again = true // The others can still play, with another leader.
+			continue
+		}
+		if len(r.missed) > 0 && len(missed) == 0 {
+			h.log.Info("some zones didn't join, trying again", "zones", slices.Sorted(maps.Keys(r.missed)))
+			again, missed = true, r.missed
+			continue
+		}
+		maps.Copy(out, r.missed)
+		if again && total.Route != nil && total.Route.Input == yxc.InputServer {
+			total.Route.Restart = true // Nobody knows what the first attempt interrupted.
+		}
+		break
+	}
+	total.Failed = h.problems(out)
+	if total.Route != nil && len(total.Route.ZoneIDs) == 0 {
+		total.Route = nil
+		return total.orNil(), h.snapshot().nothingLeft(out)
+	}
+	return total, nil
+}
+
+// add takes over what another attempt did.
+func (t *Result) add(next *Result) {
+	t.Route = next.Route
+	t.Ended = union(t.Ended, next.Ended)
+	for _, m := range next.Moves {
+		i := slices.IndexFunc(t.Moves, func(old Move) bool { return old.Route.ReceiverID == m.From })
+		if i >= 0 {
+			t.Moves[i].Route = m.Route
+			continue
+		}
+		t.Moves = append(t.Moves, m)
+	}
+}
+
+// orNil is the result next to an error: nil if there is nothing in it that the caller must look after.
+func (t *Result) orNil() *Result {
+	if len(t.Moves)+len(t.Ended) == 0 {
+		return nil
+	}
+	t.Route = nil
+	return t
+}
+
+// waits reports whether a zone, or Main if the zone follows it, is still where yamusi's music comes from.
+func (w *world) waits(r *receiver, z *zone) bool {
+	if z.on && (r.inParty(z) || z.input == yxc.InputMainSync) {
+		z = r.zone(yxc.ZoneMain)
+	}
+	return z.on && (z.input == yxc.InputMCLink || z.input == yxc.InputServer)
+}
+
+// touched lists the receivers that the steps change.
+func (d *draft) touched() []string {
+	var ids []string
+	for _, s := range d.steps {
+		ids = union(ids, s.touches())
+	}
+	return ids
+}
+
+// involved lists the zones that the plan is about.
+func (d *draft) involved() []string {
+	zones := union(d.zones, d.stopped)
+	for _, m := range d.moves {
+		zones = union(zones, m.zones)
+	}
+	return zones
+}
+
+func (h *House) problems(out map[string]string) []ZoneProblem {
+	w := h.snapshot()
+	var list []ZoneProblem
+	for _, id := range w.zoneIDs(func(_ *receiver, z *zone) bool { return out[z.id] != "" }) {
+		list = append(list, ZoneProblem{ZoneID: id, Text: namer{w}.name(id) + " " + out[id] + "."})
+	}
+	return list
+}
+
+// rememberInputs notes what zones go back to after a link.
+func (h *House) rememberInputs(ctx context.Context, w *world, steps []step) {
+	h.remember(ctx, func(m *memory) {
+		note := func(r *receiver, keys []string) {
+			for _, key := range keys {
+				if z := r.zone(key); z.input != "" && !slices.Contains(hidden, z.input) {
+					m.Earlier[z.id] = z.input
+				}
+			}
+		}
+		for _, s := range steps {
+			if s.kind == stepInput && slices.Contains(hidden, s.input) {
+				note(w.receiver(s.receiver), s.zones)
+			}
+			for _, j := range s.joins {
+				note(w.receiver(j.receiver), j.zones)
+			}
+		}
+	})
+}
+
+// conclude looks at what became of the plan.
+func (r *runner) conclude(ctx context.Context, d *draft) *Result {
+	h := r.h
+	result := &Result{}
+	expected := map[string]source{}
+	for _, id := range d.zones {
+		expected[id] = d.target
+	}
+	for _, m := range d.moves {
+		for _, id := range m.zones {
+			expected[id] = m.to
+		}
+	}
+	w := r.settled(ctx, expected, d.lead)
+	arrived := func(zones []string, s source, lead string) []string {
+		var there []string
+		for _, id := range zones {
+			switch owner, z := w.zone(id); {
+			case z != nil && w.source(owner, z) == s:
+				there = append(there, id)
+			case r.failed[id] == "" && r.failed[lead] == "":
+				r.missed[id] = "couldn't join"
+			}
+		}
+		return there
+	}
+	if d.lead != "" {
+		result.Route = h.route(w, d.target, d.lead, arrived(d.zones, d.target, d.lead), r.late)
+		result.Route.Restart = d.restart && d.target.input == yxc.InputServer
+		h.capVolumes(ctx, result.Route.ZoneIDs)
+	}
+	for _, m := range d.moves {
+		zones := arrived(m.zones, m.to, "")
+		if len(zones) == 0 {
+			result.Ended = append(result.Ended, m.from.receiver)
+			continue
+		}
+		route := h.route(w, m.to, m.lead, zones, r.late)
+		route.Restart = true
+		result.Moves = append(result.Moves, Move{From: m.from.receiver, Route: *route})
+	}
+	for _, s := range d.ended {
+		result.Ended = append(result.Ended, s.receiver)
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, id := range result.Ended {
+		delete(h.owned, id)
+	}
+	for _, m := range result.Moves {
+		delete(h.owned, m.From)
+	}
+	for _, m := range result.Moves {
+		h.owned[m.Route.ReceiverID] = true
+	}
+	if d.kept != "" {
+		delete(h.owned, d.kept)
+	}
+	if result.Route != nil && result.Route.Input == yxc.InputServer {
+		h.owned[result.Route.ReceiverID] = true
+	}
+	return result
+}
+
+// settled reads the claimed receivers until all zones hear what they should, or for a moment at most.
+func (r *runner) settled(ctx context.Context, expected map[string]source, lead string) *world {
+	h := r.h
+	for begin := h.now(); ; {
+		h.refresh(context.WithoutCancel(ctx), r.awake(), 0, h.pace.power)
+		w := h.snapshot()
+		done := true
+		for id, s := range expected {
+			if owner, z := w.zone(id); z != nil && r.failed[id] == "" && r.failed[lead] == "" && w.source(owner, z) != s {
+				done = false
+			}
+		}
+		if done || h.now().Sub(begin) > h.pace.react || pause(ctx, h.pace.step) != nil {
+			return w
+		}
+	}
+}
+
+func (h *House) route(w *world, s source, lead string, zones, late []string) *Route {
+	route := &Route{ReceiverID: s.receiver, LeaderZoneID: lead, Input: s.input, ZoneIDs: zones}
+	for _, id := range zones {
+		if slices.Contains(late, id) {
+			route.Late = append(route.Late, id)
+		}
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, d := range h.devices {
+		if d.id == s.receiver {
+			route.Host = d.host
+			if host, _, err := net.SplitHostPort(d.host); err == nil {
+				route.Host = host
+			}
+		}
+		for _, id := range zones {
+			if r, z := w.zone(id); r != nil && r.id == d.id {
+				route.Listeners = append(route.Listeners, Listener{
+					ReceiverID: d.id, Model: d.saved.Model, Zone: z.key, FollowsMain: r.inParty(z) || z.input == yxc.InputMainSync,
+				})
+			}
+		}
+	}
+	return route
+}
+
+func unknownZone(id string) error {
+	return fmt.Errorf("find zone %s: %w", id, store.ErrNotFound)
+}

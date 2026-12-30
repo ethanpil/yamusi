@@ -26,6 +26,21 @@
         ],
         "type": "object"
       },
+      "AddReceiverInput": {
+        "additionalProperties": false,
+        "properties": {
+          "host": {
+            "description": "IP address or host name, with a port if it isn't 80",
+            "maxLength": 260,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "host"
+        ],
+        "type": "object"
+      },
       "Album": {
         "additionalProperties": false,
         "properties": {
@@ -146,6 +161,120 @@
         ],
         "type": "object"
       },
+      "Conflict": {
+        "additionalProperties": false,
+        "properties": {
+          "body": {
+            "type": "string"
+          },
+          "kind": {
+            "description": "shared, needs_main, follows, unreachable, paused, or together. More can follow",
+            "type": "string"
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/ConflictOption"
+            },
+            "type": "array"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "title",
+          "body",
+          "options"
+        ],
+        "type": "object"
+      },
+      "ConflictOption": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "zoneIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "zoneIds"
+        ],
+        "type": "object"
+      },
+      "ContinueInput": {
+        "additionalProperties": false,
+        "properties": {
+          "resolve": {
+            "description": "After a conflict, the ID of the chosen option",
+            "maxLength": 10000,
+            "type": "string"
+          },
+          "zoneIds": {
+            "description": "Empty for the zones it had",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200,
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "ControlInput": {
+        "additionalProperties": false,
+        "properties": {
+          "command": {
+            "enum": [
+              "pause",
+              "resume",
+              "next",
+              "previous",
+              "seek",
+              "jump"
+            ],
+            "type": "string"
+          },
+          "entryId": {
+            "description": "The entry of the queue to jump to",
+            "type": "string"
+          },
+          "position": {
+            "description": "Where to seek to, in seconds",
+            "format": "double",
+            "minimum": 0,
+            "type": "number"
+          },
+          "resolve": {
+            "description": "After a conflict, the ID of the chosen option",
+            "maxLength": 10000,
+            "type": "string"
+          },
+          "zoneIds": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "command",
+          "zoneIds"
+        ],
+        "type": "object"
+      },
       "Directory": {
         "additionalProperties": false,
         "properties": {
@@ -183,6 +312,28 @@
         "required": [
           "path",
           "directories"
+        ],
+        "type": "object"
+      },
+      "EditInput": {
+        "additionalProperties": false,
+        "properties": {
+          "resolve": {
+            "description": "After a conflict, the ID of the chosen option",
+            "maxLength": 10000,
+            "type": "string"
+          },
+          "zoneIds": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "zoneIds"
         ],
         "type": "object"
       },
@@ -354,6 +505,75 @@
         ],
         "type": "object"
       },
+      "GroupInput": {
+        "additionalProperties": false,
+        "properties": {
+          "icon": {
+            "enum": [
+              "Living",
+              "Kitchen",
+              "Dining",
+              "Master",
+              "Bedroom",
+              "Baby",
+              "Kids",
+              "Boys",
+              "Girls",
+              "Bath",
+              "Laundry",
+              "Hallway",
+              "Basement",
+              "Garage",
+              "Gym",
+              "TV room",
+              "Games",
+              "Party",
+              "Patio",
+              "Backyard",
+              "Frontyard",
+              "Office",
+              "Meeting",
+              "Break",
+              "Receiver"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 60,
+            "minLength": 1,
+            "type": "string"
+          },
+          "zoneIds": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "icon",
+          "zoneIds"
+        ],
+        "type": "object"
+      },
+      "GroupList": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Group"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
       "HealthOutputBody": {
         "additionalProperties": false,
         "properties": {
@@ -395,6 +615,28 @@
         ],
         "type": "object"
       },
+      "JoinInput": {
+        "additionalProperties": false,
+        "properties": {
+          "resolve": {
+            "description": "After a conflict, the ID of the chosen option",
+            "maxLength": 10000,
+            "type": "string"
+          },
+          "zoneIds": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "zoneIds"
+        ],
+        "type": "object"
+      },
       "LoginInput": {
         "additionalProperties": false,
         "properties": {
@@ -405,6 +647,49 @@
         },
         "required": [
           "password"
+        ],
+        "type": "object"
+      },
+      "MoveInput": {
+        "additionalProperties": false,
+        "properties": {
+          "before": {
+            "description": "The entry to put it in front of. Empty for the end",
+            "type": "string"
+          },
+          "entryId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "resolve": {
+            "description": "After a conflict, the ID of the chosen option",
+            "maxLength": 10000,
+            "type": "string"
+          },
+          "zoneIds": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "entryId",
+          "zoneIds"
+        ],
+        "type": "object"
+      },
+      "MuteInput": {
+        "additionalProperties": false,
+        "properties": {
+          "muted": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "muted"
         ],
         "type": "object"
       },
@@ -530,6 +815,76 @@
         "required": [
           "kind",
           "title"
+        ],
+        "type": "object"
+      },
+      "OrderInput": {
+        "additionalProperties": false,
+        "properties": {
+          "repeat": {
+            "enum": [
+              "off",
+              "all",
+              "one"
+            ],
+            "type": "string"
+          },
+          "resolve": {
+            "description": "After a conflict, the ID of the chosen option",
+            "maxLength": 10000,
+            "type": "string"
+          },
+          "shuffle": {
+            "description": "The current song stays. Turning it off goes back to the original order",
+            "type": "boolean"
+          },
+          "zoneIds": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "zoneIds"
+        ],
+        "type": "object"
+      },
+      "Outcome": {
+        "additionalProperties": false,
+        "properties": {
+          "failed": {
+            "description": "Zones that didn't do what was asked. The others did",
+            "items": {
+              "$ref": "#/components/schemas/ZoneProblem"
+            },
+            "type": "array"
+          },
+          "late": {
+            "description": "Zones whose receivers are still linking. They join by themselves",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "streamId": {
+            "description": "The stream that the zones hear now, if yamusi plays it",
+            "type": "string"
+          },
+          "superseded": {
+            "description": "A newer request for these zones took over",
+            "type": "boolean"
+          },
+          "undoId": {
+            "description": "Undoes the action, for about 30 seconds. Missing if there is nothing to undo",
+            "type": "string"
+          }
+        },
+        "required": [
+          "failed",
+          "late"
         ],
         "type": "object"
       },
@@ -665,6 +1020,94 @@
         ],
         "type": "object"
       },
+      "PlayInput": {
+        "additionalProperties": false,
+        "properties": {
+          "item": {
+            "$ref": "#/components/schemas/PlayItem"
+          },
+          "mode": {
+            "default": "replace",
+            "description": "replace plays now. next and end add songs to the queue of the zones, or play now if nothing plays there",
+            "enum": [
+              "replace",
+              "next",
+              "end"
+            ],
+            "type": "string"
+          },
+          "resolve": {
+            "description": "After a conflict, the ID of the chosen option",
+            "maxLength": 10000,
+            "type": "string"
+          },
+          "zoneIds": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "item",
+          "zoneIds"
+        ],
+        "type": "object"
+      },
+      "PlayItem": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "track",
+              "album",
+              "artist",
+              "genre",
+              "folder",
+              "playlist",
+              "station",
+              "input",
+              "preset",
+              "announcement"
+            ],
+            "type": "string"
+          },
+          "shuffle": {
+            "type": "boolean"
+          },
+          "startTrackId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "id"
+        ],
+        "type": "object"
+      },
+      "PowerInput": {
+        "additionalProperties": false,
+        "properties": {
+          "on": {
+            "type": "boolean"
+          },
+          "resolve": {
+            "description": "After a conflict, the ID of the chosen option",
+            "maxLength": 10000,
+            "type": "string"
+          }
+        },
+        "required": [
+          "on"
+        ],
+        "type": "object"
+      },
       "QueueInfo": {
         "additionalProperties": false,
         "properties": {
@@ -702,6 +1145,46 @@
           "shuffle",
           "repeat",
           "version"
+        ],
+        "type": "object"
+      },
+      "QueueItem": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "track": {
+            "$ref": "#/components/schemas/Track"
+          }
+        },
+        "required": [
+          "id",
+          "track"
+        ],
+        "type": "object"
+      },
+      "QueuePage": {
+        "additionalProperties": false,
+        "properties": {
+          "info": {
+            "$ref": "#/components/schemas/QueueInfo"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/QueueItem"
+            },
+            "type": "array"
+          },
+          "total": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "info",
+          "items",
+          "total"
         ],
         "type": "object"
       },
@@ -749,6 +1232,93 @@
           "icon",
           "online",
           "zones"
+        ],
+        "type": "object"
+      },
+      "ReceiverList": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Receiver"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "ReceiverPatch": {
+        "additionalProperties": false,
+        "properties": {
+          "icon": {
+            "enum": [
+              "Living",
+              "Kitchen",
+              "Dining",
+              "Master",
+              "Bedroom",
+              "Baby",
+              "Kids",
+              "Boys",
+              "Girls",
+              "Bath",
+              "Laundry",
+              "Hallway",
+              "Basement",
+              "Garage",
+              "Gym",
+              "TV room",
+              "Games",
+              "Party",
+              "Patio",
+              "Backyard",
+              "Frontyard",
+              "Office",
+              "Meeting",
+              "Break",
+              "Receiver"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "description": "Empty for the default, which is the model",
+            "maxLength": 60,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "RemoveInput": {
+        "additionalProperties": false,
+        "properties": {
+          "entryIds": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 10000,
+            "minItems": 1,
+            "type": "array"
+          },
+          "resolve": {
+            "description": "After a conflict, the ID of the chosen option",
+            "maxLength": 10000,
+            "type": "string"
+          },
+          "zoneIds": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "entryIds",
+          "zoneIds"
         ],
         "type": "object"
       },
@@ -834,6 +1404,30 @@
         ],
         "type": "object"
       },
+      "SearchReport": {
+        "additionalProperties": false,
+        "properties": {
+          "added": {
+            "description": "The IDs of those that are new",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "items": {
+            "description": "All known receivers",
+            "items": {
+              "$ref": "#/components/schemas/Receiver"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items",
+          "added"
+        ],
+        "type": "object"
+      },
       "SearchResult": {
         "additionalProperties": false,
         "properties": {
@@ -915,6 +1509,22 @@
         ],
         "type": "object"
       },
+      "SleepInput": {
+        "additionalProperties": false,
+        "properties": {
+          "minutes": {
+            "description": "0 ends the timer",
+            "format": "int64",
+            "maximum": 720,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "minutes"
+        ],
+        "type": "object"
+      },
       "Source": {
         "additionalProperties": false,
         "properties": {
@@ -947,6 +1557,26 @@
           "name",
           "available",
           "trackCount"
+        ],
+        "type": "object"
+      },
+      "SourceChoice": {
+        "additionalProperties": false,
+        "properties": {
+          "input": {
+            "description": "ID of one of the zone's inputs. Not server, which is for yamusi's own music",
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          },
+          "resolve": {
+            "description": "After a conflict, the ID of the chosen option",
+            "maxLength": 10000,
+            "type": "string"
+          }
+        },
+        "required": [
+          "input"
         ],
         "type": "object"
       },
@@ -1025,6 +1655,28 @@
           "streams",
           "resumable",
           "notices"
+        ],
+        "type": "object"
+      },
+      "StopInput": {
+        "additionalProperties": false,
+        "properties": {
+          "resolve": {
+            "description": "After a conflict, the ID of the chosen option",
+            "maxLength": 10000,
+            "type": "string"
+          },
+          "zoneIds": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "zoneIds"
         ],
         "type": "object"
       },
@@ -1193,6 +1845,22 @@
         ],
         "type": "object"
       },
+      "VolumeInput": {
+        "additionalProperties": false,
+        "properties": {
+          "volume": {
+            "description": "Percent. The maximum of each zone applies",
+            "format": "int64",
+            "maximum": 100,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "volume"
+        ],
+        "type": "object"
+      },
       "Zone": {
         "additionalProperties": false,
         "properties": {
@@ -1283,6 +1951,180 @@
           "input",
           "inputs",
           "features"
+        ],
+        "type": "object"
+      },
+      "ZonePatch": {
+        "additionalProperties": false,
+        "properties": {
+          "announceVolume": {
+            "format": "int64",
+            "maximum": 100,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "doNotDisturb": {
+            "description": "Leave the zone out of announcements",
+            "type": "boolean"
+          },
+          "maxVolume": {
+            "description": "Nothing in yamusi makes the zone louder. A lower value counts from the next change of the volume on",
+            "format": "int64",
+            "maximum": 100,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "name": {
+            "description": "Empty for the name in the receiver",
+            "maxLength": 60,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "ZoneProblem": {
+        "additionalProperties": false,
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "zoneId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "zoneId",
+          "text"
+        ],
+        "type": "object"
+      },
+      "ZonesMuteInput": {
+        "additionalProperties": false,
+        "properties": {
+          "muted": {
+            "type": "boolean"
+          },
+          "zoneIds": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "zoneIds",
+          "muted"
+        ],
+        "type": "object"
+      },
+      "ZonesPowerInput": {
+        "additionalProperties": false,
+        "properties": {
+          "on": {
+            "type": "boolean"
+          },
+          "resolve": {
+            "description": "After a conflict, the ID of the chosen option",
+            "maxLength": 10000,
+            "type": "string"
+          },
+          "zoneIds": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "zoneIds",
+          "on"
+        ],
+        "type": "object"
+      },
+      "ZonesSleepInput": {
+        "additionalProperties": false,
+        "properties": {
+          "minutes": {
+            "description": "0 ends the timer",
+            "format": "int64",
+            "maximum": 720,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "zoneIds": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "zoneIds",
+          "minutes"
+        ],
+        "type": "object"
+      },
+      "ZonesSourceChoice": {
+        "additionalProperties": false,
+        "properties": {
+          "input": {
+            "description": "ID of one of the zone's inputs. Not server, which is for yamusi's own music",
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          },
+          "receiverId": {
+            "description": "Whose input it is. One of that receiver's zones must be among the zones. If empty, yamusi chooses",
+            "type": "string"
+          },
+          "resolve": {
+            "description": "After a conflict, the ID of the chosen option",
+            "maxLength": 10000,
+            "type": "string"
+          },
+          "zoneIds": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "zoneIds",
+          "input"
+        ],
+        "type": "object"
+      },
+      "ZonesVolumeInput": {
+        "additionalProperties": false,
+        "properties": {
+          "volume": {
+            "description": "Percent. The maximum of each zone applies",
+            "format": "int64",
+            "maximum": 100,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "zoneIds": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "zoneIds",
+          "volume"
         ],
         "type": "object"
       }
@@ -1376,6 +2218,58 @@
         "summary": "Get the picture of an album, song, artist, or folder",
         "tags": [
           "Library"
+        ]
+      }
+    },
+    "/api/v1/control": {
+      "post": {
+        "description": "The answer comes at once, and the state shows the goal already. Resuming where nothing plays goes on with what gave way there last.",
+        "operationId": "control",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ControlInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Outcome"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Conflict"
+                }
+              }
+            },
+            "description": "The request would change zones that weren't asked for. Repeat it with a choice"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Pause, resume, skip, or seek in zones",
+        "tags": [
+          "Playback"
         ]
       }
     },
@@ -1513,6 +2407,159 @@
         "summary": "Follow live updates",
         "tags": [
           "Live"
+        ]
+      }
+    },
+    "/api/v1/groups": {
+      "get": {
+        "operationId": "list-groups",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List the groups in the order they were made",
+        "tags": [
+          "Groups"
+        ]
+      },
+      "post": {
+        "operationId": "create-group",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GroupInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Group"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Save a group",
+        "tags": [
+          "Groups"
+        ]
+      }
+    },
+    "/api/v1/groups/{id}": {
+      "delete": {
+        "operationId": "delete-group",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Delete a group. Its zones aren't affected",
+        "tags": [
+          "Groups"
+        ]
+      },
+      "put": {
+        "operationId": "update-group",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GroupInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Group"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Replace a group",
+        "tags": [
+          "Groups"
         ]
       }
     },
@@ -3042,6 +4089,64 @@
         ]
       }
     },
+    "/api/v1/notices": {
+      "delete": {
+        "operationId": "dismiss-notices",
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Dismiss all notices",
+        "tags": [
+          "Playback"
+        ]
+      }
+    },
+    "/api/v1/notices/{id}": {
+      "delete": {
+        "operationId": "dismiss-notice",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Dismiss a notice",
+        "tags": [
+          "Playback"
+        ]
+      }
+    },
     "/api/v1/password": {
       "put": {
         "description": "Signs out every other browser. API tokens keep working.",
@@ -3122,6 +4227,457 @@
         "summary": "Remove the admin password, so that everyone on the network has access",
         "tags": [
           "Access"
+        ]
+      }
+    },
+    "/api/v1/play": {
+      "post": {
+        "description": "The answer comes when the zones are ready. Whether the music starts shows in the stream's state and error. A song brings the rest of its album along if item is the album, and startTrackId the song.",
+        "operationId": "play",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlayInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Outcome"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Conflict"
+                }
+              }
+            },
+            "description": "The request would change zones that weren't asked for. Repeat it with a choice"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Play something in zones, or queue it",
+        "tags": [
+          "Playback"
+        ]
+      }
+    },
+    "/api/v1/receivers": {
+      "get": {
+        "operationId": "list-receivers",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReceiverList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List the receivers with their zones and what they do now",
+        "tags": [
+          "Receivers"
+        ]
+      },
+      "post": {
+        "description": "If it is known already, the answer is that receiver. This also brings back one that was removed.",
+        "operationId": "add-receiver",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddReceiverInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Receiver"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Add the receiver at an address",
+        "tags": [
+          "Receivers"
+        ]
+      }
+    },
+    "/api/v1/receivers/search": {
+      "post": {
+        "description": "This takes a few seconds. It doesn't bring back receivers that were removed: add them by address.",
+        "operationId": "search-receivers",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchReport"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Search the network for receivers now",
+        "tags": [
+          "Receivers"
+        ]
+      }
+    },
+    "/api/v1/receivers/{id}": {
+      "delete": {
+        "description": "Its settings and its places in groups are deleted, and so are groups without any zone left. Searches ignore the receiver from then on. It comes back when it is added by address, and at the next start if it is in YAMUSI_RECEIVERS.",
+        "operationId": "remove-receiver",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Remove a receiver",
+        "tags": [
+          "Receivers"
+        ]
+      },
+      "get": {
+        "operationId": "get-receiver",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Receiver"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get a receiver",
+        "tags": [
+          "Receivers"
+        ]
+      },
+      "patch": {
+        "operationId": "update-receiver",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReceiverPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Receiver"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Change a receiver's name or icon",
+        "tags": [
+          "Receivers"
+        ]
+      }
+    },
+    "/api/v1/receivers/{id}/art": {
+      "get": {
+        "description": "The `artUrl` of a stream leads here. The answer is 404 if there is no picture.",
+        "operationId": "get-receiver-art",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Part of the address in artUrl, which changes when the picture does. It selects nothing",
+            "explode": false,
+            "in": "query",
+            "name": "v",
+            "schema": {
+              "description": "Part of the address in artUrl, which changes when the picture does. It selects nothing",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/gif": {
+                "schema": {
+                  "contentMediaType": "application/octet-stream",
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "image/jpeg": {
+                "schema": {
+                  "contentMediaType": "application/octet-stream",
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "contentMediaType": "application/octet-stream",
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "image/webp": {
+                "schema": {
+                  "contentMediaType": "application/octet-stream",
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The picture"
+          },
+          "304": {
+            "description": "The picture is still the one in If-None-Match"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get the cover of what a receiver plays by itself",
+        "tags": [
+          "Receivers"
+        ]
+      }
+    },
+    "/api/v1/resumable/{id}": {
+      "delete": {
+        "operationId": "dismiss-resumable",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Give up music that gave way",
+        "tags": [
+          "Playback"
+        ]
+      }
+    },
+    "/api/v1/resumable/{id}/resume": {
+      "post": {
+        "operationId": "resume-resumable",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContinueInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Outcome"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Conflict"
+                }
+              }
+            },
+            "description": "The request would change zones that weren't asked for. Repeat it with a choice"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Go on with music that gave way",
+        "tags": [
+          "Playback"
         ]
       }
     },
@@ -3257,6 +4813,353 @@
         ]
       }
     },
+    "/api/v1/streams/{id}/queue": {
+      "get": {
+        "operationId": "get-queue",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "How many items to skip",
+            "explode": false,
+            "in": "query",
+            "name": "offset",
+            "schema": {
+              "description": "How many items to skip",
+              "format": "int64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "The most items to return",
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 100,
+              "description": "The most items to return",
+              "format": "int64",
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueuePage"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get the songs in a stream's queue, played ones included",
+        "tags": [
+          "Playback"
+        ]
+      },
+      "patch": {
+        "description": "The answer to a conflict is good for more changes, as long as no other zones hear the queue.",
+        "operationId": "set-queue-order",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrderInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Conflict"
+                }
+              }
+            },
+            "description": "The request would change zones that weren't asked for. Repeat it with a choice"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Turn shuffle on or off, or change what repeats",
+        "tags": [
+          "Playback"
+        ]
+      }
+    },
+    "/api/v1/streams/{id}/queue/clear": {
+      "post": {
+        "description": "The answer to a conflict is good for more changes, as long as no other zones hear the queue.",
+        "operationId": "clear-queue",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Conflict"
+                }
+              }
+            },
+            "description": "The request would change zones that weren't asked for. Repeat it with a choice"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Remove everything but the current song from the queue",
+        "tags": [
+          "Playback"
+        ]
+      }
+    },
+    "/api/v1/streams/{id}/queue/move": {
+      "post": {
+        "description": "The answer to a conflict is good for more changes, as long as no other zones hear the queue.",
+        "operationId": "move-in-queue",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MoveInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Conflict"
+                }
+              }
+            },
+            "description": "The request would change zones that weren't asked for. Repeat it with a choice"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Move a song in the queue",
+        "tags": [
+          "Playback"
+        ]
+      }
+    },
+    "/api/v1/streams/{id}/queue/remove": {
+      "post": {
+        "description": "The answer to a conflict is good for more changes, as long as no other zones hear the queue.",
+        "operationId": "remove-from-queue",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RemoveInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Conflict"
+                }
+              }
+            },
+            "description": "The request would change zones that weren't asked for. Repeat it with a choice"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Remove songs from the queue. The current one can only be skipped",
+        "tags": [
+          "Playback"
+        ]
+      }
+    },
+    "/api/v1/streams/{id}/zones": {
+      "post": {
+        "description": "The music goes on without a break where that is possible. To take zones off a stream, stop them.",
+        "operationId": "add-stream-zones",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JoinInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Outcome"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Conflict"
+                }
+              }
+            },
+            "description": "The request would change zones that weren't asked for. Repeat it with a choice"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Add zones to a stream",
+        "tags": [
+          "Playback"
+        ]
+      }
+    },
     "/api/v1/tokens": {
       "get": {
         "operationId": "list-tokens",
@@ -3358,6 +5261,682 @@
         "summary": "Revoke an API token",
         "tags": [
           "Access"
+        ]
+      }
+    },
+    "/api/v1/undo/{id}": {
+      "post": {
+        "description": "This takes the undoId of an Outcome, once. It puts back power, inputs, links, queue, and position. Zones that someone changed since then stay as they are.",
+        "operationId": "undo",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Outcome"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Undo an action",
+        "tags": [
+          "Playback"
+        ]
+      }
+    },
+    "/api/v1/zones/all-off": {
+      "post": {
+        "operationId": "turn-all-off",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Outcome"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Turn off every zone",
+        "tags": [
+          "Zones"
+        ]
+      }
+    },
+    "/api/v1/zones/input": {
+      "put": {
+        "operationId": "set-input",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ZonesSourceChoice"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Outcome"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Conflict"
+                }
+              }
+            },
+            "description": "The request would change zones that weren't asked for. Repeat it with a choice"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Select an input that several zones hear together, and turn them on if necessary",
+        "tags": [
+          "Zones"
+        ]
+      }
+    },
+    "/api/v1/zones/mute": {
+      "put": {
+        "description": "Zones that are off or can't be muted stay as they are.",
+        "operationId": "set-mute",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ZonesMuteInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Mute several zones, or end that",
+        "tags": [
+          "Zones"
+        ]
+      }
+    },
+    "/api/v1/zones/power": {
+      "put": {
+        "operationId": "set-power",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ZonesPowerInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Outcome"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Conflict"
+                }
+              }
+            },
+            "description": "The request would change zones that weren't asked for. Repeat it with a choice"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Turn several zones on or off",
+        "tags": [
+          "Zones"
+        ]
+      }
+    },
+    "/api/v1/zones/sleep": {
+      "put": {
+        "operationId": "set-sleep",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ZonesSleepInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Turn off several zones together after a time",
+        "tags": [
+          "Zones"
+        ]
+      }
+    },
+    "/api/v1/zones/stop": {
+      "post": {
+        "description": "This also takes zones off a stream that others go on hearing. Zones stay on where that is possible. Linked zones get their earlier input back, and may play that.",
+        "operationId": "stop-zones",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StopInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Outcome"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Conflict"
+                }
+              }
+            },
+            "description": "The request would change zones that weren't asked for. Repeat it with a choice"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Stop what zones hear",
+        "tags": [
+          "Zones"
+        ]
+      }
+    },
+    "/api/v1/zones/volume": {
+      "put": {
+        "description": "The loudest zone gets this volume, and the others their share of it. Zones that are off stay as they are.",
+        "operationId": "set-volume",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ZonesVolumeInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Set the volume of several zones and keep the balance between them",
+        "tags": [
+          "Zones"
+        ]
+      }
+    },
+    "/api/v1/zones/{id}": {
+      "get": {
+        "operationId": "get-zone",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Zone"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get a zone and what it does now",
+        "tags": [
+          "Zones"
+        ]
+      },
+      "patch": {
+        "operationId": "update-zone",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ZonePatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Zone"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Change a zone's settings",
+        "tags": [
+          "Zones"
+        ]
+      }
+    },
+    "/api/v1/zones/{id}/input": {
+      "put": {
+        "operationId": "set-zone-input",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SourceChoice"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Outcome"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Conflict"
+                }
+              }
+            },
+            "description": "The request would change zones that weren't asked for. Repeat it with a choice"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Select an input in a zone, and turn it on if necessary",
+        "tags": [
+          "Zones"
+        ]
+      }
+    },
+    "/api/v1/zones/{id}/mute": {
+      "put": {
+        "operationId": "set-zone-mute",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MuteInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Mute a zone, or end that",
+        "tags": [
+          "Zones"
+        ]
+      }
+    },
+    "/api/v1/zones/{id}/power": {
+      "put": {
+        "operationId": "set-zone-power",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PowerInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Outcome"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Conflict"
+                }
+              }
+            },
+            "description": "The request would change zones that weren't asked for. Repeat it with a choice"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Turn a zone on or off",
+        "tags": [
+          "Zones"
+        ]
+      }
+    },
+    "/api/v1/zones/{id}/sleep": {
+      "put": {
+        "operationId": "set-zone-sleep",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SleepInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Turn off a zone after a time",
+        "tags": [
+          "Zones"
+        ]
+      }
+    },
+    "/api/v1/zones/{id}/volume": {
+      "put": {
+        "description": "Sliders can send every step without waiting for the answer. The latest one counts.",
+        "operationId": "set-zone-volume",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VolumeInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Set the volume of a zone",
+        "tags": [
+          "Zones"
         ]
       }
     }

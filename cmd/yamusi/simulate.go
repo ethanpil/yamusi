@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -43,7 +44,7 @@ func simulate(ctx context.Context, e env, args []string) error {
 func startSimulation(e env, args []string) ([]*sim.Receiver, error) {
 	var options sim.Options
 	flags := flag.NewFlagSet("yamusi simulate", flag.ContinueOnError)
-	addr := flags.String("addr", "127.0.0.1", "IP `address` of the receivers")
+	addr := flags.String("addr", "127.0.0.1", "IP `address` of the receivers. If it starts with 127, the second one uses the next address on Linux")
 	port := flags.Uint("port", simulatedPort, "`Port` of the first receiver. The second uses the next one")
 	flags.Float64Var(&options.Speed, "speed", 1, "How many `times` faster music and sleep timers run")
 	flags.DurationVar(&options.PowerOnDelay, "power-on-delay", 2*time.Second, "`Time` that zones need to turn on")
@@ -79,7 +80,10 @@ func startSimulation(e env, args []string) ([]*sim.Receiver, error) {
 	var receivers []*sim.Receiver
 	for i, model := range simulatedModels {
 		options.Fixture = model
-		options.Addr = net.JoinHostPort(*addr, strconv.FormatUint(uint64(*port)+uint64(i), 10))
+		options.Addr = net.JoinHostPort(ip.String(), strconv.FormatUint(uint64(*port)+uint64(i), 10))
+		if ip.IsLoopback() && runtime.GOOS == "linux" {
+			ip = ip.Next() // Linked receivers need different addresses, and Linux has all of 127.0.0.0/8.
+		}
 		r, err := sim.New(options)
 		if err != nil {
 			for _, running := range receivers {

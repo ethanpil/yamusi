@@ -91,6 +91,10 @@ func (c *cache) acquire(key string, args func(out string) []string) (*job, error
 	}
 	c.files++
 	j := &job{path: filepath.Join(c.dir, strconv.Itoa(c.files)), begun: make(chan struct{}), done: make(chan struct{}), readers: 1}
+	// Somebody may have cleared the cache by hand.
+	if err := os.MkdirAll(c.dir, 0o750); err != nil {
+		return nil, fmt.Errorf("create the folder for converted songs: %w", err)
+	}
 	// Readers open the file before FFmpeg starts.
 	file, err := os.OpenFile(j.path, os.O_CREATE|os.O_WRONLY, 0o600)
 	if err == nil {

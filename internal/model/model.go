@@ -178,9 +178,25 @@ type ConflictOption struct {
 	ZoneIDs []string `json:"zoneIds"`
 }
 
+// Kinds of conflicts. The table in docs/design.md explains them.
+const (
+	// ConflictShared: unselected zones would change, such as those that share the network player.
+	ConflictShared = "shared"
+	// ConflictNeedsMain: a selected zone can play this only together with Main.
+	ConflictNeedsMain = "needs_main"
+	// ConflictFollows: unselected zones can't go on without a zone that is to be stopped.
+	ConflictFollows = "follows"
+	// ConflictUnreachable: some selected zones can't play this.
+	ConflictUnreachable = "unreachable"
+	// ConflictPaused: a zone's partners are paused on the same music.
+	ConflictPaused = "paused"
+	// ConflictTogether: unselected zones hear the music that is to be skipped or paused.
+	ConflictTogether = "together"
+)
+
 // Conflict says that a request would change zones that weren't asked for.
 type Conflict struct {
-	Kind    string           `json:"kind"`
+	Kind    string           `json:"kind" doc:"shared, needs_main, follows, unreachable, paused, or together. More can follow"`
 	Title   string           `json:"title"`
 	Body    string           `json:"body"`
 	Options []ConflictOption `json:"options"`

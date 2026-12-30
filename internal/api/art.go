@@ -33,15 +33,8 @@ func (s LibraryServices) artRoutes(api huma.API) {
 		Summary: "Get the picture of an album, song, artist, or folder",
 		Description: "Add `&size=` to the `artUrl` of an item. The answer is 404 if there is no picture, " +
 			"which is only known by asking.",
-		Tags: []string{"Library"},
-		Responses: map[string]*huma.Response{
-			"200": {
-				Description: "The picture",
-				Content:     map[string]*huma.MediaType{"image/jpeg": {Schema: &huma.Schema{Type: huma.TypeString, Format: "binary"}}},
-			},
-			"304":     {Description: "The picture is still the one in If-None-Match"},
-			"default": errorResponse(api),
-		},
+		Tags:      []string{"Library"},
+		Responses: pictureResponses(api, "image/jpeg"),
 	}, func(ctx context.Context, in *ArtInput) (*huma.StreamResponse, error) {
 		picture, err := s.Artwork.Get(ctx, artwork.Kind(in.Kind), in.ID, in.Size)
 		if errors.Is(err, artwork.ErrNone) {
@@ -52,6 +45,19 @@ func (s LibraryServices) artRoutes(api huma.API) {
 		}
 		return &huma.StreamResponse{Body: func(ctx huma.Context) { sendPicture(ctx, picture) }}, nil
 	})
+}
+
+// pictureResponses documents an operation that answers with a picture.
+func pictureResponses(api huma.API, types ...string) map[string]*huma.Response {
+	content := map[string]*huma.MediaType{}
+	for _, name := range types {
+		content[name] = &huma.MediaType{Schema: &huma.Schema{Type: huma.TypeString, Format: "binary"}}
+	}
+	return map[string]*huma.Response{
+		"200":     {Description: "The picture", Content: content},
+		"304":     {Description: "The picture is still the one in If-None-Match"},
+		"default": errorResponse(api),
+	}
 }
 
 func sendPicture(ctx huma.Context, picture artwork.Image) {
