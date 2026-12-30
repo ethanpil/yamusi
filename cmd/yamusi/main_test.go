@@ -29,7 +29,7 @@ import (
 // runCommand runs yamusi with the given variables and returns its exit code and output.
 func runCommand(ctx context.Context, vars map[string]string, args ...string) (code int, stdout, stderr string) {
 	var out, errOut bytes.Buffer
-	code = run(ctx, env{&out, &errOut, func(name string) (string, bool) {
+	code = run(ctx, env{strings.NewReader(""), &out, &errOut, func(name string) (string, bool) {
 		value, ok := vars[name]
 		return value, ok
 	}}, args)
@@ -52,6 +52,14 @@ func TestCommandLine(t *testing.T) {
 		{"unknown command", []string{"dance"}, exitUsage, `unknown command "dance"`},
 		{"unknown flag without a command", []string{"--dance"}, exitUsage, "dance"},
 		{"leftover argument", []string{"serve", "now"}, exitUsage, `"now"`},
+		{"simulate help", []string{"simulate", "-h"}, exitOK, "refuse-pause"},
+		{"simulate too slowly", []string{"simulate", "--speed", "0"}, exitUsage, "--speed"},
+		{"simulate at a bad address", []string{"simulate", "--addr", "here"}, exitUsage, "--addr"},
+		{"check help", []string{"check", "-h"}, exitOK, "event-port"},
+		{"check too loudly", []string{"check", "--volume", "100"}, exitUsage, "--volume"},
+		{"check with a bad port", []string{"check", "--event-port", "70000"}, exitUsage, "--event-port"},
+		{"check with a leftover argument", []string{"check", "192.0.2.1"}, exitUsage, "--host"},
+		{"check an unknown type of file", []string{"check", "--listen", "127.0.0.1:0", "--file", "song.ogg"}, exitFailed, "Use FLAC"},
 		{"bad configuration", []string{"--http-addr", "nonsense"}, exitUsage, "--http-addr"},
 	}
 	for _, test := range tests {

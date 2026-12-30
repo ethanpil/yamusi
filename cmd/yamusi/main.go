@@ -26,6 +26,7 @@ const (
 
 // env is what a command may use of its surroundings. Tests replace it.
 type env struct {
+	stdin          io.Reader
 	stdout, stderr io.Writer
 	lookupEnv      func(string) (string, bool)
 }
@@ -43,6 +44,8 @@ type command struct {
 func commands() []command {
 	return []command{
 		{name: "serve", summary: "Run the server (default)", run: serve},
+		{name: "check", summary: "Test your receivers and print a report", run: checkReceivers},
+		{name: "simulate", summary: "Run fake receivers to try yamusi with", run: simulate},
 		{name: "healthcheck", summary: "Ask the running server whether it works", run: healthcheck},
 		{name: "version", summary: "Print the version", run: printVersion},
 		{name: "openapi", summary: "Write the OpenAPI document", hidden: true, run: writeOpenAPI},
@@ -58,7 +61,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	// After the first signal, a second one ends yamusi at once.
 	context.AfterFunc(ctx, stop)
-	os.Exit(run(ctx, env{os.Stdout, os.Stderr, os.LookupEnv}, os.Args[1:]))
+	os.Exit(run(ctx, env{os.Stdin, os.Stdout, os.Stderr, os.LookupEnv}, os.Args[1:]))
 }
 
 // run picks the command, runs it, and returns the exit code.
@@ -100,7 +103,7 @@ func printHelp(w io.Writer) {
 			fmt.Fprintf(w, "  %-12s %s\n", c.name, c.summary)
 		}
 	}
-	fmt.Fprint(w, "\nRun \"yamusi serve -h\" for the flags and environment variables.\n")
+	fmt.Fprint(w, "\nRun \"yamusi <command> -h\" for its flags and environment variables.\n")
 }
 
 func printVersion(_ context.Context, e env, args []string) error {

@@ -32,6 +32,8 @@ documents or open source clients. **U** = unverified on real hardware; test with
 - RX-A6A Main, Zone 2, and Zone 3 can select `server`. Zone 4 is HDMI only. (C)
 - RX-S602 Zone 2 has tuner, av3, audio2, audio3, and aux only. Party mode
   (`system/setPartyMode?enable=true`) is the documented way to send Main's music there. (C, sound U)
+- Party mode turns on Zones 2 and 3 of an RX-A6A too (from a comment in aiomusiccast). That matters
+  for "never change unselected zones". Party volume and mute endpoints are guesses. (U)
 - `main_sync` makes Zone 2/3 follow Main without the network. (C)
 
 ## Playing a URL
@@ -45,6 +47,10 @@ documents or open source clients. **U** = unverified on real hardware; test with
 - `Pause` on pushed streams is unreliable; `Stop`, then start again at the position, works. (C)
 - Seek by starting again at an offset. (C)
 - Track changes show as `netusb/getPlayInfo` and as `GetPositionInfo`/`GetMediaInfo`. (C)
+- AVTransport requests need `User-Agent: MusicCast/... (iOS)`, or Main switches to `server` on Play.
+  (from a comment in aiomusiccast)
+- `Play` right after standby can be accepted and ignored. Retry it.
+- `getListInfo` can take 30 s, and the receiver answers nothing else meanwhile.
 - "DMC Control" must be enabled on the receiver. (C)
 - HTTPS URLs may fail, live titles are ignored, and HE-AAC may not decode. Proxy everything over
   plain HTTP. (C/U)
@@ -66,12 +72,19 @@ Ogg and Opus aren't supported. DSD can't be linked. DSD and 352.8/384 kHz don't 
 1. Random 32-hex `group_id`.
 2. POST `dist/setClientInfo` to each client: `{group_id, zone:[...], server_ip_address}`.
 3. POST `dist/setServerInfo` to the leader: `{group_id, zone, type:"add", client_list:[ip...]}`.
-4. GET `dist/startDistribution?num=0` on the leader.
+4. GET `dist/startDistribution?num=N` on the leader. `N` is the number of clients already linked in
+   the whole house before this change, so 0 for the first group.
 5. Poll `dist/getDistributionInfo` until `status` is `working`. This can take minutes on 2018+
    models in `standard` or `stability` link control; `speed` is faster. (C)
 
 - The leader zone must be in `distribution.server_zone_list` (A6A: main, zone2. S602: main).
 - Client zones need input `mc_link`. S602 Zone 2 doesn't have it.
+- A group being built can't be canceled: `stopDistribution` and `setServerInfo` fail until it is
+  done. Wait and retry.
+- Changing the leader's input changes what clients hear. A client that leaves `mc_link` keeps its
+  `group_id` until both sides are cleared.
+- Join: after `setClientInfo`, also set the client zone's input to `mc_link`. At most 9 clients per
+  `setServerInfo` request.
 - Check `role` and `group_id` together; role is sometimes wrong.
 - To remove a client: `setClientInfo` with an empty `group_id` on it, `setServerInfo` with
   `type:"remove"` on the leader, then `startDistribution`. To dissolve: `stopDistribution`, then
