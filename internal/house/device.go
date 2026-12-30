@@ -73,12 +73,22 @@ type live struct {
 	funcs *yxc.FuncStatus
 	dist  *yxc.DistributionInfo
 	play  *yxc.PlayInfo
-	// playAt is when play was read.
-	playAt time.Time
-	media  pushed
-	tuner  *yxc.TunerPlayInfo
-	// playError is why the network player failed, until it plays again.
-	playError string
+	// playAt is when play was read, and playAsked when the receiver was asked for it.
+	playAt, playAsked time.Time
+	media             pushed
+	tuner             *yxc.TunerPlayInfo
+	// playError is why the network player failed, until it plays again, and playErrorAt when it said so.
+	playError   string
+	playErrorAt time.Time
+}
+
+// keepError takes over why the player failed before, unless it plays again. An answer that was on its way when the error
+// came says nothing about that. Otherwise, the stop would look as if somebody had used the remote.
+func (l *live) keepError(old live) {
+	l.playError, l.playErrorAt = old.playError, old.playErrorAt
+	if l.play.Playback == yxc.PlaybackPlay && l.playAsked.After(old.playErrorAt) {
+		l.playError = ""
+	}
 }
 
 type zoneState struct {
@@ -305,6 +315,7 @@ func (h *House) readZone(ctx context.Context, d *device, key string) (zoneState,
 
 // readPlayer reads what the network player does.
 func (h *House) readPlayer(ctx context.Context, d *device, next *live, withMedia bool) error {
+	next.playAsked = h.now()
 	play, err := ask(ctx, h, d, (*yxc.Client).GetPlayInfo)
 	if err != nil {
 		return err
@@ -360,10 +371,7 @@ func (h *House) keep(d *device, next live, begin time.Time) {
 		}
 		next.zones[key] = state
 	}
-	next.playError = old.playError
-	if next.play.Playback == yxc.PlaybackPlay {
-		next.playError = ""
-	}
+	next.keepError(old)
 	d.live, d.polled = next, begin
 	back := !d.online
 	d.online, d.problem = true, ""

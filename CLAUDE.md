@@ -52,6 +52,7 @@ Self-hosted MusicCast server and controller. Go server with an embedded Svelte a
   often begin anew or forget the song.
 - **A stop can be the first sign of a zone that leaves.** So `player` lets the music go on in the other
   zones if one leaves within 2 seconds after the receiver stopped.
+  For the same reason, `hearOut` waits that long before it takes the stop of an announcement for a pause.
 - **Music that goes on without anybody asking uses `ConnectRequest.Unasked`**, or it turns on zones that
   someone just turned off.
 - **Zones go back to earlier inputs quietly** (`step.quiet`). Receivers otherwise go on with the last station there, so
@@ -97,8 +98,14 @@ Self-hosted MusicCast server and controller. Go server with an embedded Svelte a
 - **Whoever presses the party key during an announcement decides for all zones that follow.** `Restore` skips them
   (`partyMoved`), and a finished announcement is no music to protect (`RestoreRequest.Over`), or Main couldn't go back.
   Set `Over` only if zones joined. Otherwise, the steps of `Restore` run in another order, and zones hear Main in between.
-- **A link in which a receiver sends one zone's cable input is in nobody's way** when another zone of it changes
-  (`draft.sendsOther`). Ending it asked needless questions, and `Restore` got stuck.
+- **A link in which a receiver sends or gets something for another zone is in nobody's way** when a cable input changes
+  (`draft.linkedForOthers`). Ending it asked needless questions, interrupted music, and `Restore` got stuck.
+- **Somebody can use the remote between a plan and its steps.** So `runner.watch` notes the inputs that the plan explains, and
+  steps look again right before they change a zone that nobody selected. Any other input there is a person's choice.
+  `Result.Before` forgets such a zone, or an undo or the end of an announcement would overwrite the choice. If it was the new
+  leader, `rescue` finds another one for the rest.
+- **An answer that was on its way when the music failed says nothing about the error** (`live.keepError`). Otherwise, the error
+  gets lost, and the stop looks as if somebody had paused.
 - **`player.Reserve` keeps new announcements out of the zones** until the schedule has started. Otherwise, the next announcement in the
   queue begins at the same moment, and the schedule cuts it off.
 - **Uploads are read with FFmpeg's `-format_whitelist`.** Otherwise, a playlist that claims to be audio reads other files of the

@@ -38,8 +38,8 @@ type ConnectRequest struct {
 	Quiet bool
 	// Avoid are zones that no answer may add, not even ResolveAuto, such as those that announcements leave alone.
 	Avoid []string
-	// Before is called with what the zones do now, right before the first change. If more zones turn out to be involved,
-	// it is called again, with all of them. It may be nil.
+	// Before is called with what the zones do now, right before the first change. If more zones turn out to be involved, or
+	// somebody chooses something else in one of them, it is called again, with all that count. It may be nil.
 	Before func(Saved)
 	// Resolve is the ID of the chosen option of an earlier *model.Conflict, or ResolveAuto.
 	Resolve string
@@ -114,7 +114,8 @@ type Result struct {
 	Ended []string
 	// Failed are zones that didn't do what was asked. The rest did.
 	Failed []ZoneProblem
-	// Before is what all zones that were part of this did before, for Restore.
+	// Before is what all zones that were part of this did before, for Restore. Zones in which somebody chose something else
+	// meanwhile aren't in it.
 	Before Saved
 }
 
@@ -318,6 +319,11 @@ func (h *House) change(ctx context.Context, zones []string, resolve string, how 
 	}()
 	out := map[string]string{}    // Why zones don't take part.
 	missed := map[string]string{} // The same, if another attempt may help.
+	forget := func(r *runner) {
+		if total.Before.forget(r.takenZones(h.snapshot())) && how.before != nil {
+			how.before(total.Before)
+		}
+	}
 	for again := false; ; {
 		w, err := a.survey(all) //nolint:contextcheck // It uses a.ctx, which comes from ctx.
 		if err != nil {
@@ -367,20 +373,32 @@ func (h *House) change(ctx context.Context, zones []string, resolve string, how 
 		if total.Before.grow(h.Save(d.involved())) && how.before != nil {
 			how.before(total.Before)
 		}
+		r := a.runner()
+		r.quiet = how.quiet
+		if how.unasked {
+			r.watch(d, nil)
+		} else {
+			r.watch(d, without(all, c.skip))
+		}
+		if r.takenAlready(context.WithoutCancel(a.ctx), d.steps) { //nolint:contextcheck // a.ctx comes from ctx.
+			forget(r)
+			continue // The next plan knows it.
+		}
 		if d.carries {
 			defer a.steady()()
 		}
-		r := a.runner()
-		r.quiet = how.quiet
 		h.rememberInputs(ctx, w, d)
 		if err := r.run(a.ctx, d.steps); err != nil { //nolint:contextcheck // a.ctx comes from ctx.
 			h.refresh(context.WithoutCancel(ctx), a.awake(), 0, h.pace.look)
+			forget(r)
 			if !d.wakes && !errors.Is(err, ErrSuperseded) { // A newer action looks after all zones itself.
 				a.sleepAgain(context.WithoutCancel(ctx), w, d.target.input)
 			}
 			return total.orNil(), err
 		}
 		result := r.conclude(a.ctx, d) //nolint:contextcheck // As above.
+		forget(r)
+		r.rescue(a.ctx, d, result) //nolint:contextcheck // As above.
 		total.add(result)
 		if route := result.Route; route != nil && !w.owned[route.ReceiverID] {
 			tried = add(tried, route.ReceiverID)
@@ -516,13 +534,19 @@ func (r *runner) conclude(ctx context.Context, d *draft) *Result {
 			expected[id] = m.to
 		}
 	}
-	w := r.settled(ctx, expected, d.lead)
+	leads := []string{d.lead}
+	for _, m := range d.moves {
+		leads = append(leads, m.lead)
+	}
+	w := r.settled(ctx, expected, leads)
 	arrived := func(zones []string, s source, lead string) []string {
 		var there []string
 		for _, id := range zones {
 			switch owner, z := w.zone(id); {
 			case z != nil && w.source(owner, z) == s:
 				there = append(there, id)
+			case r.takenIn(w, id):
+				// It isn't part of this anymore.
 			case r.failed[id] == "" && r.failed[lead] == "":
 				r.missed[id] = "couldn't join"
 			}
@@ -567,15 +591,52 @@ func (r *runner) conclude(ctx context.Context, d *draft) *Result {
 	return result
 }
 
-// settled reads the claimed receivers until all zones hear what they should, or for a moment at most.
-func (r *runner) settled(ctx context.Context, expected map[string]source, lead string) *world {
+// rescue looks after music that was to go on from another receiver, if somebody switched the very zone there that the others
+// get it from. They go on without that zone, because nobody selected them. result is what conclude made of the plan.
+func (r *runner) rescue(ctx context.Context, d *draft, result *Result) {
+	for _, m := range d.moves {
+		w := r.h.snapshot()
+		if !r.takenIn(w, m.lead) || !slices.Contains(result.Ended, m.from.receiver) {
+			continue
+		}
+		rest := slices.DeleteFunc(slices.Clone(m.zones), func(id string) bool {
+			return r.failed[id] != "" || r.takenIn(w, id) || !w.waits(w.zone(id))
+		})
+		next := planner(func(c choices) *draft { return planConnect(w, connectTask{zones: rest, input: m.to.input}, c) }).unasked()
+		if next == nil || len(next.moves) > 0 || !r.has(next.touched()) {
+			continue // They stay silent, and people can resume the music.
+		}
+		another := r.runner()
+		another.watch(next, nil)
+		if another.run(ctx, next.steps) != nil {
+			return
+		}
+		route := another.conclude(ctx, next).Route
+		if len(route.ZoneIDs) == 0 {
+			continue
+		}
+		route.Restart = true
+		result.Moves = append(result.Moves, Move{From: m.from.receiver, Route: *route})
+		result.Ended = remove(result.Ended, m.from.receiver)
+		for _, id := range route.ZoneIDs {
+			delete(r.missed, id)
+		}
+	}
+}
+
+// settled reads the claimed receivers until all zones hear what they should, or for a moment at most. The first of the leads
+// is that of the route.
+func (r *runner) settled(ctx context.Context, expected map[string]source, leads []string) *world {
 	h := r.h
 	for begin := h.now(); ; {
 		h.refresh(context.WithoutCancel(ctx), r.awake(), 0, h.pace.power)
 		w := h.snapshot()
+		if slices.ContainsFunc(leads, func(id string) bool { return r.takenIn(w, id) }) {
+			return w // The others wait for nothing.
+		}
 		done := true
 		for id, s := range expected {
-			if owner, z := w.zone(id); z != nil && r.failed[id] == "" && r.failed[lead] == "" && w.source(owner, z) != s {
+			if owner, z := w.zone(id); z != nil && r.failed[id] == "" && r.failed[leads[0]] == "" && w.source(owner, z) != s && !r.takenIn(w, id) {
 				done = false
 			}
 		}

@@ -127,6 +127,13 @@ func (s *Saved) grow(more Saved) bool {
 	return len(s.Zones) > known
 }
 
+// forget leaves out zones. It reports whether s had any of them. Others can still use the old list.
+func (s *Saved) forget(zones []string) bool {
+	known := len(s.Zones)
+	s.Zones = slices.DeleteFunc(slices.Clone(s.Zones), func(z SavedZone) bool { return slices.Contains(zones, z.ID) })
+	return len(s.Zones) < known
+}
+
 func (s *Saved) growParty(p SavedParty) {
 	if !slices.ContainsFunc(s.Parties, func(old SavedParty) bool { return old.ReceiverID == p.ReceiverID }) {
 		s.Parties = append(s.Parties, p)

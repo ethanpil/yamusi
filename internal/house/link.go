@@ -33,12 +33,13 @@ func (r *runner) link(ctx context.Context, s step) {
 	var clients []joining
 	for _, j := range s.joins {
 		if d, err := r.h.find(j.receiver); err == nil {
-			if zones := r.fine(d, j.zones); len(zones) > 0 {
+			zones := slices.DeleteFunc(r.fine(d, j.zones), func(key string) bool { return r.takenNow(ctx, d, key) })
+			if len(zones) > 0 {
 				clients = append(clients, joining{d, strings.Join(r.addresses([]string{d.id}), ""), zones, j.followers})
 			}
 		}
 	}
-	if len(r.fine(leader, s.zones)) == 0 || len(clients) == 0 {
+	if len(r.fine(leader, s.zones)) == 0 || len(clients) == 0 || r.takenNow(ctx, leader, s.zones[0]) {
 		return // Nothing to follow, or nobody to follow it.
 	}
 	group := r.groupOf(leader)

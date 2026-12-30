@@ -4,6 +4,10 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net/netip"
+	"slices"
+	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -245,6 +249,37 @@ func TestLateReport(t *testing.T) {
 	}
 }
 
+// TestErrorOvertakesAnAnswer: a look can still wait for its last answers when the music fails. Its first one says "play".
+func TestErrorOvertakesAnAnswer(t *testing.T) {
+	l := newLab(t, labOptions{}, sim.RXS602)
+	l.stop() // The test does all looks itself.
+	d, err := l.find(l.id("a"))
+	must(t, err)
+	d.online = true
+	look := func() live {
+		playing := &yxc.PlayInfo{Input: yxc.InputServer, Playback: yxc.PlaybackPlay}
+		return live{zones: d.live.zones, funcs: d.live.funcs, dist: d.live.dist, play: playing, playAsked: l.now(), playAt: l.now()}
+	}
+	problem := yxc.PlayErrorUnavailable
+	for name, keep := range map[string]func(next live){
+		"player":     func(next live) { l.keepPlayer(d, next) },
+		"everything": func(next live) { l.keep(d, next, next.playAsked) },
+	} {
+		slow := look()
+		time.Sleep(time.Millisecond)
+		l.handleEvent(netip.Addr{}, &yxc.Event{DeviceID: d.id, NetUSB: &yxc.NetUSBEvent{PlayError: &problem}})
+		keep(slow)
+		if d.live.playError == "" {
+			t.Errorf("%s: the error is lost", name)
+		}
+		time.Sleep(time.Millisecond)
+		keep(look())
+		if d.live.playError != "" {
+			t.Errorf("%s: it plays again, but the error stays", name)
+		}
+	}
+}
+
 func TestOwnsNothingAfterAFailure(t *testing.T) {
 	p := quick
 	p.react = 300 * time.Millisecond
@@ -334,4 +369,140 @@ func TestStopStaysSilent(t *testing.T) {
 	must(t, err)
 	l.eventually("it has its input back", func() bool { return l.zone("b.main").Input == "net_radio" })
 	l.wantHears("", "b.main")
+}
+
+// TestRemoteDuringAnAction: zones that nobody selected can be part of a plan so that their music goes on. Somebody can
+// choose something else there after the plan was made.
+func TestRemoteDuringAnAction(t *testing.T) {
+	av1 := func(l *lab, zone string) {
+		name, key, _ := strings.Cut(zone, ".")
+		l.sims[name].SetInputByRemote(key, "av1")
+	}
+	off := func(l *lab, zone string) {
+		name, key, _ := strings.Cut(zone, ".")
+		l.sims[name].SetPowerByRemote(key, false)
+	}
+	for name, test := range map[string]struct {
+		press func(l *lab, zone string)
+		// switched is the zone in which somebody does that, and rest the one that goes on.
+		switched, rest string
+		hears          string
+		// late presses while yamusi works: as soon as a receiver got a request. Otherwise, that happens right before the first one.
+		receiver, late string
+	}{
+		"the new leader":                    {av1, "a.main", "c.main", "input:av1", "", ""},
+		"the new leader, after a step":      {av1, "a.main", "c.main", "input:av1", "a", "dist/setClientInfo"},
+		"the new leader, before the link":   {av1, "a.main", "c.main", "input:av1", "a", "main/setInput"},
+		"the new leader is off before that": {off, "a.main", "c.main", "", "a", "main/setInput"},
+		"a client":                          {av1, "c.main", "a.main", "input:av1", "", ""},
+		"a client is turned off":            {off, "c.main", "a.main", "", "", ""},
+		"a client, after a step":            {av1, "c.main", "a.main", "input:av1", "b", "dist/stopDistribution"},
+		"turned off, after a step":          {off, "c.main", "a.main", "", "b", "dist/stopDistribution"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel() // They mostly wait.
+			l := newLab(t, labOptions{}, sim.RXA6A, sim.RXS602, sim.RXS602)
+			l.play("song", ConnectRequest{ZoneIDs: l.ids("b.main", "a.main", "c.main"), ReceiverID: l.id("b")})
+			l.wantHears("song", "b.main", "a.main", "c.main")
+			req := ConnectRequest{ZoneIDs: l.ids("b.main"), Input: "hdmi1"}
+			var pressing sync.WaitGroup
+			press := sync.OnceFunc(func() {
+				if test.late == "" {
+					test.press(l, test.switched)
+					return
+				}
+				l.sims[test.receiver].ForgetCalls()
+				for _, r := range l.sims {
+					r.ChangeQuirks(func(q *sim.Quirks) { q.Delay = 100 * time.Millisecond }) // Or the press comes too late.
+				}
+				pressing.Go(func() {
+					for len(l.sims[test.receiver].CallsTo(test.late)) == 0 && t.Context().Err() == nil {
+						time.Sleep(time.Millisecond)
+					}
+					test.press(l, test.switched)
+				})
+			})
+			var before Saved
+			atOnce := false
+			req.Before = func(now Saved) {
+				before = now
+				press() // The plan is made, but nothing was done yet.
+				known := !slices.ContainsFunc(now.Zones, func(z SavedZone) bool { return z.ID == l.id(test.switched) })
+				atOnce = atOnce || known && len(l.sims["b"].CallsTo("dist/stopDistribution")) == 0
+			}
+			t.Cleanup(pressing.Wait)
+			result, err := l.Connect(t.Context(), req)
+			must(t, err)
+			if len(result.Failed) > 0 {
+				t.Errorf("problems for people: %+v", result.Failed)
+			}
+			if test.late == "" && !atOnce {
+				t.Error("yamusi began to change receivers with an old plan")
+			}
+			for _, m := range result.Moves {
+				l.start("song", &Result{Route: &m.Route})
+			}
+			l.wantHears("song", test.rest)
+			l.wantHears("input:hdmi1", "b.main")
+			l.wantHears(test.hears, test.switched)
+			l.wantPolite()
+
+			// It also stays when the zones go back, such as after an announcement.
+			var zones []string
+			for _, z := range result.Before.Zones {
+				zones = append(zones, z.ID)
+			}
+			if len(before.Zones) != len(zones) {
+				t.Errorf("the caller has %d zones to put back, want %q", len(before.Zones), l.short(zones))
+			}
+			since := l.Save(zones)
+			_, err = l.Restore(t.Context(), RestoreRequest{To: result.Before, Since: &since, Music: l.ids("b")})
+			must(t, err)
+			if z := l.zone(test.switched); z.Hears != test.hears || z.On != (test.hears != "") {
+				t.Errorf("%s hears %q and on is %v, although somebody chose something else", test.switched, z.Hears, z.On)
+			}
+		})
+	}
+}
+
+// TestProblemIsNobodysChoice: a zone that nobody selected gets its own input back when linking fails. Yamusi did that, so
+// the zone still goes back to its music later.
+func TestProblemIsNobodysChoice(t *testing.T) {
+	l := newLab(t, labOptions{}, sim.RXA6A, sim.RXS602, sim.RXS602)
+	l.sims["c"].SetInputByRemote("main", "av1")
+	l.sims["a"].SetInputByRemote("main", "av1")
+	l.play("song", ConnectRequest{ZoneIDs: l.ids("b.main", "a.main", "c.main"), ReceiverID: l.id("b")})
+	l.wantHears("song", "b.main", "a.main", "c.main")
+	req := ConnectRequest{ZoneIDs: l.ids("b.main"), Input: "hdmi1"}
+	req.Before = func(Saved) {
+		for _, name := range []string{"a", "c"} {
+			l.sims[name].Refuse("dist/startDistribution", yxc.CodeInternalError, -1)
+		}
+	}
+	result, err := l.Connect(t.Context(), req)
+	must(t, err)
+	if len(result.Failed) == 0 || len(result.Before.Zones) != 3 {
+		t.Errorf("failed %+v, and %d zones to put back, want 3", result.Failed, len(result.Before.Zones))
+	}
+}
+
+// TestLinkStaysForOthers: a zone on HDMI goes on when Main leaves that input, and needs no change for that. So the receiver
+// stays in its group, or the zone that follows would fall silent for a moment.
+func TestLinkStaysForOthers(t *testing.T) {
+	l := newLab(t, labOptions{}, sim.RXA6A, sim.RXS602)
+	l.sims["a"].SetInputByRemote("main", "hdmi1")
+	l.sims["a"].SetInputByRemote("zone4", "hdmi1")
+	l.play("song", ConnectRequest{ZoneIDs: l.ids("b.main", "a.zone3"), ReceiverID: l.id("b")})
+	l.wantHears("song", "b.main", "a.zone3")
+	l.sims["a"].ForgetCalls()
+	result, err := l.Connect(t.Context(), ConnectRequest{ZoneIDs: l.ids("a.main", "b.main"), Keep: l.id("b")})
+	must(t, err)
+	if result.Route.Restart {
+		t.Error("the music starts again")
+	}
+	if calls := l.sims["a"].CallsTo("dist/setClientInfo"); len(calls) > 0 {
+		t.Errorf("the group was built again: %+v", calls)
+	}
+	l.wantHears("song", "a.main", "a.zone3", "b.main")
+	l.wantHears("input:hdmi1", "a.zone4")
 }

@@ -198,6 +198,28 @@ func TestRemoteInputWhileStarting(t *testing.T) {
 	}
 }
 
+// TestGroupEndsBeforeItsLeader: whoever reads the leader while somebody turns it off can see that the group is gone, but the
+// zone still on. The other zone goes on all the same.
+func TestGroupEndsBeforeItsLeader(t *testing.T) {
+	l := newLab(t, labOptions{}, sim.RXS602, sim.RXS602)
+	id := l.play("one", "a.main", "b.main").StreamID
+	l.wantState(id, model.StatePlaying, "one")
+	l.mu.Lock()
+	s := l.find(id)
+	leader, other := "a", "b"
+	if s.route.LeaderZoneID != l.id("a.main") {
+		leader, other = other, leader
+	}
+	s.miss(l.id(other+".main"), l.now())
+	l.setZones(s, l.ids(leader+".main"))
+	l.sims[leader].SetPowerByRemote("main", false)
+	l.mu.Unlock()
+	l.eventually("the music goes on in the other zone", func() bool {
+		return l.song(l.zone(other+".main").Hears) == "one" && !l.zone(leader+".main").On
+	})
+	l.wantState(id, model.StatePlaying, "one")
+}
+
 func TestReceiverGoesOffline(t *testing.T) {
 	t.Run("and comes back", func(t *testing.T) {
 		l := newLab(t, labOptions{songs: []float64{4000, 400}, pace: func(p *pace) { p.grace = 20 * time.Second }}, sim.RXS602)

@@ -91,6 +91,7 @@ Dependencies point downward only. `house` never imports `player`. Features never
    `model.Conflict`.
 1. The steps run, at the same time for different receivers. A zone that fails is left out, and
    the rest goes on. If yamusi woke it, it is turned off again, because its old input could make a sound.
+   If somebody chooses something else with the remote in a zone that nobody selected, that zone isn't part of this anymore.
 1. The house looks at what came of it and returns a `house.Route`. `player` starts the music there.
 
 A newer action for the same zones ends an older one, but only between steps, so no group stays half

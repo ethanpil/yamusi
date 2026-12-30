@@ -121,10 +121,9 @@ func (h *House) keepPlayer(d *device, next live) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	old := d.live
-	d.live.play, d.live.playAt, d.live.media = next.play, next.playAt, next.media
-	if next.play.Playback == yxc.PlaybackPlay {
-		d.live.playError = ""
-	}
+	next.keepError(old)
+	d.live.play, d.live.playAt, d.live.playAsked, d.live.media = next.play, next.playAt, next.playAsked, next.media
+	d.live.playError, d.live.playErrorAt = next.playError, next.playErrorAt
 	if !d.live.like(old) {
 		h.changed()
 	}
@@ -349,7 +348,7 @@ func (h *House) handleEvent(from netip.Addr, event *yxc.Event) {
 	if n := event.NetUSB; n != nil {
 		d.due.play = d.due.play || n.PlayInfoUpdated
 		if n.PlayError != nil && *n.PlayError != yxc.PlayErrorNone {
-			d.live.playError = n.PlayError.String()
+			d.live.playError, d.live.playErrorAt = n.PlayError.String(), h.now()
 			d.due.play = true
 			h.changed()
 		}

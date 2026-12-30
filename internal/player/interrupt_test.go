@@ -17,6 +17,7 @@ import (
 	"github.com/ethanpil/yamusi/internal/media"
 	"github.com/ethanpil/yamusi/internal/model"
 	"github.com/ethanpil/yamusi/internal/musiccast/sim"
+	"github.com/ethanpil/yamusi/internal/musiccast/yxc"
 	"github.com/ethanpil/yamusi/internal/store"
 )
 
@@ -303,6 +304,29 @@ func TestInterruptNoticesALateRemote(t *testing.T) {
 	}
 }
 
+// A leader that somebody turns off can stop first. Nobody wanted silence in the other zone, so its music comes back.
+func TestInterruptedLeaderStopsBeforeItIsOff(t *testing.T) {
+	l := newLab(t, labOptions{songs: []float64{4000, 100}}, sim.RXS602, sim.RXS602)
+	first := map[string]string{"a": l.play("one", "a.main").StreamID, "b": l.play("one", "b.main").StreamID}
+	s := l.interrupt(l.interruption(100*time.Second, "a.main", "b.main"))
+	l.wantHears("two", "a.main", "b.main")
+	l.wantState(s.StreamID, model.StatePlaying, "Dinner")
+	leader, other := "a", "b"
+	if len(l.sims["b"].CallsTo("dist/startDistribution")) > 0 {
+		leader, other = other, leader
+	}
+	l.sims[leader].PressByRemote(yxc.PlaybackStop)
+	l.wantState(s.StreamID, model.StatePaused, "Dinner")
+	time.Sleep(5 * l.pace.loading)
+	l.sims[leader].SetPowerByRemote("main", false)
+	l.wantDone(s, true)
+	l.wantHears("one", other+".main")
+	l.wantState(first[other], model.StatePlaying, "one")
+	if l.zone(leader + ".main").On {
+		t.Error("the leader is on again")
+	}
+}
+
 func TestPausedInterruption(t *testing.T) {
 	l := newLab(t, labOptions{songs: []float64{4000, 4000}}, sim.RXS602)
 	first := l.play("one", "a.main")
@@ -557,6 +581,27 @@ func TestInterruptionPutsPartyModeBack(t *testing.T) {
 	}
 	l.wantDone(said, true)
 	l.wantHears("one", "a.main", "a.zone2", "a.zone3", "b.main")
+	if !l.sims["a"].State().PartyMode {
+		t.Error("party mode is off")
+	}
+}
+
+// Main hears another receiver's tuner before. During the announcement, a zone joins, and somebody presses the party key, so
+// more zones follow. The tuner comes back all the same, and party mode stays.
+func TestInterruptionOfALinkedTunerWithNewListeners(t *testing.T) {
+	l := newLab(t, labOptions{songs: []float64{4000, 80}}, sim.RXA6A, sim.RXS602, sim.RXS602)
+	_, err := l.house.Connect(t.Context(), house.ConnectRequest{ZoneIDs: l.ids("a.main", "b.main"), Input: "tuner", ReceiverID: l.id("b")})
+	must(t, err)
+	l.wantHears("input:tuner", "a.main", "b.main")
+	said := l.interrupt(l.interruption(80*time.Second, "a.main", "b.main"))
+	l.wantHears("two", "a.main", "b.main")
+	_, err = l.Join(t.Context(), JoinRequest{StreamID: said.StreamID, ZoneIDs: l.ids("c.main")})
+	must(t, err)
+	l.sims["a"].SetPartyModeByRemote(true)
+	l.wantHears("two", "a.zone2", "a.zone3")
+	l.wantDone(said, true)
+	l.wantHears("input:tuner", "a.main", "a.zone2", "a.zone3", "b.main")
+	l.wantHears("", "c.main")
 	if !l.sims["a"].State().PartyMode {
 		t.Error("party mode is off")
 	}

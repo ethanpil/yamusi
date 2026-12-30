@@ -139,6 +139,13 @@ func (a *action) claim(ids []string) (grew bool, err error) {
 	return true, nil
 }
 
+// has reports whether an action has claimed all of the receivers.
+func (a *action) has(ids []string) bool {
+	return !slices.ContainsFunc(ids, func(id string) bool {
+		return !slices.ContainsFunc(a.claimed, func(d *device) bool { return d.id == id })
+	})
+}
+
 // survey claims the receivers of the zones, with all that are linked to them, and returns a current picture.
 func (a *action) survey(zones []string) (*world, error) {
 	var ids []string

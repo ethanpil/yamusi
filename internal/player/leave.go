@@ -112,7 +112,13 @@ func (p *Player) listeners(zones []string, known []house.Listener) []house.Liste
 // that they got the music from was switched. why says in a few words what happened to one of the others.
 func (p *Player) remaining(s *stream, o house.Observation) (stay []string, why string) {
 	hears := o.Online && o.Input == yxc.InputServer
-	for _, id := range s.route.ZoneIDs {
+	zones := s.route.ZoneIDs
+	for id, lost := range s.lost { // The group can end a moment before the leader's zone looks off.
+		if p.now().Sub(lost.since) < leavesSoon {
+			zones = union(zones, []string{id})
+		}
+	}
+	for _, id := range zones {
 		if hears && slices.Contains(o.ZoneIDs, id) {
 			stay = append(stay, id)
 			continue

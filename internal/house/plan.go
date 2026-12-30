@@ -371,7 +371,7 @@ func (d *draft) route(zones []string, input, lead string, fresh bool) (reached [
 		d.lost = append(d.lost, zoneID(r, key))
 	}
 
-	if len(clients) > 0 || !d.sendsOther(r, zones, input) {
+	if len(clients) > 0 || !d.linkedForOthers(r, zones, input) {
 		d.freeForGroup(r, leadKey, clients)
 	}
 	d.wake(r, own)
@@ -400,9 +400,14 @@ func canLink(leader *receiver, zoneKey, input string, client *receiver) bool {
 		leader.features.Distribution.CanLead(&client.features.Distribution)
 }
 
-// sendsOther reports whether a receiver leads a group with a zone that isn't selected and goes on with what it plays while
-// the selected ones hear an input. That group is in nobody's way.
-func (d *draft) sendsOther(r *receiver, zones []string, input string) bool {
+// linkedForOthers reports whether a receiver leads or follows a group with a zone that isn't selected and goes on with
+// what it plays while the selected ones hear an input. That group is in nobody's way.
+func (d *draft) linkedForOthers(r *receiver, zones []string, input string) bool {
+	if r.link.role == yxc.RoleClient {
+		return !r.isNetwork(input) && slices.ContainsFunc(r.zones, func(z zone) bool {
+			return z.input == yxc.InputMCLink && !r.inParty(&z) && !slices.Contains(zones, z.id) && d.sound(r, &z) != (source{})
+		})
+	}
 	if r.link.role != yxc.RoleServer {
 		return false
 	}

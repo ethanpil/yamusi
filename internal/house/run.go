@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/ethanpil/yamusi/internal/musiccast/upnp"
@@ -24,6 +25,8 @@ type runner struct {
 	late []string
 	// quiet is an input that must not begin to play by itself.
 	quiet string
+	// usual are the inputs that zones can have before and during the plan, by zone ID. See watch.
+	usual map[string][]string
 }
 
 func (a *action) runner() *runner {
@@ -95,6 +98,85 @@ func (r *runner) step(ctx context.Context, s step) {
 			r.h.log.Warn("couldn't stop the music", "receiver", d.id, "error", err)
 		}
 	}
+}
+
+// watch looks after the zones that nobody selected, and that the plan changes only so that they go on. Somebody can choose
+// something else there after the plan was made, and that counts.
+func (r *runner) watch(d *draft, selected []string) {
+	r.usual = map[string][]string{}
+	w := d.before.clone()
+	unknown := w.zoneIDs(func(_ *receiver, z *zone) bool { return z.input == "" || z.guessed })
+	note := func() {
+		for _, owner := range w.receivers {
+			for i := range owner.zones {
+				z := &owner.zones[i]
+				r.usual[z.id] = add(r.usual[z.id], z.input)
+				if !z.on || owner.inParty(z) { // Receivers report Main's input in party mode.
+					unknown = add(unknown, z.id)
+				}
+			}
+		}
+	}
+	note()
+	for _, s := range d.steps {
+		w.apply(s)
+		note()
+	}
+	for _, id := range union(selected, unknown) {
+		delete(r.usual, id)
+	}
+}
+
+// taken reports whether somebody turned a zone off or chose something else there that isn't from the plan.
+func (r *runner) taken(id string, on bool, input string) bool {
+	usual, watched := r.usual[id]
+	return watched && !(on && slices.Contains(usual, input))
+}
+
+func (r *runner) takenIn(w *world, id string) bool {
+	_, z := w.zone(id)
+	return z != nil && r.taken(id, z.on, z.input)
+}
+
+// takenZones lists the zones where that happened. What yamusi did itself after a problem doesn't count.
+func (r *runner) takenZones(w *world) []string {
+	return w.zoneIDs(func(_ *receiver, z *zone) bool { return r.failed[z.id] == "" && r.taken(z.id, z.on, z.input) })
+}
+
+// takenAlready looks at the zones that the steps will change, right before the first one.
+func (r *runner) takenAlready(ctx context.Context, steps []step) bool {
+	zones := map[string][]string{}
+	for _, s := range steps {
+		if s.kind == stepInput || s.kind == stepLink {
+			zones[s.receiver] = union(zones[s.receiver], s.zones)
+		}
+		for _, j := range s.joins {
+			zones[j.receiver] = union(zones[j.receiver], j.zones)
+		}
+	}
+	var taken atomic.Bool
+	var running sync.WaitGroup
+	for id, keys := range zones {
+		if d, err := r.h.find(id); err == nil {
+			running.Go(func() {
+				if slices.ContainsFunc(keys, func(key string) bool { return r.takenNow(ctx, d, key) }) {
+					taken.Store(true)
+				}
+			})
+		}
+	}
+	running.Wait()
+	return taken.Load()
+}
+
+// takenNow is taken after a look at the zone.
+func (r *runner) takenNow(ctx context.Context, d *device, key string) bool {
+	id := d.id + "." + key
+	if _, watched := r.usual[id]; !watched || r.h.look(ctx, d, key) != nil || !r.takenIn(r.h.snapshot(), id) {
+		return false
+	}
+	r.h.log.Info("somebody chose something else in a zone", "receiver", d.id, "zone", key)
+	return true
 }
 
 // fine returns the zones without problems so far.
@@ -192,7 +274,8 @@ func (h *House) setPower(ctx context.Context, d *device, key string, on bool) er
 	})
 }
 
-// input selects an input and checks that it stays. If it isn't quiet, the receiver may go on with what it last played.
+// input selects an input and checks that it stays, unless somebody chose something else in a zone that nobody selected. If
+// it isn't quiet, the receiver may go on with what it last played.
 func (r *runner) input(ctx context.Context, d *device, key, input string, quiet bool) error {
 	mode := ""
 	if quiet || input == yxc.InputServer || input == yxc.InputMCLink || input == r.quiet {
@@ -200,13 +283,18 @@ func (r *runner) input(ctx context.Context, d *device, key, input string, quiet 
 	}
 	var err error
 	for range 2 {
+		if r.takenNow(ctx, d, key) {
+			return nil
+		}
 		err = r.h.insist(ctx, r.h.pace.react, func() error {
 			return r.h.request(ctx, d, func(ctx context.Context, c *yxc.Client) error { return c.SetInput(ctx, key, input, mode) })
 		})
 		if err != nil {
 			return err
 		}
-		err = r.h.await(ctx, d, key, r.h.pace.react/2, func(z *yxc.ZoneStatus) bool { return z.Input == input })
+		err = r.h.await(ctx, d, key, r.h.pace.react/2, func(z *yxc.ZoneStatus) bool {
+			return z.Input == input || r.taken(d.id+"."+key, z.IsOn(), z.Input)
+		})
 		if !errors.Is(err, errNotDone) {
 			return err
 		}

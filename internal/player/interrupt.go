@@ -220,8 +220,11 @@ func (p *Player) hearOut(ctx context.Context, i *interruption, s *stream) (pause
 		}
 		p.mu.Lock()
 		stands, problem := !s.goal.playing && !s.done.playing && s.busy+s.held == 0, s.problem
+		leaves := p.now().Sub(s.stoppedAt) < leavesSoon
 		p.mu.Unlock()
 		switch {
+		case stands && problem == "" && leaves:
+			// Maybe somebody turned off the zone that the others get it from. Then it goes on there.
 		case stands && problem != "":
 			return false, fmt.Errorf("%w: %s", ErrNotHeard, problem)
 		case stands:
