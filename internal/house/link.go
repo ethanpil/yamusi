@@ -86,7 +86,7 @@ func (r *runner) follow(ctx context.Context, leader *device, group string, clien
 			})
 			for _, key := range c.zones {
 				if errs[i] == nil {
-					errs[i] = r.input(ctx, c.device, key, yxc.InputMCLink)
+					errs[i] = r.input(ctx, c.device, key, yxc.InputMCLink, true)
 				}
 			}
 		})
@@ -215,7 +215,7 @@ func (r *runner) giveUpClient(ctx context.Context, c joining, err error) {
 		if z == nil || z.input != yxc.InputMCLink || z.home() == "" {
 			continue
 		}
-		if err := r.input(ctx, c.device, key, z.home()); err != nil {
+		if err := r.input(ctx, c.device, key, z.home(), true); err != nil {
 			r.h.log.Warn("couldn't give a zone its input back", "receiver", c.id, "zone", key, "error", err)
 		}
 	}

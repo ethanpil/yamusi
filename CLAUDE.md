@@ -51,6 +51,8 @@ Self-hosted MusicCast server and controller. Go server with an embedded Svelte a
   zones if one leaves within 2 seconds after the receiver stopped.
 - **Music that goes on without anybody asking uses `ConnectRequest.Unasked`**, or it turns on zones that
   someone just turned off.
+- **Zones go back to earlier inputs quietly** (`step.quiet`). Receivers otherwise go on with the last station there, so
+  "Stop" would start music.
 - **Party mode hides the zones' own inputs**: receivers report Main's instead. What yamusi remembers is a
   guess, so it sets the input again after party mode ends.
 - **The newest request wins by when it arrived**, not by when its songs were found (`Player.arrive`). Otherwise, a

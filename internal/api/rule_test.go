@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -40,7 +41,10 @@ func testTheRule(t *testing.T, more bool, seeds []int, steps int) {
 	if text := os.Getenv("YAMUSI_RULE_SEEDS"); text != "" {
 		from, to, _ := strings.Cut(text, "-")
 		first, _ := strconv.Atoi(from)
-		last, _ := strconv.Atoi(to)
+		last, err := strconv.Atoi(cmp.Or(to, from))
+		if err != nil || last < first {
+			t.Fatalf("YAMUSI_RULE_SEEDS=%q, want a number or a range such as 100-150", text) // Or nothing runs, and it passes.
+		}
 		seeds, steps = nil, 20
 		for seed := first; seed <= last; seed++ {
 			seeds = append(seeds, seed)

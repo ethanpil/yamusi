@@ -79,7 +79,7 @@ func (r *runner) step(ctx context.Context, s step) {
 		r.power(ctx, d, s)
 	case stepInput:
 		for _, key := range r.fine(d, s.zones) {
-			if err := r.input(ctx, d, key, s.input); err != nil {
+			if err := r.input(ctx, d, key, s.input, s.quiet); err != nil {
 				r.fail(d, key, err, "couldn't change its source")
 			}
 		}
@@ -189,10 +189,10 @@ func (h *House) setPower(ctx context.Context, d *device, key string, on bool) er
 	})
 }
 
-// input selects an input and checks that it stays.
-func (r *runner) input(ctx context.Context, d *device, key, input string) error {
+// input selects an input and checks that it stays. If it isn't quiet, the receiver may go on with what it last played.
+func (r *runner) input(ctx context.Context, d *device, key, input string, quiet bool) error {
 	mode := ""
-	if input == yxc.InputServer || input == yxc.InputMCLink || input == r.quiet {
+	if quiet || input == yxc.InputServer || input == yxc.InputMCLink || input == r.quiet {
 		mode = yxc.ModeNoAutoplay // Yamusi sends the music itself, or chooses what to play next.
 	}
 	var err error

@@ -322,3 +322,16 @@ func TestOwnsNothingAfterTheSecondAttempt(t *testing.T) {
 		t.Errorf("owned: %v", w.owned)
 	}
 }
+
+// TestStopStaysSilent: a zone goes back to its earlier input after a link, but not to the station that played there.
+func TestStopStaysSilent(t *testing.T) {
+	l := newLab(t, labOptions{}, sim.RXA6A, sim.RXS602)
+	l.sims["b"].PlayByOtherApp("main", "net_radio", "Night Jazz", 0)
+	l.eventually("the station plays", func() bool { return l.zone("b.main").Input == "net_radio" })
+	zones := l.ids("a.main", "b.main")
+	l.play("one", ConnectRequest{ZoneIDs: zones})
+	_, err := l.Release(t.Context(), ReleaseRequest{ZoneIDs: zones})
+	must(t, err)
+	l.eventually("it has its input back", func() bool { return l.zone("b.main").Input == "net_radio" })
+	l.wantHears("", "b.main")
+}

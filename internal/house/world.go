@@ -284,6 +284,8 @@ type step struct {
 	zones []string
 	on    bool   // stepPower, stepParty
 	input string // stepInput
+	// quiet, for stepInput, keeps a receiver from going on with what it last played on that input.
+	quiet bool
 	// joins are the clients that stepLink adds.
 	joins []join
 	// leaves are the receivers and strangers the addresses that stepUnlink removes. If end is true,

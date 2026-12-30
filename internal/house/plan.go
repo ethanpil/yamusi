@@ -650,7 +650,7 @@ func (d *draft) goHome(r *receiver, leaving []string, off bool) {
 		case z.woken && !off && home != yxc.InputServer:
 			d.turnOff([]string{z.id}) // It was off before the music, and its input could make a sound.
 		default:
-			d.do(step{kind: stepInput, receiver: r.id, zones: []string{z.key}, input: home})
+			d.do(step{kind: stepInput, receiver: r.id, zones: []string{z.key}, input: home, quiet: true})
 		}
 	}
 	for i := range r.zones {
