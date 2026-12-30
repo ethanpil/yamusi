@@ -1,0 +1,518 @@
+package library
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/ethanpil/yamusi/internal/library/deadline"
+	"github.com/ethanpil/yamusi/internal/library/tags"
+	"github.com/ethanpil/yamusi/internal/model"
+	"github.com/ethanpil/yamusi/internal/store"
+)
+
+const (
+	// maxReaders is how many files are open at once. More would only make a hard disk seek.
+	maxReaders = 4
+	// batchFiles are read before they are saved. A directory is kept together up to maxBatchFiles,
+	// because the store keeps an album's ID best when all of it changes at once.
+	batchFiles    = 250
+	maxBatchFiles = 1000
+	// rootLimit is how long a music folder may take to answer at all.
+	rootLimit = 20 * time.Second
+)
+
+// plan is what a scan has to read in one music folder.
+type plan struct {
+	folder model.MusicFolder
+	root   fs.FileInfo
+	files  []store.AudioFile // Without tags.
+}
+
+// scan checks what was requested. It first looks at all the folders, so that a song that was moved
+// from one to another is recognized, and so that the total is known.
+func (s *Service) scan(ctx context.Context, req request) error {
+	visible := req.visible()
+	if visible {
+		s.beginProgress()
+	}
+	if req.everything {
+		s.tried = s.now()
+	}
+	problems, err := s.scanFolders(ctx, req)
+	if err != nil && ctx.Err() != nil {
+		err = context.Cause(ctx) // Tells apart being stopped and being interrupted.
+	}
+	switch {
+	case err == nil, errors.Is(err, errStopped):
+		if req.everything {
+			err = errors.Join(err, s.saveLastScan(ctx))
+		}
+	case errors.Is(err, errInterrupted) || ctx.Err() != nil:
+	default:
+		s.log.Error("the library scan failed", "error", err)
+		problems = append(problems, "The scan failed. Check the server log.")
+	}
+	if visible {
+		s.endProgress(strings.Join(problems, " "))
+	}
+	if s.retagged {
+		s.retagged = false
+		s.onPictures()
+	}
+	s.changed(true)
+	return err
+}
+
+// scanFolders returns what people should know about folders that can't be read.
+func (s *Service) scanFolders(ctx context.Context, req request) (problems []string, err error) {
+	folders, err := s.presentFolders(ctx)
+	if err != nil {
+		return nil, err
+	}
+	roots := s.realRoots(ctx, folders)
+	var plans []plan
+	for _, folder := range folders {
+		want, ok := req.folder(folder.ID)
+		if !ok {
+			continue
+		}
+		p, err := s.look(ctx, folder, want, roots)
+		if away, ok := errors.AsType[*awayError](err); ok {
+			problems = append(problems, away.Reason)
+			err = s.markAway(ctx, folder, away)
+		}
+		if err != nil {
+			return problems, fmt.Errorf("scan %s: %w", folder.Path, err)
+		}
+		if len(p.files) > 0 {
+			plans = append(plans, p)
+		}
+	}
+	s.report(func(p *model.ScanProgress) {
+		p.Total = p.Checked
+		for _, plan := range plans {
+			p.Total += len(plan.files)
+		}
+	})
+	for _, p := range plans {
+		err := s.readPlan(ctx, p)
+		if away, ok := errors.AsType[*awayError](err); ok {
+			problems = append(problems, away.Reason)
+			err = s.markAway(ctx, p.folder, away)
+		}
+		if err != nil {
+			return problems, fmt.Errorf("scan %s: %w", p.folder.Path, err)
+		}
+	}
+	return problems, s.saveImported(ctx, req)
+}
+
+// look compares a music folder with the library. It updates what needs no reading, and returns the
+// files that do.
+func (s *Service) look(ctx context.Context, folder model.MusicFolder, want folderRequest, roots []string) (plan, error) {
+	root, err := s.openRoot(ctx, folder.Path)
+	if err != nil {
+		return plan{}, err
+	}
+	w := &walk{
+		root: folder.Path, roots: roots, listDir: s.listDir,
+		unknown: map[string]bool{}, dirs: map[string]dirState{},
+	}
+	if s.watch != nil {
+		s.watch.follow(folder.ID, folder.Path)
+		w.before = s.watch.add
+	}
+	known, gone, err := s.walkFolder(ctx, w, folder, want)
+	if err != nil {
+		return plan{}, err
+	}
+	// A share can disconnect during the walk, which looks as if every song was deleted.
+	if now, err := s.openRoot(ctx, folder.Path); err != nil {
+		return plan{}, err
+	} else if !os.SameFile(root, now) {
+		return plan{}, away(root, nil, "%s was disconnected during the scan. Check the share.", folder.Path)
+	}
+	if err := s.markBack(ctx, folder); err != nil {
+		return plan{}, err
+	}
+	s.logUnreadable(folder, w)
+
+	files, returned := s.compare(folder, want, w.files, known)
+	if err := s.store.SetTracksMissing(ctx, gone, true); err != nil {
+		return plan{}, err
+	}
+	if err := s.store.SetTracksMissing(ctx, returned, false); err != nil {
+		return plan{}, err
+	}
+	s.report(func(p *model.ScanProgress) {
+		p.Checked += len(w.files) - len(files)
+		p.Removed += len(gone)
+		p.Added += len(returned)
+	})
+	if len(gone)+len(returned) > 0 {
+		s.changed(false)
+	}
+	return plan{folder, root, files}, nil
+}
+
+// walkFolder walks what was asked for, and returns the songs that the library knows there, and the
+// track IDs of those that are gone.
+func (s *Service) walkFolder(ctx context.Context, w *walk, folder model.MusicFolder, want folderRequest) (known map[string]store.KnownFile, gone []string, err error) {
+	directories := want.directories
+	if want.whole {
+		directories = map[string]map[string]bool{"": nil}
+		err = w.all(ctx)
+	} else {
+		for dir, children := range directories {
+			if err = w.some(ctx, dir, children); err != nil {
+				break
+			}
+		}
+	}
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, nil, context.Cause(ctx)
+		}
+		return nil, nil, rootProblem(folder.Path, err)
+	}
+
+	found := make(map[string]bool, len(w.files))
+	for _, f := range w.files {
+		found[f.path] = true
+	}
+	known = map[string]store.KnownFile{}
+	for dir := range directories {
+		files, err := s.store.KnownFiles(ctx, folder.ID, dir)
+		if err != nil {
+			return nil, nil, err
+		}
+		if dir == "" && emptied(w, files) {
+			root, _ := s.openRoot(ctx, folder.Path) // Only to notice later that it changed.
+			return nil, nil, away(root, nil, "%s is empty. Check that the share is connected.", folder.Path)
+		}
+		for song, file := range files {
+			known[song] = file
+			if !file.Missing && !found[song] && w.gone(song, dir) {
+				gone = append(gone, file.TrackID)
+			}
+		}
+	}
+	return known, tidyIDs(gone), nil
+}
+
+// tidyIDs removes repeated track IDs and puts them in the order in which they were given out. That
+// keeps the songs of an album together, so that the store doesn't count each album many times.
+func tidyIDs(ids []string) []string {
+	slices.SortFunc(ids, func(a, b string) int { return cmp.Or(cmp.Compare(len(a), len(b)), cmp.Compare(a, b)) })
+	return slices.Compact(ids)
+}
+
+// emptied reports whether a music folder that had songs suddenly holds nothing. That is what the
+// empty directory under a disconnected share looks like, so it must not count as deleting
+// everything.
+func emptied(w *walk, known map[string]store.KnownFile) bool {
+	if len(w.files) > 0 || len(w.unknown) > 0 {
+		return false
+	}
+	for dir, state := range w.dirs {
+		// Directories that the walk didn't enter or couldn't read may well hold songs.
+		if state != read && dir != "" {
+			return false
+		}
+	}
+	for _, file := range known {
+		if !file.Missing {
+			return true
+		}
+	}
+	return false
+}
+
+// compare returns the files to read, and the track IDs of missing songs that are back unchanged.
+func (s *Service) compare(folder model.MusicFolder, want folderRequest, found []foundFile, known map[string]store.KnownFile) (files []store.AudioFile, returned []string) {
+	rejects := s.rejects[folder.ID]
+	kept := map[string]stamp{}
+	seen := make(map[string]bool, len(found))
+	for _, f := range found {
+		if seen[f.path] {
+			continue // Requests for a directory and its parent overlap.
+		}
+		seen[f.path] = true
+		if rejected, ok := rejects[f.path]; ok && rejected.equal(f.stamp) {
+			kept[f.path] = rejected
+			continue
+		}
+		have, ok := known[f.path]
+		if !ok || !f.equal(stamp{have.Size, have.ModTime}) {
+			files = append(files, store.AudioFile{Path: f.path, Size: f.size, ModTime: f.modTime})
+		} else if have.Missing {
+			returned = append(returned, have.TrackID)
+		}
+	}
+	if want.whole {
+		s.rejects[folder.ID] = kept // Forgets the files that are gone.
+	}
+	// Sorting by path alone would mix the songs of a directory with those of its subdirectories.
+	slices.SortFunc(files, func(a, b store.AudioFile) int {
+		return cmp.Or(cmp.Compare(path.Dir(a.Path), path.Dir(b.Path)), cmp.Compare(a.Path, b.Path))
+	})
+	return files, returned
+}
+
+// readPlan reads the tags of new and changed files, and saves them in batches.
+func (s *Service) readPlan(ctx context.Context, p plan) error {
+	importing, err := s.importing(ctx, p.folder.ID)
+	if err != nil {
+		return err
+	}
+	unread := 0
+	for files := p.files; len(files) > 0; {
+		n := batchEnd(files)
+		songs, failed := s.readBatch(ctx, p.folder, files[:n])
+		if ctx.Err() != nil {
+			return context.Cause(ctx)
+		}
+		if failed {
+			if err := s.stillThere(ctx, p); err != nil {
+				return err
+			}
+		}
+		if importing {
+			s.dateByFile(songs)
+		}
+		result, err := s.store.SaveTracks(ctx, p.folder.ID, songs)
+		s.report(func(sp *model.ScanProgress) {
+			sp.Added += result.Added
+			sp.Updated += result.Updated
+			// A moved song was counted as removed, but it is still there.
+			sp.Removed = max(sp.Removed-result.Moved, 0)
+			sp.Updated += result.Moved
+		})
+		if err != nil {
+			return err
+		}
+		s.retagged = s.retagged || result.Updated > 0
+		if len(songs) > 0 {
+			s.changed(false)
+		}
+		unread += n - len(songs)
+		files = files[n:]
+	}
+	if unread > 0 {
+		s.log.Warn("some songs can't be read. Set the log level to debug to see which", "folder", p.folder.Path, "files", unread)
+	}
+	return nil
+}
+
+// batchEnd returns how many files to read next, following the store's own rule.
+func batchEnd(files []store.AudioFile) int {
+	n := min(batchFiles, len(files))
+	for n < len(files) && n < maxBatchFiles && path.Dir(files[n].Path) == path.Dir(files[n-1].Path) {
+		n++
+	}
+	return n
+}
+
+// readBatch returns the files that could be read, with their tags. It reports whether one of the
+// others couldn't even be opened.
+func (s *Service) readBatch(ctx context.Context, folder model.MusicFolder, files []store.AudioFile) (songs []store.AudioFile, failed bool) {
+	errs := make([]error, len(files))
+	next := make(chan int)
+	var readers sync.WaitGroup
+	for range min(maxReaders, runtime.NumCPU()+1) {
+		readers.Go(func() {
+			for i := range next {
+				errs[i] = s.readFile(ctx, folder, &files[i])
+				s.report(func(p *model.ScanProgress) { p.Checked++ })
+			}
+		})
+	}
+	for i := range files {
+		if ctx.Err() != nil {
+			break
+		}
+		next <- i
+	}
+	close(next)
+	readers.Wait()
+
+	for i, err := range errs {
+		switch {
+		case err == nil:
+			songs = append(songs, files[i])
+		case errors.Is(err, tags.ErrUnreadable):
+			s.reject(folder.ID, files[i])
+			s.log.Debug("skipped a damaged song", "error", err)
+		default:
+			failed = true
+			s.log.Debug("couldn't open a song", "error", err)
+		}
+	}
+	return songs, failed
+}
+
+func (s *Service) readFile(ctx context.Context, folder model.MusicFolder, f *store.AudioFile) error {
+	info, err := s.reader.Read(ctx, filepath.Join(folder.Path, filepath.FromSlash(f.Path)))
+	if err != nil {
+		return err
+	}
+	f.Title, f.Artist, f.AlbumArtist, f.Album = info.Title, info.Artist, info.AlbumArtist, info.Album
+	f.Genres, f.Compilation = info.Genres, info.Compilation
+	f.Year, f.Disc, f.Number = info.Year, info.Disc, info.Number
+	f.Duration, f.Format, f.Bitrate = info.Duration, info.Format, info.Bitrate
+	f.SampleRate, f.BitDepth, f.Channels = info.SampleRate, info.BitDepth, info.Channels
+	f.HasArt = info.HasArt
+	return nil
+}
+
+func (s *Service) reject(folderID string, f store.AudioFile) {
+	if s.rejects[folderID] == nil {
+		s.rejects[folderID] = map[string]stamp{}
+	}
+	s.rejects[folderID][f.Path] = stamp{f.Size, f.ModTime}
+}
+
+// dateByFile makes the first import count the files' own dates as when they were added. Otherwise
+// the whole library would be "recently added".
+func (s *Service) dateByFile(files []store.AudioFile) {
+	now := s.now()
+	for i := range files {
+		if t := files[i].ModTime; t.Before(now) && t.Unix() > 0 {
+			files[i].AddedAt = t
+		}
+	}
+}
+
+// stillThere checks whether the music folder is the same that the scan began with.
+func (s *Service) stillThere(ctx context.Context, p plan) error {
+	now, err := s.openRoot(ctx, p.folder.Path)
+	if err != nil {
+		return err
+	}
+	if !os.SameFile(p.root, now) {
+		return away(p.root, nil, "%s was disconnected during the scan. Check the share.", p.folder.Path)
+	}
+	return nil
+}
+
+// openRoot checks that a music folder can be read at all.
+func (s *Service) openRoot(ctx context.Context, dir string) (fs.FileInfo, error) {
+	info, err := deadline.Do(ctx, rootLimit, func() (fs.FileInfo, error) { return os.Stat(dir) })
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, context.Cause(ctx)
+		}
+		return nil, rootProblem(dir, err)
+	}
+	if !info.IsDir() {
+		return nil, away(info, syscall.ENOTDIR, "%s is a file. Choose a folder instead.", dir)
+	}
+	return info, nil
+}
+
+func (s *Service) logUnreadable(folder model.MusicFolder, w *walk) {
+	var dirs []string
+	for dir, state := range w.dirs {
+		if state == unreadable {
+			dirs = append(dirs, dir)
+		}
+	}
+	if len(dirs) > 0 {
+		slices.Sort(dirs)
+		s.log.Warn("some directories can't be read, so their songs stay as they were. Check the permissions",
+			"folder", folder.Path, "directories", len(dirs), "first", dirs[0])
+	}
+}
+
+// saveLastScan records a scan of everything. It counts even if the scan was stopped, because the
+// one who stopped it doesn't want it to start again right away.
+func (s *Service) saveLastScan(ctx context.Context) error {
+	return s.updateState(ctx, func(state *scanState) { state.LastScan = s.tried })
+}
+
+// importing reports whether the first scan of a music folder isn't complete.
+func (s *Service) importing(ctx context.Context, folderID string) (bool, error) {
+	state, err := scanSetting.Get(ctx, s.store)
+	return !slices.Contains(state.Imported, folderID), err
+}
+
+// saveImported records which music folders are past their first scan. One without songs stays new,
+// because its share may not be connected yet.
+func (s *Service) saveImported(ctx context.Context, req request) error {
+	folders, err := s.presentFolders(ctx)
+	if err != nil {
+		return err
+	}
+	state, err := scanSetting.Get(ctx, s.store)
+	if err != nil {
+		return err
+	}
+	var imported []string
+	for _, folder := range folders {
+		want, _ := req.folder(folder.ID)
+		if want.whole && folder.Available && folder.TrackCount > 0 || slices.Contains(state.Imported, folder.ID) {
+			imported = append(imported, folder.ID)
+		}
+	}
+	if slices.Equal(imported, state.Imported) {
+		return nil
+	}
+	return s.updateState(ctx, func(state *scanState) { state.Imported = imported })
+}
+
+// updateState changes the saved state, even if the scan is being stopped.
+func (s *Service) updateState(ctx context.Context, change func(*scanState)) error {
+	_, err := scanSetting.Update(context.WithoutCancel(ctx), s.store, func(state *scanState) error {
+		change(state)
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("save the state of the library: %w", err)
+	}
+	return nil
+}
+
+func (s *Service) beginProgress() {
+	now := s.now()
+	s.mu.Lock()
+	s.progress = model.ScanProgress{Running: true, StartedAt: &now}
+	p := s.progress
+	s.mu.Unlock()
+	s.onProgress(p)
+}
+
+// report changes the progress, if the scan is one that people see.
+func (s *Service) report(change func(*model.ScanProgress)) {
+	s.mu.Lock()
+	p := s.progress
+	if p.Running {
+		change(&p)
+		s.progress = p
+	}
+	s.mu.Unlock()
+	if p.Running {
+		s.onProgress(p)
+	}
+}
+
+func (s *Service) endProgress(problem string) {
+	now := s.now()
+	s.report(func(p *model.ScanProgress) { p.FinishedAt, p.Error = &now, problem })
+	s.mu.Lock()
+	s.progress.Running = false
+	p := s.progress
+	s.mu.Unlock()
+	s.onProgress(p)
+}

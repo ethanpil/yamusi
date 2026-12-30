@@ -96,6 +96,9 @@ func TestHubSendsScanProgressToNewClients(t *testing.T) {
 		if !found {
 			t.Errorf("messages = %v", *got)
 		}
+		if _, ok := (*got)[0].(model.State); !ok {
+			t.Errorf("the first message is %T, want the state", (*got)[0])
+		}
 		stop()
 		synctest.Wait()
 	})

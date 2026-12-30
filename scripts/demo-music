@@ -1,0 +1,232 @@
+#!/usr/bin/env bash
+# Creates a music folder for trying yamusi and for screenshots: about 40 albums with 300 short songs
+# in many formats. Everything is made up: artists, titles, covers, and the quiet tones themselves.
+# The result is the same each time, apart from FFmpeg's version.
+#
+# Usage: scripts/demo-music DIRECTORY
+#
+# Needs FFmpeg with the usual encoders (libmp3lame, libvorbis, libopus).
+set -euo pipefail
+
+# One album per line:
+# directory | artist | album | year | genre | format | cover | discs | songs per disc
+#
+# A cover is "inside" the songs, in the file "cover.jpg" or "folder.png", or there is "none".
+albums() {
+  cat <<'LIST'
+Copper Fern/Slow Weather|Copper Fern|Slow Weather|2016|Folk|flac|inside|1|9
+Copper Fern/Letters to the Ferryman|Copper Fern|Letters to the Ferryman|2019|Folk|flac|cover.jpg|1|10
+Copper Fern/Almanac|Copper Fern|Almanac|2023|Folk; Acoustic|flac-96|inside|1|8
+Ida Marlowe Quartet/Blue Hour at Kestrel Street|Ida Marlowe Quartet|Blue Hour at Kestrel Street|1961|Jazz|flac-96|cover.jpg|1|6
+Ida Marlowe Quartet/Eleven Umbrellas|Ida Marlowe Quartet|Eleven Umbrellas|1964|Jazz|flac|folder.png|1|7
+Ida Marlowe Quartet/The Lisbon Sessions|Ida Marlowe Quartet|The Lisbon Sessions|1968|Jazz|flac|cover.jpg|2|6
+Tin Cathedral/Tin Cathedral|Tin Cathedral|Tin Cathedral|1994|Rock|mp3|inside|1|10
+Tin Cathedral/Rooftop Republic|Tin Cathedral|Rooftop Republic|1997|Rock|mp3|inside|1|11
+Tin Cathedral/Ghosts of the Ring Road|Tin Cathedral|Ghosts of the Ring Road|2003|Rock; Alternative|mp3|folder.png|1|9
+Juniper Static/Soft Machines for Sleeping|Juniper Static|Soft Machines for Sleeping|2018|Electronic|opus|cover.jpg|1|8
+Juniper Static/Glasshouse|Juniper Static|Glasshouse|2021|Electronic; Ambient|flac-48|inside|1|7
+Juniper Static/Parallel Gardens|Juniper Static|Parallel Gardens|2024|Electronic|flac-48|cover.jpg|1|9
+Oda and the Night Buses/Last Stop, Harbour|Oda and the Night Buses|Last Stop, Harbour|2011|Pop|aac|inside|1|10
+Oda and the Night Buses/Exact Change Only|Oda and the Night Buses|Exact Change Only|2014|Pop|aac|inside|1|9
+Oda and the Night Buses/Window Seat|Oda and the Night Buses|Window Seat|2022|Pop|alac|inside|1|10
+Grandmother Tapes/Kitchen Radio|Grandmother Tapes|Kitchen Radio|2009|Hip-Hop|mp3|inside|1|12
+Grandmother Tapes/Second Helpings|Grandmother Tapes|Second Helpings|2012|Hip-Hop|mp3|cover.jpg|1|10
+Kestrel Union Brass/March of the Allotments|Kestrel Union Brass|March of the Allotments|1978|Brass|mp3|folder.png|1|7
+Kestrel Union Brass/Sunday Best|Kestrel Union Brass|Sunday Best|1983|Brass|mp3|none|1|6
+Søren Falk-Lind/Nordlys|Søren Falk-Lind|Nordlys|2015|Ambient|flac|cover.jpg|1|5
+Søren Falk-Lind/Tidevand|Søren Falk-Lind|Tidevand|2020|Ambient|flac-96|inside|1|6
+真夜中の灯台/海の手紙|真夜中の灯台|海の手紙|2017|J-Pop|flac|inside|1|8
+真夜中の灯台/星をかぞえて|真夜中の灯台|星をかぞえて|2021|J-Pop|aac|inside|1|7
+Marisol Quiroga-Vane/Cartas de Agosto|Marisol Quiroga-Vane|Cartas de Agosto|2006|Latin|vorbis|cover.jpg|1|9
+Marisol Quiroga-Vane/Media Luna|Marisol Quiroga-Vane|Media Luna|2013|Latin|vorbis|folder.png|1|8
+Pallas Kite/Nocturne Drive|Pallas Kite|Nocturne Drive|2019|House|alac|inside|1|6
+Pallas Kite/Nocturne Drive (Remixes)|Pallas Kite|Nocturne Drive (Remixes)|2020|House|alac|inside|1|5
+Low Tide Rodeo/Saltwater Boots|Low Tide Rodeo|Saltwater Boots|1987|Country|mp3|cover.jpg|1|8
+Low Tide Rodeo/Forty Miles of Fence|Low Tide Rodeo|Forty Miles of Fence|1991|Country|flac|cover.jpg|1|8
+The Velvet Harbourmasters/Lanterns Out|The Velvet Harbourmasters|Lanterns Out|1972|Soul|flac|cover.jpg|1|7
+The Velvet Harbourmasters/Everybody's Lighthouse|The Velvet Harbourmasters|Everybody's Lighthouse|1975|Soul|flac|folder.png|1|8
+Bex Calloway-Ruiz/Unsent|Bex Calloway-Ruiz|Unsent|2025|Pop|aac|inside|1|9
+Classical/Théodore Amblard/Preludes for a Quiet House|Théodore Amblard|Preludes for a Quiet House|1999|Classical|flac-96|cover.jpg|2|6
+Classical/Théodore Amblard/Four Winter Suites|Théodore Amblard|Four Winter Suites|2004|Classical|flac|cover.jpg|1|8
+Classical/Hollow Pines Choir/Evening Office|Hollow Pines Choir|Evening Office|2010|Classical; Choral|flac|cover.jpg|1|6
+Compilations/Porch Songs, Volume One|Various Artists|Porch Songs, Volume One|2008|Folk|mp3|cover.jpg|1|12
+Compilations/Midnight Transit|Various Artists|Midnight Transit|2020|Electronic|flac|cover.jpg|1|10
+Soundtracks/The Clockmaker's Daughter|Nils Avenstad|The Clockmaker's Daughter|2018|Soundtrack|flac-48|cover.jpg|1|9
+Soundtracks/Harbour Lights, Season 2|Nils Avenstad|Harbour Lights, Season 2|2022|Soundtrack|aac|inside|1|8
+Demos/2024|Copper Fern|Kitchen Demos|2024|Folk|wav|none|1|4
+LIST
+}
+
+fail() {
+  echo "demo-music: $*" >&2
+  exit 1
+}
+
+ff() { ffmpeg -nostdin -hide_banner -loglevel error -y "$@"; }
+
+# song_title NUMBER prints one of several hundred titles.
+song_title() {
+  local n=$1
+  local kinds=(Paper Copper Quiet Hollow Silver Borrowed Northern Crooked Amber Distant Velvet Restless
+    Painted Winter Salted Gentle Broken Electric Golden Sleeping Second Open Faded Little Wandering
+    Midnight Folded Burning Early Secret Tidal)
+  local things=(Moon Harbor River Letters Garden Lantern Station Orchard Mirrors Highway Feathers Snow
+    Window Compass Bridges Thunder Kites Anchor Ember Meadow Clocks Satellite Sparrow Coastline Parade
+    Umbrella Doorway Signals Tide)
+  local kind=${kinds[n % ${#kinds[@]}]}
+  local thing=${things[(n * 7 + n / 31) % ${#things[@]}]}
+  case $((n % 9)) in
+    2) echo "The $kind $thing" ;;
+    4) echo "Leaving the $thing" ;;
+    5) echo "$thing in $kind Light" ;;
+    7) echo "$kind" ;;
+    8) echo "$thing, Again" ;;
+    *) echo "$kind $thing" ;;
+  esac
+}
+
+# guest NUMBER prints the artist of a song on a compilation, or a guest.
+guest() {
+  local names=("Copper Fern" "Low Tide Rodeo" "Bex Calloway-Ruiz" "Juniper Static" "Wren Abernethy-Song"
+    "Pallas Kite" "The Porchlight Few" "Søren Falk-Lind" "Oda and the Night Buses" "Milo Tannenbaum-Reyes")
+  echo "${names[$1 % ${#names[@]}]}"
+}
+
+# draw_cover NUMBER FILE draws two shapes on a gradient. It draws at twice the size, which gives
+# smooth edges.
+draw_cover() {
+  local n=$1 file=$2 back front colors
+  local palettes=("1b2a49 e4572e f3a712 f0e7d8" "0f4c5c e36414 fb8b24 f6f1e9" "2d1e2f f15946 f9c22e 53b3cb"
+    "264653 2a9d8f e9c46a f4a261" "3d315b 708b75 f8f991 9ab87a" "11151c 364156 d66853 f0d6c8"
+    "5f0f40 9a031e fb8b24 e9d8a6" "003049 669bbc fdf0d5 c1121f" "22223b 9a8c98 f2e9e4 c9ada7"
+    "14342b 60935d bbdfc5 fff8e7")
+  read -r -a colors <<<"${palettes[(n * 3 + n / 10) % 10]}"
+  case $((n % 10)) in
+    0) back='lt(hypot(X-600,Y-500),270)' front='gt(Y,800+90*sin(X/170))' ;;
+    1) back='lt(mod(hypot(X-600,Y-600),150),75)*lt(hypot(X-600,Y-600),525)' front='lt(hypot(X-600,Y-600),75)' ;;
+    2) back='gt(Y,420+abs(X-420)*0.9)' front='gt(Y,640+abs(X-840)*0.8)' ;;
+    3) back='lt(mod(X+Y,240),120)' front='lt(hypot(X-600,Y-600),300)' ;;
+    4) back='lt(hypot(X-560,Y-560),330)*gt(hypot(X-690,Y-490),290)' front='lt(hypot(X-880,Y-300),26)+lt(hypot(X-960,Y-640),18)+lt(hypot(X-760,Y-880),22)' ;;
+    5) back='lt(mod(floor(X/200)*7+floor(Y/200)*5,11),4)' front='eq(mod(floor(X/200)*7+floor(Y/200)*5,11),6)' ;;
+    6) back='lt(mod(Y+60*sin(X/95),200),90)' front='lt(hypot(X-840,Y-360),170)' ;;
+    7) back='lt(mod(atan2(Y-1200,X-600)*180/PI+360,20),10)' front='lt(hypot(X-600,Y-1200),420)' ;;
+    8) back='lt(hypot(mod(X,200)-100,mod(Y,200)-100),10+75*Y/1200)' front='lt(abs(X-600)+abs(Y-420),210)' ;;
+    9) back='gt(Y,620+140*sin(X/210+2))' front='gt(Y,860+80*sin(X/130))' ;;
+  esac
+  ff -f lavfi -i "gradients=s=1200x1200:c0=0x${colors[0]}:c1=0x${colors[1]}:nb_colors=2:x0=0:y0=0:x1=700:y1=1200:seed=1:d=1" \
+    -f lavfi -i "color=0x${colors[2]}:s=1200x1200" -f lavfi -i "color=0x${colors[3]}:s=1200x1200" \
+    -filter_complex "
+      [1]format=gbrap,geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='255*min(1,$back)'[back];
+      [2]format=gbrap,geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='255*min(1,$front)'[front];
+      [0]format=gbrp[ground];[ground][back]overlay=format=gbrp[first];[first][front]overlay=format=gbrp,
+      scale=600:600:flags=area" \
+    -frames:v 1 -q:v 3 "$file"
+}
+
+# make_song FILE FORMAT NUMBER COVER [METADATA...] writes a soft chord of 10 to 30 seconds. COVER is
+# a picture to put inside, or empty.
+make_song() {
+  local file=$1 format=$2 n=$3 cover=$4
+  shift 4
+  local seconds=$((10 + n * 7 % 21))
+  local rate=44100 codec
+  case $format in
+    flac) codec=(-c:a flac -sample_fmt s16) ;;
+    flac-48) codec=(-c:a flac -sample_fmt s32 -bits_per_raw_sample 24) rate=48000 ;;
+    flac-96) codec=(-c:a flac -sample_fmt s32 -bits_per_raw_sample 24) rate=96000 ;;
+    mp3) codec=(-c:a libmp3lame -b:a 192k -id3v2_version 3) ;;
+    aac) codec=(-c:a aac -b:a 160k) ;;
+    alac) codec=(-c:a alac -sample_fmt s16p) ;;
+    vorbis) codec=(-c:a libvorbis -q:a 5) ;;
+    opus) codec=(-c:a libopus -b:a 128k) rate=48000 ;;
+    wav) codec=(-c:a pcm_s16le) ;;
+    *) fail "unknown format $format" ;;
+  esac
+  local picture=()
+  [[ -n $cover ]] && picture=(-i "$cover" -map 0:a -map 1:v -c:v copy -disposition:v attached_pic)
+
+  # Notes of a pentatonic scale never clash, and the slow pulse differs between left and right.
+  local steps=(0 2 4 7 9) root
+  root=$(awk -v s="$((steps[n % 5] + 12 * (n % 2)))" 'BEGIN { printf "%.3f", 146.83 * 2 ^ (s / 12) }')
+  local chord="0.03*(sin(2*PI*$root*t)+0.7*sin(3*PI*$root*t)+0.4*sin(4*PI*$root*t))"
+  ff -f lavfi -i "aevalsrc='$chord*(0.7+0.3*sin(PI*t/4))|$chord*(0.7+0.3*cos(PI*t/4))':s=$rate:d=$seconds" \
+    ${picture[@]+"${picture[@]}"} \
+    -af "afade=t=in:d=1,afade=t=out:st=$((seconds - 2)):d=2" "${codec[@]}" "$@" "$file"
+}
+
+extension() {
+  case $1 in
+    flac*) echo flac ;;
+    aac | alac) echo m4a ;;
+    vorbis) echo ogg ;;
+    *) echo "$1" ;;
+  esac
+}
+
+# make_album ROOT NUMBER LINE
+make_album() {
+  local root=$1 number=$2
+  local directory artist album year genre format cover discs songs
+  IFS='|' read -r directory artist album year genre format cover discs songs <<<"$3"
+  local target="$root/$directory" inside="" ext
+  mkdir -p "$target"
+  ext=$(extension "$format")
+  case $cover in
+    inside) inside="$scratch/$number.jpg" && draw_cover "$number" "$inside" ;;
+    none) ;;
+    *) draw_cover "$number" "$target/$cover" ;;
+  esac
+
+  local disc track n title performer place extra
+  for ((disc = 1; disc <= discs; disc++)); do
+    place=$target
+    ((discs > 1)) && place="$target/CD $disc" && mkdir -p "$place"
+    for ((track = 1; track <= songs; track++)); do
+      n=$((number * 17 + (disc - 1) * songs + track))
+      title=$(song_title "$n")
+      performer=$artist
+      extra=()
+      if [[ $artist == "Various Artists" ]]; then
+        performer=$(guest "$n")
+        extra=(-metadata compilation=1)
+      elif ((track == 3 && number % 4 == 0)); then
+        performer="$artist feat. $(guest "$number")"
+      fi
+      ((discs > 1)) && extra+=(-metadata "disc=$disc/$discs")
+      make_song "$place/$(printf %02d "$track") $title.$ext" "$format" "$n" "$inside" \
+        -metadata "title=$title" -metadata "artist=$performer" -metadata "album_artist=$artist" \
+        -metadata "album=$album" -metadata "date=$year" -metadata "genre=$genre" \
+        -metadata "track=$track/$songs" ${extra[@]+"${extra[@]}"}
+    done
+  done
+  # Yamusi takes the dates of the first import as when the songs were added.
+  find "$target" -type f -exec touch -t "2025$(printf '%02d%02d' $((number * 5 % 12 + 1)) $((number * 11 % 28 + 1)))1200" {} +
+}
+
+main() {
+  (($# == 1)) && [[ $1 != -* ]] || fail "usage: scripts/demo-music DIRECTORY"
+  command -v ffmpeg >/dev/null || fail "FFmpeg isn't installed"
+  local root=$1
+  [[ ! -e $root || -d $root && -z $(ls -A "$root") ]] || fail "$root isn't empty. Choose a new directory"
+  mkdir -p "$root"
+  scratch=$(mktemp -d)
+  trap 'rm -rf "$scratch"' EXIT
+
+  local workers number=0 line pid pids=()
+  workers=$(getconf _NPROCESSORS_ONLN)
+  while IFS= read -r line; do
+    make_album "$root" "$number" "$line" &
+    pids+=($!)
+    number=$((number + 1))
+    if ((${#pids[@]} == workers)); then
+      wait "${pids[0]}" || fail "couldn't make an album"
+      pids=("${pids[@]:1}")
+    fi
+  done < <(albums)
+  for pid in "${pids[@]}"; do
+    wait "$pid" || fail "couldn't make an album"
+  done
+  echo "Created $number albums with $(find "$root" -type f ! -name '*.jpg' ! -name '*.png' | wc -l | tr -d ' ') songs in $root"
+}
+
+main "$@"

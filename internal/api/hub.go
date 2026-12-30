@@ -66,8 +66,10 @@ func (u *updates) merge(newer updates) {
 
 // client is one connection's mailbox. The hub's lock guards it.
 type client struct {
-	box  updates
-	wake chan struct{}
+	box updates
+	// started is true once there was a state to send, which must come first.
+	started bool
+	wake    chan struct{}
 }
 
 // NewHub returns a hub that reads the state from the given function. It sends nothing until Run.
@@ -150,7 +152,9 @@ func (h *Hub) flush(ctx context.Context) time.Duration {
 	defer h.mu.Unlock()
 	for c := range h.clients {
 		c.box.merge(batch)
-		signal(c.wake)
+		if c.started = c.started || batch.state != nil; c.started {
+			signal(c.wake)
+		}
 	}
 	return pause
 }
@@ -168,7 +172,6 @@ func (h *Hub) subscribe() *client {
 	h.clients[c] = struct{}{}
 	if h.scan != nil {
 		c.box.scan = h.scan
-		signal(c.wake)
 	}
 	h.mu.Unlock()
 	// The hub alone reads states, so a client can't get an older one after a newer one.

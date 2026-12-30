@@ -47,15 +47,18 @@ func WithConflict(api huma.API, op huma.Operation) huma.Operation {
 				"application/json": {Schema: schemas.Schema(reflect.TypeFor[model.Conflict](), true, "Conflict")},
 			},
 		},
-		// Huma leaves this one out when other responses are given.
-		"default": {
-			Description: "Error",
-			Content: map[string]*huma.MediaType{
-				"application/problem+json": {Schema: schemas.Schema(reflect.TypeFor[huma.ErrorModel](), true, "Error")},
-			},
-		},
+		"default": errorResponse(api),
 	}
 	return op
+}
+
+// errorResponse documents ordinary errors. Huma leaves them out when an operation lists responses.
+func errorResponse(api huma.API) *huma.Response {
+	schema := api.OpenAPI().Components.Schemas.Schema(reflect.TypeFor[huma.ErrorModel](), true, "Error")
+	return &huma.Response{
+		Description: "Error",
+		Content:     map[string]*huma.MediaType{"application/problem+json": {Schema: schema}},
+	}
 }
 
 // newError replaces Huma's error constructor for everything Huma reports by itself: invalid

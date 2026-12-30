@@ -23,6 +23,14 @@ Self-hosted MusicCast server and controller. Go server with an embedded Svelte a
   waits for itself until the context ends.
 - **SSE write deadlines:** Huma sets a 5-second write deadline per message and never clears it.
   Over HTTP/2 that resets idle streams. `internal/api/live.go` clears it.
+- **Embedded structs in Huma inputs must be exported.** Huma skips the parameters of others
+  without an error.
+- **Two library signals:** `OnChanged` means that lists are out of date, `OnPictures` that covers
+  may be. Clients load every cover again after the second, so a scan reports it once, at its end.
+- **A scan request can name a directory and its parent**, in any order. What the walk learned about
+  one must not overwrite the other, or a moved album stays twice and loses its favorites.
+- **File dates are compared as nanoseconds**, also when they overflow. Files dated after 2262 would
+  otherwise be read again in every scan.
 - **Passwords from the environment** have no flag, because other users can read command lines.
 - **Host names without a password:** another website can point its own name at yamusi (DNS
   rebinding), and the browser then treats it as the same site. So `/api` answers only to IP
@@ -30,3 +38,6 @@ Self-hosted MusicCast server and controller. Go server with an embedded Svelte a
   `/media` are exempt.
 - **`X-Forwarded-For` counts only from `YAMUSI_TRUSTED_PROXIES`**, or clients could dodge the limit
   on password guesses. `X-Forwarded-Proto` is believed from anyone, and only picks the cookie.
+- **Never allow FFmpeg `httpproxy` or `https`** for stations. A playlist could then name a loopback
+  proxy and skip the address check. FFmpeg speaks plain HTTP to yamusi's internal proxy only.
+- **Mark missing files before saving found ones** in a scan, or moved songs get new IDs.

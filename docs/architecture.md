@@ -57,6 +57,13 @@ with a full `model.State` on every change (coalesced to at most 5 per second), p
 for scan progress and `changed` with `{topic}` when a list such as `playlists` should be fetched
 again. A full snapshot keeps clients simple: no merging, no missed deltas.
 
+## Pictures
+
+`GET /api/v1/art/{kind}/{id}` serves pictures to the web app. Each `artUrl` ends in `?v=` and a
+number that changes when pictures do, so a page that is open shows a new cover. Clients add
+`&size=`. An `artUrl` doesn't promise a picture: 404 means there is none.
+`artwork.Service.LinkTracks` and its siblings fill in the addresses.
+
 ## Media URLs
 
 Receivers fetch `http://<media base>/media/<signature>/<kind>/<id>...` over plain HTTP. The
@@ -68,3 +75,6 @@ the local address that routes to that receiver.
 `internal/musiccast/sim` runs fake receivers from captured capability reports. They speak YXC,
 AVTransport, and UDP events, enforce the one-player rule, fetch the media they are told to play,
 and advance time. `yamusi simulate` runs them for hand testing; tests start them in-process.
+
+`scripts/demo-music DIRECTORY` creates 40 made-up albums in many formats, for hand testing and
+screenshots. It takes about a minute.

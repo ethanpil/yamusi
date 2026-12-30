@@ -211,6 +211,8 @@ type Track struct {
 	ArtURL      string    `json:"artUrl,omitempty"`
 	Favorite    bool      `json:"favorite"`
 	AddedAt     time.Time `json:"addedAt"`
+	// Missing is true while the file can't be reached, such as on a share that is disconnected.
+	Missing bool `json:"missing,omitempty"`
 }
 
 // Album groups tracks.
@@ -250,6 +252,40 @@ type Folder struct {
 	ArtURL     string `json:"artUrl,omitempty"`
 }
 
+// MusicFolder is a directory with music that people added to the library.
+type MusicFolder struct {
+	ID         string `json:"id"`
+	Path       string `json:"path" doc:"Full path on the server"`
+	Name       string `json:"name"`
+	Available  bool   `json:"available" doc:"False while the folder can't be read, such as on a share that is disconnected"`
+	TrackCount int    `json:"trackCount"`
+}
+
+// AlbumDetail is an album with its tracks in order.
+type AlbumDetail struct {
+	Album  Album   `json:"album"`
+	Tracks []Track `json:"tracks"`
+}
+
+// ArtistDetail is an artist with their own albums, oldest first.
+type ArtistDetail struct {
+	Artist Artist  `json:"artist"`
+	Albums []Album `json:"albums"`
+}
+
+// FolderDetail is a folder and the way to it.
+type FolderDetail struct {
+	Folder  Folder   `json:"folder"`
+	Parents []Folder `json:"parents" doc:"The folders that contain it, from the top"`
+}
+
+// SearchResult holds the best matches in the library, best first.
+type SearchResult struct {
+	Artists []Artist `json:"artists"`
+	Albums  []Album  `json:"albums"`
+	Tracks  []Track  `json:"tracks"`
+}
+
 // Page is one page of a list.
 type Page[T any] struct {
 	Items []T `json:"items"`
@@ -280,8 +316,10 @@ type ScanProgress struct {
 
 // Topics that a Changed event can name.
 const (
-	TopicSettings = "settings"
-	TopicTokens   = "tokens"
+	TopicSettings  = "settings"
+	TopicTokens    = "tokens"
+	TopicLibrary   = "library" // Songs, pictures, or the list of music folders.
+	TopicFavorites = "favorites"
 )
 
 // Changed tells clients that a list or setting they may have loaded is out of date.

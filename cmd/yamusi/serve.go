@@ -71,6 +71,8 @@ func listen(cfg *config.Config, log *slog.Logger) ([]net.Listener, error) {
 func runServer(ctx context.Context, a *app, listeners []net.Listener, log *slog.Logger) error {
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
+	// The system may have chosen the port.
+	a.media.SetHTTPAddr(listeners[0].Addr().String())
 	wait := a.start(ctx)
 
 	server := newHTTPServer(a.handler, log)

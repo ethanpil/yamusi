@@ -74,6 +74,12 @@ type harness struct {
 
 func newHarness(t *testing.T, features ...Feature) *harness {
 	t.Helper()
+	return newHarnessWith(t, func(*harness) []Feature { return features })
+}
+
+// newHarnessWith is for features whose services use the harness's database or hub.
+func newHarnessWith(t *testing.T, features func(*harness) []Feature) *harness {
+	t.Helper()
 	h := &harness{t: t, clock: &clock{at: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)}, logs: &safeBuffer{}}
 	h.path = filepath.Join(t.TempDir(), store.FileName)
 	var err error
@@ -90,7 +96,7 @@ func newHarness(t *testing.T, features ...Feature) *harness {
 		Media: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			_, _ = io.WriteString(w, "music")
 		}),
-		Features: features,
+		Features: features(h),
 
 		AllowedHosts:   []string{"music.example.com"},
 		TrustedProxies: []netip.Prefix{netip.MustParsePrefix("198.51.100.0/28"), netip.MustParsePrefix("2001:db8:f::/64")},
