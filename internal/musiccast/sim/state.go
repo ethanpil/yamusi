@@ -39,6 +39,8 @@ type ZoneState struct {
 	// other network music, "input:" and an input such as hdmi1, or "" in silence. It looks through links,
 	// party mode, and main_sync.
 	Hears string
+	// Station is what the tuner receives that the zone hears, such as "fm 93900", or "".
+	Station string
 }
 
 // PlayerState is the state of the network player.
@@ -99,7 +101,7 @@ func (r *Receiver) State() State {
 		for _, z := range r.zones {
 			s.Zones = append(s.Zones, ZoneState{
 				ID: z.id, On: z.on, Input: r.reportedInput(z), Volume: z.volume, MaxVolume: z.maxVolume,
-				Mute: z.mute, Sleep: z.sleepMinutes, Settings: maps.Clone(z.settings), Hears: r.hears(z),
+				Mute: z.mute, Sleep: z.sleepMinutes, Settings: maps.Clone(z.settings), Hears: r.hears(z), Station: r.station(z),
 			})
 		}
 	})

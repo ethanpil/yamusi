@@ -54,8 +54,8 @@ func (s LibraryServices) sourceRoutes(api huma.API) {
 	})
 
 	remove := libraryOp(http.MethodDelete, "remove-source", "sources/{id}", "Take a music folder and its songs out of the library")
-	remove.Description = "Its files stay as they are. The favorites and plays of its songs are deleted. A large folder " +
-		"can take a minute, and the removal goes on if the client leaves."
+	remove.Description = "Its files stay as they are. The favorites and plays of its songs are deleted. Playlists keep the " +
+		"songs as missing, and get them back if the folder is added again. A large folder can take a minute, and the removal goes on if the client leaves."
 	huma.Register(api, remove, func(ctx context.Context, in *ItemInput) (*struct{}, error) {
 		return nil, s.Library.RemoveFolder(ctx, in.ID)
 	})

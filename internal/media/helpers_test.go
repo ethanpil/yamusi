@@ -25,6 +25,7 @@ import (
 type fakeLibrary struct {
 	tracks   map[string]store.TrackFile
 	stations map[string]string
+	foreign  bool // for all stations
 	clips    map[string]ClipFile
 	art      map[string][]byte
 }
@@ -33,8 +34,9 @@ func (l *fakeLibrary) TrackFile(_ context.Context, id string) (store.TrackFile, 
 	return find(l.tracks, id)
 }
 
-func (l *fakeLibrary) StationURL(_ context.Context, id string) (string, error) {
-	return find(l.stations, id)
+func (l *fakeLibrary) StationURL(_ context.Context, id string) (string, bool, error) {
+	address, err := find(l.stations, id)
+	return address, l.foreign, err
 }
 
 func (l *fakeLibrary) ClipFile(_ context.Context, id string) (ClipFile, error) {

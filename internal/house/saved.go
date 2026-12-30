@@ -15,6 +15,14 @@ import (
 type Saved struct {
 	At    time.Time   `json:"at"`
 	Zones []SavedZone `json:"zones"`
+	// Tuners are the stations of the tuners that the zones heard.
+	Tuners []SavedTuner `json:"tuners,omitempty"`
+}
+
+// SavedTuner is what the tuner of a receiver played.
+type SavedTuner struct {
+	ReceiverID string `json:"receiverId"`
+	Tuning
 }
 
 // SavedZone is what one zone did.
@@ -55,8 +63,30 @@ func (h *House) Save(zoneIDs []string) Saved {
 			one.Input = z.earlier
 		}
 		saved.Zones = append(saved.Zones, one)
+		known := slices.ContainsFunc(saved.Tuners, func(t SavedTuner) bool { return t.ReceiverID == heard.receiver })
+		if tuning := h.tuning(heard); tuning != (Tuning{}) && !known {
+			saved.Tuners = append(saved.Tuners, SavedTuner{heard.receiver, tuning})
+		}
 	}
 	return saved
+}
+
+// tuning returns how to get back to what a source plays, or nothing if it isn't a tuner. mu is held.
+func (h *House) tuning(s source) Tuning {
+	i := slices.IndexFunc(h.devices, func(d *device) bool { return d.id == s.receiver })
+	if s.input != yxc.InputTuner || i < 0 {
+		return Tuning{}
+	}
+	now := tunerState(h.devices[i].live.tuner)
+	switch {
+	case now == nil:
+		return Tuning{}
+	case now.Band != yxc.BandDAB:
+		return Tuning{Band: now.Band, Frequency: now.Frequency}
+	case now.Preset > 0: // Other stations of DAB have no address.
+		return Tuning{Band: now.Band, Preset: now.Preset}
+	}
+	return Tuning{}
 }
 
 // RestoreRequest asks to put zones back.
@@ -84,7 +114,7 @@ type Restored struct {
 	Results []*Result
 }
 
-// Restore puts zones back: power, input, links, and volume. It never changes other zones.
+// Restore puts zones back: power, input, links, volume, and the station of a tuner. It never changes other zones.
 func (h *House) Restore(ctx context.Context, req RestoreRequest) (*Restored, error) {
 	out := &Restored{}
 	var off, silent []string
@@ -142,6 +172,7 @@ func (h *House) Restore(ctx context.Context, req RestoreRequest) (*Restored, err
 	if err := out.run(steps); err != nil {
 		return out, err
 	}
+	h.restoreTuners(ctx, req, zones)
 	if req.Volumes {
 		h.restoreVolumes(ctx, zones)
 	}
@@ -222,6 +253,41 @@ func (h *House) stillOurs(id string, since *Saved) bool {
 	}
 	was, is := since.Zones[i], now.Zones[0]
 	return was.On == is.On && was.ReceiverID == is.ReceiverID && was.Source == is.Source && (was.Theirs || !is.Theirs)
+}
+
+// restoreTuners goes back to the stations that zones heard, unless somebody chose another one since, or other zones hear
+// the tuner now.
+func (h *House) restoreTuners(ctx context.Context, req RestoreRequest, zones []SavedZone) {
+	for _, t := range req.To.Tuners {
+		s := source{t.ReceiverID, yxc.InputTuner}
+		var back []string
+		for _, z := range zones {
+			if z.On && (source{z.ReceiverID, z.Source}) == s {
+				back = append(back, z.ID)
+			}
+		}
+		hear := h.snapshot().listeners(s)
+		if len(hear) == 0 || len(without(hear, back)) > 0 {
+			continue
+		}
+		if d, err := h.find(t.ReceiverID); err != nil || h.readTuner(ctx, d) != nil {
+			continue
+		}
+		h.mu.Lock()
+		now := h.tuning(s)
+		h.mu.Unlock()
+		changed := false
+		if req.Since != nil {
+			i := slices.IndexFunc(req.Since.Tuners, func(was SavedTuner) bool { return was.ReceiverID == t.ReceiverID })
+			changed = i >= 0 && req.Since.Tuners[i].Tuning != now
+		}
+		if now == t.Tuning || changed {
+			continue
+		}
+		if err := h.Tune(ctx, t.ReceiverID, t.Tuning); err != nil {
+			h.log.Warn("couldn't restore the station of a tuner", "receiver", t.ReceiverID, "error", err)
+		}
+	}
 }
 
 func (h *House) restoreVolumes(ctx context.Context, zones []SavedZone) {

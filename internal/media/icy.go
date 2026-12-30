@@ -61,6 +61,9 @@ func streamTitle(text string) (title string, ok bool) {
 	return cleanTitle(title), true
 }
 
+// maxTitle is the most characters of a title. A text can have 4,080, and every client gets it with every change.
+const maxTitle = 300
+
 // cleanTitle makes text from a station fit to show. Old servers send Latin-1.
 func cleanTitle(text string) string {
 	if !utf8.ValidString(text) {
@@ -76,5 +79,8 @@ func cleanTitle(text string) string {
 		}
 		return r
 	}, text)
+	if letters := []rune(text); len(letters) > maxTitle {
+		text = string(letters[:maxTitle])
+	}
 	return strings.TrimSpace(text)
 }

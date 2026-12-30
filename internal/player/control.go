@@ -21,10 +21,19 @@ const (
 	CommandSeek     = "seek"
 	// CommandJump goes to an entry of the queue.
 	CommandJump = "jump"
+	// CommandShuffle and CommandRepeat go to the next mode of a source that yamusi doesn't own.
+	CommandShuffle = "shuffle"
+	CommandRepeat  = "repeat"
 
 	// commandEdit stands for changes of the queue. It isn't one for Control.
 	commandEdit = "edit"
+	// commandTune stands for another station. It isn't one either.
+	commandTune = "tune"
 )
+
+var commands = []string{
+	CommandPause, CommandResume, CommandNext, CommandPrevious, CommandSeek, CommandJump, CommandShuffle, CommandRepeat,
+}
 
 // ControlRequest is a press of a transport button for the selected zones.
 type ControlRequest struct {
@@ -46,9 +55,10 @@ const restartAfter = 3 * time.Second
 //
 // Resuming where nothing plays goes on with what gave way there last.
 func (p *Player) Control(ctx context.Context, req ControlRequest) (*Outcome, error) {
-	if !slices.Contains([]string{CommandPause, CommandResume, CommandNext, CommandPrevious, CommandSeek, CommandJump}, req.Command) {
+	if !slices.Contains(commands, req.Command) {
 		return nil, invalid("choose what to do")
 	}
+	p.refreshOthers(ctx, req.ZoneIDs)
 	out, others, err := p.controlStreams(ctx, req)
 	if errors.Is(err, errNothingPlays) {
 		if req.Command == CommandResume {
@@ -70,6 +80,18 @@ func (p *Player) Control(ctx context.Context, req ControlRequest) (*Outcome, err
 	return out, nil
 }
 
+// refreshOthers makes sure that yamusi knows who hears what the receivers in some zones play by themselves.
+func (p *Player) refreshOthers(ctx context.Context, zones []string) {
+	p.mu.Lock()
+	others := p.foreign()
+	p.mu.Unlock()
+	for _, o := range others {
+		if overlap(o.ZoneIDs, zones) {
+			p.house.Refresh(ctx, o.ReceiverID)
+		}
+	}
+}
+
 var errNothingPlays = errors.New("nothing plays there")
 
 // controlStreams is Control for yamusi's own streams. It returns the others that need a request.
@@ -81,7 +103,7 @@ func (p *Player) controlStreams(ctx context.Context, req ControlRequest) (out *O
 	if err != nil {
 		return out, nil, err
 	}
-	others = slices.DeleteFunc(others, func(o house.Source) bool { return !o.Network })
+	others = slices.DeleteFunc(others, func(o house.Source) bool { return !understands(o, req.Command) })
 	if len(streams)+len(others) == 0 {
 		return out, nil, errNothingPlays
 	}
@@ -166,7 +188,10 @@ func (p *Player) together(command string, zones []string, resolve string, hear [
 		CommandSeek:     {"Seek in more zones?", "Seek in all"},
 		CommandJump:     {"Skip in more zones?", "Skip in all"},
 		CommandResume:   {"Resume together?", "Resume together"},
+		CommandShuffle:  {"Change more zones?", "Change for all"},
+		CommandRepeat:   {"Change more zones?", "Change for all"},
 		commandEdit:     {"Change more zones?", "Change for all"},
+		commandTune:     {"Tune more zones?", "Tune all"},
 	}[command]
 	conflict := &model.Conflict{
 		Kind: model.ConflictTogether, Title: words[0], Body: "This also affects " + names + ".",
@@ -203,6 +228,9 @@ func (p *Player) names(zones []string) string {
 // command changes the goal of a stream. mu is held.
 func (p *Player) command(s *stream, req ControlRequest) error {
 	now := p.now()
+	if req.Command == CommandShuffle || req.Command == CommandRepeat {
+		return invalid("change this in the queue instead")
+	}
 	if s.queue == nil && req.Command != CommandPause && req.Command != CommandResume {
 		return invalid("this source can't skip or seek")
 	}
@@ -260,8 +288,24 @@ func (p *Player) command(s *stream, req ControlRequest) error {
 	return nil
 }
 
+// understands reports whether a command can make sense for something that the receiver plays by itself. For a tuner, the
+// next song is the next preset.
+func understands(source house.Source, command string) bool {
+	return source.Network || source.Input == yxc.InputTuner && (command == CommandNext || command == CommandPrevious)
+}
+
 // press passes a command on to something that the receiver plays by itself.
 func (p *Player) press(ctx context.Context, source house.Source, command string) error {
+	if source.Input == yxc.InputTuner {
+		return p.house.SwitchTunerPreset(ctx, source.ReceiverID, command == CommandNext)
+	}
+	if command == CommandShuffle || command == CommandRepeat {
+		receiver, err := p.house.Player(source.ReceiverID)
+		if err != nil {
+			return err
+		}
+		return receiver.NextMode(ctx, command == CommandShuffle)
+	}
 	key, ok := map[string]string{
 		CommandPause: yxc.PlaybackPause, CommandResume: yxc.PlaybackPlay,
 		CommandNext: yxc.PlaybackNext, CommandPrevious: yxc.PlaybackPrevious,

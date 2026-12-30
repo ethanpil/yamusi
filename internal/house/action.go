@@ -190,6 +190,23 @@ func (w *world) withPartners(ids []string) []string {
 	return ids
 }
 
+// Refresh reads a receiver and those linked with it, unless that was a moment ago. Whoever asks people about zones that
+// hear the same needs it: somebody can have used a remote control, and the event about that can be lost.
+func (h *House) Refresh(ctx context.Context, receiverID string) {
+	d, err := h.find(receiverID)
+	if err != nil {
+		return
+	}
+	h.refresh(ctx, []*device{d}, h.pace.fresh, h.pace.look)
+	var partners []*device
+	for _, id := range h.snapshot().withPartners([]string{receiverID}) {
+		if partner, err := h.find(id); err == nil && partner != d {
+			partners = append(partners, partner)
+		}
+	}
+	h.refresh(ctx, partners, h.pace.fresh, h.pace.look)
+}
+
 // refresh reads receivers whose state is older than the given age. It doesn't wait longer than limit for one that is
 // slow: what is known about it has to do then. It returns the ones that gave no answer at all.
 func (h *House) refresh(ctx context.Context, devices []*device, age, limit time.Duration) (silent []string) {

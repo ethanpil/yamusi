@@ -87,6 +87,11 @@ func (h *House) readDue(ctx context.Context, d *device) error {
 			return err
 		}
 	}
+	if next.tuner {
+		if err := h.readTuner(ctx, d); err != nil {
+			return err
+		}
+	}
 	if next.play {
 		var player live
 		if err := h.readPlayer(ctx, d, &player, withMedia); err != nil {
@@ -290,6 +295,9 @@ func (h *House) setService(d *device, service upnp.Service) {
 // handleEvent notes what an event says has changed. The values in it aren't used: anyone on the network
 // can send some.
 func (h *House) handleEvent(from netip.Addr, event *yxc.Event) {
+	if event.Tuner != nil && event.Tuner.PresetInfoUpdated || event.NetUSB != nil && event.NetUSB.PresetInfoUpdated {
+		h.presetsChanged()
+	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	i := slices.IndexFunc(h.devices, func(d *device) bool {
@@ -314,10 +322,10 @@ func (h *House) handleEvent(from netip.Addr, event *yxc.Event) {
 			d.due.zones = add(d.due.zones, key)
 		}
 	}
-	if event.System != nil && event.System.FuncStatusUpdated || event.Dist != nil && event.Dist.InfoUpdated ||
-		event.Tuner != nil && event.Tuner.PlayInfoUpdated {
+	if event.System != nil && event.System.FuncStatusUpdated || event.Dist != nil && event.Dist.InfoUpdated {
 		d.due.all = true
 	}
+	d.due.tuner = d.due.tuner || event.Tuner != nil && event.Tuner.PlayInfoUpdated
 	if n := event.NetUSB; n != nil {
 		d.due.play = d.due.play || n.PlayInfoUpdated
 		if n.PlayError != nil && *n.PlayError != yxc.PlayErrorNone {
@@ -325,8 +333,11 @@ func (h *House) handleEvent(from netip.Addr, event *yxc.Event) {
 			d.due.play = true
 			h.changed()
 		}
+		if n.PresetControl != nil {
+			d.presetResult = n.PresetControl
+		}
 	}
-	if d.due.all != before.all || d.due.play != before.play || len(d.due.zones) != len(before.zones) {
+	if d.due.all != before.all || d.due.play != before.play || d.due.tuner != before.tuner || len(d.due.zones) != len(before.zones) {
 		signal(d.kick)
 	}
 }

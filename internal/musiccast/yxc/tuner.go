@@ -127,13 +127,21 @@ func (c *Client) setInZone(ctx context.Context, zone, endpoint string, pairs ...
 	return c.set(ctx, endpoint, params(append([]string{"zone", zone}, pairs...)...))
 }
 
+// SwitchDABService goes to the next or previous station of DAB, which must be the band.
+func (c *Client) SwitchDABService(ctx context.Context, next bool) error {
+	return c.set(ctx, "tuner/setDabService", params("dir", nextOrPrevious(next)))
+}
+
+func nextOrPrevious(next bool) string {
+	if next {
+		return "next"
+	}
+	return "previous"
+}
+
 // SwitchTunerPreset goes to the next or previous stored station. The input must be the tuner.
 func (c *Client) SwitchTunerPreset(ctx context.Context, next bool) error {
-	direction := "previous"
-	if next {
-		direction = "next"
-	}
-	return c.set(ctx, "tuner/switchPreset", params("dir", direction))
+	return c.set(ctx, "tuner/switchPreset", params("dir", nextOrPrevious(next)))
 }
 
 // StoreTunerPreset stores the current station under a number.

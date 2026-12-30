@@ -7,8 +7,10 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/http"
 	"net/netip"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
@@ -20,6 +22,7 @@ const (
 	dialTimeout = 10 * time.Second
 	// silenceTimeout ends a connection that sends nothing. Stations send all the time.
 	silenceTimeout = 15 * time.Second
+	maxHeaderSize  = 256 << 10
 )
 
 // blocked holds networks that no station is in, beyond those that netip knows by name.
@@ -44,18 +47,11 @@ var embedding = []struct {
 // machine can reach. It therefore never connects to itself (services that trust local
 // connections) or to link-local addresses (the metadata of cloud machines, with passwords).
 //
-// Private addresses are allowed: an Icecast server at home is a normal thing to listen to, and
-// everyone who can add a station is in that network already. What comes back is played as sound and
-// never shown.
+// Private addresses are allowed for stations that people enter: an Icecast server at home is a normal
+// thing to listen to, and everyone who can add a station is in that network already. Strangers may not
+// lead there: see trail.
 func allowedAddress(addr netip.Addr, allowLoopback bool) bool {
-	addr = addr.Unmap().WithZone("")
-	for _, e := range embedding {
-		if e.network.Contains(addr) {
-			whole := addr.As16()
-			inner, _ := netip.AddrFromSlice(whole[e.at : e.at+4])
-			return allowedAddress(inner, allowLoopback)
-		}
-	}
+	addr = effective(addr)
 	if addr.IsLoopback() {
 		return allowLoopback
 	}
@@ -67,9 +63,83 @@ func allowedAddress(addr netip.Addr, allowLoopback bool) bool {
 	return addr.IsGlobalUnicast() // Not unspecified, link-local, or multicast.
 }
 
+// effective returns the address that packets end up at, without what IPv6 wraps around it.
+func effective(addr netip.Addr) netip.Addr {
+	addr = addr.Unmap().WithZone("")
+	for _, e := range embedding {
+		if e.network.Contains(addr) {
+			whole := addr.As16()
+			inner, _ := netip.AddrFromSlice(whole[e.at : e.at+4])
+			return inner
+		}
+	}
+	return addr
+}
+
+// carrierNetwork is what providers use between them and their customers.
+var carrierNetwork = netip.MustParsePrefix("100.64.0.0/10")
+
+// publicAddress is stricter than allowedAddress: it also refuses home networks.
+func publicAddress(addr netip.Addr, allowLoopback bool) bool {
+	addr = effective(addr)
+	return allowedAddress(addr, allowLoopback) && !addr.IsPrivate() && !carrierNetwork.Contains(addr)
+}
+
+// PublicClient returns a client for addresses that strangers chose, such as those of station pictures. It connects only
+// to the internet. Otherwise, showing search results could press buttons on devices at home. allowLoopback is for
+// tests.
+func PublicClient(allowLoopback bool) *http.Client {
+	return &http.Client{
+		Transport: &http.Transport{
+			Proxy:                 nil, // The address check only works for direct connections.
+			DialContext:           guardedDialer(publicAddress, allowLoopback),
+			TLSHandshakeTimeout:   dialTimeout,
+			ResponseHeaderTimeout: silenceTimeout,
+			// The default is 10 MB.
+			MaxResponseHeaderBytes: maxHeaderSize,
+			DisableKeepAlives:      true,
+		},
+		CheckRedirect: checkRedirect,
+	}
+}
+
+// trail remembers whether strangers decide where a station leads. That is so if they chose its address, and once a
+// server on the internet has answered, which can redirect or send a playlist. From then on, only public addresses are
+// allowed. Otherwise, a station could use yamusi to send commands to receivers and other devices at home, because many
+// need no more than a request for an address.
+type trail struct{ foreign atomic.Bool }
+
+type trailKey struct{}
+
+// withTrail starts a trail for all connections that are made with the context.
+func withTrail(ctx context.Context, foreign bool) (context.Context, *trail) {
+	t := &trail{}
+	t.foreign.Store(foreign)
+	return context.WithValue(ctx, trailKey{}, t), t
+}
+
+// stationDialer is guardedDialer for stations. It follows the trail in the context.
+func stationDialer(allowLoopback bool) func(ctx context.Context, network, address string) (net.Conn, error) {
+	home, internet := guardedDialer(allowedAddress, allowLoopback), guardedDialer(publicAddress, allowLoopback)
+	return func(ctx context.Context, network, address string) (net.Conn, error) {
+		t, ok := ctx.Value(trailKey{}).(*trail)
+		if !ok || t.foreign.Load() {
+			return internet(ctx, network, address)
+		}
+		conn, err := home(ctx, network, address)
+		if err != nil {
+			return nil, err
+		}
+		if remote, err := netip.ParseAddrPort(conn.RemoteAddr().String()); err != nil || publicAddress(remote.Addr(), allowLoopback) {
+			t.foreign.Store(true)
+		}
+		return conn, nil
+	}
+}
+
 // guardedDialer connects only to allowed addresses. It checks the address that the system is about to
 // connect to, after the name was looked up, so a name can't change its meaning in between.
-func guardedDialer(allowLoopback bool) func(ctx context.Context, network, address string) (net.Conn, error) {
+func guardedDialer(allowed func(addr netip.Addr, allowLoopback bool) bool, allowLoopback bool) func(ctx context.Context, network, address string) (net.Conn, error) {
 	dialer := &net.Dialer{
 		Timeout: dialTimeout,
 		Control: func(_, address string, _ syscall.RawConn) error {
@@ -77,7 +147,7 @@ func guardedDialer(allowLoopback bool) func(ctx context.Context, network, addres
 			if err != nil {
 				return fmt.Errorf("%w: %w", ErrStationAddress, err)
 			}
-			if !allowedAddress(target.Addr(), allowLoopback) {
+			if !allowed(target.Addr(), allowLoopback) {
 				return ErrStationAddress
 			}
 			return nil

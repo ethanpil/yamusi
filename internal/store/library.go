@@ -178,8 +178,8 @@ func (s *Store) SetMusicFolderAvailable(ctx context.Context, id string, availabl
 	return nil
 }
 
-// RemoveMusicFolder deletes a music folder with its tracks, their favorites, and their plays. If
-// it stops halfway, the folder is still there, and calling it again goes on.
+// RemoveMusicFolder deletes a music folder with its tracks, their favorites, and their plays. Their
+// places in playlists stay: see lost_tracks in playlists.go. If it stops halfway, the folder is still there, and calling it again goes on.
 func (s *Store) RemoveMusicFolder(ctx context.Context, id string) error {
 	if err := s.removeMusicFolder(ctx, id); err != nil {
 		return fmt.Errorf("remove a music folder: %w", err)

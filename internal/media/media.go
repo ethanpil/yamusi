@@ -33,9 +33,11 @@ type TrackSource interface {
 	TrackFile(ctx context.Context, trackID string) (store.TrackFile, error)
 }
 
-// StationSource finds the address that people entered for a station.
+// StationSource finds the address of a station.
 type StationSource interface {
-	StationURL(ctx context.Context, stationID string) (string, error)
+	// StationURL returns foreign if strangers chose the address, and not somebody in this household. It then has to be
+	// on the internet.
+	StationURL(ctx context.Context, stationID string) (address string, foreign bool, err error)
 }
 
 // ClipFile is a recording to announce.

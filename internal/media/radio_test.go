@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -262,6 +263,10 @@ func TestStationProblems(t *testing.T) {
 	origin.play("/endless.m3u", "audio/x-mpegurl", []byte("/endless.m3u"), false)
 	origin.play("/empty.pls", "audio/x-scpls", []byte("[playlist]\n"), false)
 	origin.play("/silent", "audio/mpeg", nil, false)
+	origin.play("/error", "audio/mpeg", []byte("\r\n<!DOCTYPE html><title>Gone</title>"), false)
+	origin.mux.HandleFunc("/boast", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Icy-Name", strings.Repeat("x", 2*maxHeaderSize))
+	})
 	origin.mux.Handle("/file", http.RedirectHandler("file:///etc/passwd", http.StatusFound))
 	s := newSetup(t)
 	for address, want := range map[string]error{
@@ -269,6 +274,8 @@ func TestStationProblems(t *testing.T) {
 		origin.URL + "/endless.m3u": ErrNotStation,
 		origin.URL + "/empty.pls":   ErrNotStation,
 		origin.URL + "/silent":      ErrNotStation,
+		origin.URL + "/error":       ErrNotStation,
+		origin.URL + "/boast":       ErrStationUnreachable,
 		origin.URL + "/missing":     ErrStationUnreachable,
 		origin.URL + "/file":        ErrStationAddress,
 		"http://127.0.0.1:1/":       ErrStationUnreachable,
@@ -288,6 +295,67 @@ func TestStationProblems(t *testing.T) {
 	}
 	if response, _ := get(t, item.URL); response.StatusCode != http.StatusBadGateway {
 		t.Errorf("got %s", response.Status)
+	}
+}
+
+// A station with playlists that name each other must not make yamusi flood a server.
+func TestPlaylistsWithoutEnd(t *testing.T) {
+	origin := newStation(t)
+	origin.play("/loop.m3u", "audio/x-mpegurl", []byte(strings.Repeat("/loop.m3u\n", 500)), false)
+	origin.play("/dead.m3u", "audio/x-mpegurl", []byte(strings.Repeat("/missing\n", 500)), false)
+	s := newSetup(t)
+	for path, want := range map[string]error{"/loop.m3u": ErrNotStation, "/dead.m3u": ErrStationUnreachable} {
+		before := origin.connections.Load()
+		if _, err := s.ProbeStation(t.Context(), origin.URL+path); !errors.Is(err, want) {
+			t.Errorf("%s: got %v", path, err)
+		}
+		if n := origin.connections.Load() - before; n > maxAttempts {
+			t.Errorf("%s: %d connections", path, n)
+		}
+	}
+}
+
+func TestStrangersCantLeadHome(t *testing.T) {
+	needFFmpeg(t)
+	const home = "http://10.255.255.1:1/v1/main/setVolume?volume=161" // Nothing has to be there.
+	origin := newStation(t)
+	origin.mux.Handle("/redirect", http.RedirectHandler(home, http.StatusFound))
+	origin.play("/list.m3u", "audio/x-mpegurl", []byte(home), false)
+	s := newSetup(t) // Here, this machine counts as the internet.
+	for _, path := range []string{"/redirect", "/list.m3u"} {
+		if _, err := s.ProbeStation(t.Context(), origin.URL+path); !errors.Is(err, ErrStationAddress) {
+			t.Errorf("%s: got %v", path, err)
+		}
+	}
+
+	// People may enter an address at home, but Radio Browser may not have one.
+	s.lib.stations["home"] = home
+	for _, foreign := range []bool{true, false} {
+		s.lib.foreign = foreign
+		ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+		_, err := s.Station(ctx, StationRequest{ReceiverHost: "127.0.0.1", StationID: "home"})
+		cancel()
+		if errors.Is(err, ErrStationAddress) != foreign {
+			t.Errorf("foreign %v: got %v", foreign, err)
+		}
+	}
+
+	p, err := s.hlsProxy()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, foreign := range []bool{true, false} {
+		proxied, _ := url.Parse(strings.TrimPrefix(p.environment(foreign)[0], "http_proxy="))
+		client := http.Client{Transport: &http.Transport{Proxy: http.ProxyURL(proxied)}, Timeout: 200 * time.Millisecond}
+		text := ""
+		if response, err := client.Get(home); err == nil {
+			answer, _ := io.ReadAll(response.Body)
+			_ = response.Body.Close()
+			text = string(answer)
+		}
+		if strings.Contains(text, ErrStationAddress.Error()) != foreign {
+			t.Errorf("foreign %v: the proxy answered %q", foreign, text)
+		}
 	}
 }
 
@@ -374,7 +442,7 @@ func TestStationsCantLeadToThisMachine(t *testing.T) {
 			}
 		}
 		for _, name := range []string{"/direct.m3u8", "/moved.m3u8"} {
-			if err := r.convertHLS(t.Context(), origin.URL+path+name); err == nil || errors.Is(err, io.EOF) {
+			if err := r.convertHLS(t.Context(), &stream{hls: origin.URL + path + name}); err == nil || errors.Is(err, io.EOF) {
 				t.Errorf("%s from %s: got %v", target, name, err)
 			}
 		}
@@ -399,7 +467,7 @@ func TestOldShoutcast(t *testing.T) {
 		_, _ = io.WriteString(conn, "ICY 200 OK\r\nicy-name:Old FM\r\ncontent-type:audio/mpeg\r\n\r\nsound")
 		_ = conn.Close()
 	}()
-	st, err := newUpstream(true).open(t.Context(), "http://"+listener.Addr().String(), nil)
+	st, err := newUpstream(true).open(t.Context(), "http://"+listener.Addr().String(), false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -549,7 +617,7 @@ func TestHLSCantGoAroundTheProxy(t *testing.T) {
 	s := newSetup(t)
 	r := &relay{server: s.Server, codec: codecMP3, out: &receiverWriter{response: &response{ResponseWriter: httptest.NewRecorder()}}}
 	for _, path := range []string{"/proxy", "/tcp", "/tls", "/key", "/concat"} {
-		if err := r.convertHLS(t.Context(), origin.URL+path); err == nil || errors.Is(err, io.EOF) {
+		if err := r.convertHLS(t.Context(), &stream{hls: origin.URL + path}); err == nil || errors.Is(err, io.EOF) {
 			t.Errorf("%s: got %v", path, err)
 		}
 	}
@@ -571,7 +639,7 @@ func TestHLSCantReachThisMachine(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
 	for _, address := range []string{origin.URL, strings.Replace(origin.URL, "http:", "https:", 1)} {
-		if err := r.convertHLS(ctx, address+"/live.m3u8"); err == nil || ctx.Err() != nil {
+		if err := r.convertHLS(ctx, &stream{hls: address + "/live.m3u8"}); err == nil || ctx.Err() != nil {
 			t.Errorf("%s: got %v", address, err)
 		}
 	}

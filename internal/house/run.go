@@ -22,6 +22,8 @@ type runner struct {
 	missed map[string]string
 	// late are zones whose link takes longer than anybody wants to wait. They join by themselves.
 	late []string
+	// quiet is an input that must not begin to play by itself.
+	quiet string
 }
 
 func (a *action) runner() *runner {
@@ -190,8 +192,8 @@ func (h *House) setPower(ctx context.Context, d *device, key string, on bool) er
 // input selects an input and checks that it stays.
 func (r *runner) input(ctx context.Context, d *device, key, input string) error {
 	mode := ""
-	if input == yxc.InputServer || input == yxc.InputMCLink {
-		mode = yxc.ModeNoAutoplay // Yamusi sends the music itself.
+	if input == yxc.InputServer || input == yxc.InputMCLink || input == r.quiet {
+		mode = yxc.ModeNoAutoplay // Yamusi sends the music itself, or chooses what to play next.
 	}
 	var err error
 	for range 2 {

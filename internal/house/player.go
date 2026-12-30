@@ -148,6 +148,11 @@ func (p *Player) ClearNext(ctx context.Context) error {
 // Press sends a key such as yxc.PlaybackNext to whatever plays, for sources that yamusi doesn't own.
 func (p *Player) Press(ctx context.Context, key string) error {
 	err := p.h.request(ctx, p.d, func(ctx context.Context, c *yxc.Client) error { return c.SetPlayback(ctx, key) })
+	return p.pressed(err)
+}
+
+// pressed looks at the player soon after a key was sent, or explains why it wasn't.
+func (p *Player) pressed(err error) error {
 	if yxc.ErrorCode(err) != 0 {
 		return invalid("this source doesn't allow that now")
 	}
@@ -156,6 +161,16 @@ func (p *Player) Press(ctx context.Context, key string) error {
 	p.h.mu.Unlock()
 	signal(p.d.kick)
 	return err
+}
+
+// NextMode goes to the next shuffle mode of a source that yamusi doesn't own, or to its next repeat mode.
+func (p *Player) NextMode(ctx context.Context, shuffle bool) error {
+	toggle := (*yxc.Client).ToggleRepeat
+	if shuffle {
+		toggle = (*yxc.Client).ToggleShuffle
+	}
+	err := p.h.request(ctx, p.d, func(ctx context.Context, c *yxc.Client) error { return toggle(c, ctx) })
+	return p.pressed(err)
 }
 
 // Look asks the receiver what it plays now. The live state learns it, too.

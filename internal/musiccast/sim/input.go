@@ -1,6 +1,7 @@
 package sim
 
 import (
+	"fmt"
 	"slices"
 
 	"github.com/ethanpil/yamusi/internal/musiccast/yxc"
@@ -101,6 +102,18 @@ func (r *Receiver) hears(z *zone) string {
 		return r.player.item.label()
 	default:
 		return "input:" + source
+	}
+}
+
+// station returns what a zone hears from a tuner, which can be the one of the leader.
+func (r *Receiver) station(z *zone) string {
+	switch {
+	case r.hears(z) != "input:"+yxc.InputTuner:
+		return ""
+	case r.source(z) == yxc.InputMCLink:
+		return r.link.leader.station(r.link.leader.zone(r.link.leader.link.zone))
+	default:
+		return fmt.Sprintf("%s %d", r.tuner.band, r.tuner.kHz[r.tuner.band])
 	}
 }
 

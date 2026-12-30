@@ -177,7 +177,7 @@ func longerSide(t *testing.T, picture []byte) int {
 }
 
 func TestReceiverArtForUnknownKinds(t *testing.T) {
-	if _, err := (receiverArt{}).Art(t.Context(), media.ArtStation, "1", 480); !errors.Is(err, store.ErrNotFound) {
+	if _, err := (receiverArt{}).Art(t.Context(), "podcast", "1", 480); !errors.Is(err, store.ErrNotFound) {
 		t.Errorf("got %v", err)
 	}
 }

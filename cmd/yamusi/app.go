@@ -20,6 +20,8 @@ import (
 	"github.com/ethanpil/yamusi/internal/musiccast/events"
 	"github.com/ethanpil/yamusi/internal/musiccast/upnp"
 	"github.com/ethanpil/yamusi/internal/player"
+	"github.com/ethanpil/yamusi/internal/playlist"
+	"github.com/ethanpil/yamusi/internal/radio"
 	"github.com/ethanpil/yamusi/internal/store"
 	"github.com/ethanpil/yamusi/internal/web"
 )
@@ -31,12 +33,19 @@ type services struct {
 	house   api.HouseServices
 	groups  api.GroupServices
 	player  *player.Player
+	radio   *radio.Service
+	// playlists are the same that library searches.
+	playlists *playlist.Service
 }
 
 // features lists the API's feature routes. The server and the OpenAPI document both use it, so
 // they can't disagree.
 func (s services) features() []api.Feature {
-	return []api.Feature{api.Library(s.library), api.House(s.house), api.Groups(s.groups), api.Playback(s.player)}
+	return []api.Feature{
+		api.Library(s.library), api.House(s.house), api.Sound(s.house.House),
+		api.Tuner(s.house.House, s.player), api.Presets(s.house.House), api.Groups(s.groups),
+		api.Playback(s.player), api.Stations(s.radio), api.Playlists(s.playlists),
+	}
 }
 
 // app is the assembled server.
@@ -74,7 +83,17 @@ func newApp(ctx context.Context, cfg *config.Config, log *slog.Logger) (_ *app, 
 	if err != nil {
 		return nil, err
 	}
-	mediaServer, err := newMedia(ctx, cfg, db, songs.Artwork, state, log)
+	stations := radio.New(radio.Options{
+		Store: db, Pictures: songs.Artwork, Log: log, Version: version,
+		OnChange: func() { hub.Changed(model.TopicStations) },
+	})
+	songs.Stations = stations
+	songs.Playlists = playlist.New(playlist.Options{
+		Store: db, Pictures: songs.Artwork,
+		Queue:    func(streamID string) ([]string, error) { return state.player.TrackIDs(streamID) },
+		OnChange: func() { hub.Changed(model.TopicPlaylists) },
+	})
+	mediaServer, err := newMedia(ctx, cfg, db, receiverArt{songs.Artwork, stations}, state, log)
 	if err != nil {
 		return nil, err
 	}
@@ -83,12 +102,14 @@ func newApp(ctx context.Context, cfg *config.Config, log *slog.Logger) (_ *app, 
 			err = errors.Join(err, mediaServer.Close())
 		}
 	}()
+	stations.SetMedia(mediaServer)
 	if state.house, err = newHouse(ctx, cfg, db, state, hub, log); err != nil {
 		return nil, err
 	}
 	state.player, err = player.New(ctx, player.Options{
 		Store: db, House: state.house, Media: mediaServer, Log: log,
 		LinkTracks: songs.Artwork.LinkTracks, SourceArt: api.SourceArtURL, OnChange: hub.StateChanged,
+		Resolvers: map[string]player.Resolver{"station": stations, "playlist": songs.Playlists},
 	})
 	if err != nil {
 		return nil, err
@@ -105,6 +126,9 @@ func newApp(ctx context.Context, cfg *config.Config, log *slog.Logger) (_ *app, 
 			house:   api.HouseServices{Store: db, House: state.house, Player: state.player},
 			groups:  api.GroupServices{Store: db, House: state.house, Hub: hub},
 			player:  state.player,
+			radio:   stations,
+
+			playlists: songs.Playlists,
 		}.features(),
 
 		AllowedHosts:   cfg.AllowedHosts,
@@ -142,9 +166,10 @@ func newHouse(ctx context.Context, cfg *config.Config, db *store.Store, state *l
 	return house.New(ctx, house.Options{
 		Store: db, Finder: upnp.NewFinder(log), Log: log,
 		Receivers: cfg.Receivers, Discovery: cfg.Discovery,
-		Events:   events.Listen(ctx, cfg.EventPort, log),
-		OnChange: hub.StateChanged,
-		OnSleep:  func(ctx context.Context, zoneIDs []string) []string { return state.player.Sleep(ctx, zoneIDs) },
+		Events:    events.Listen(ctx, cfg.EventPort, log),
+		OnChange:  hub.StateChanged,
+		OnPresets: func() { hub.Changed(model.TopicPresets) },
+		OnSleep:   func(ctx context.Context, zoneIDs []string) []string { return state.player.Sleep(ctx, zoneIDs) },
 	})
 }
 
@@ -172,14 +197,14 @@ func newLibrary(ctx context.Context, cfg *config.Config, db *store.Store, hub *a
 }
 
 // newMedia prepares the server for receivers. Before it gets requests, state must have a player.
-func newMedia(ctx context.Context, cfg *config.Config, db *store.Store, pictures *artwork.Service, state *liveState, log *slog.Logger) (*media.Server, error) {
+func newMedia(ctx context.Context, cfg *config.Config, db *store.Store, art receiverArt, state *liveState, log *slog.Logger) (*media.Server, error) {
 	secret, err := media.LoadSecret(ctx, db)
 	if err != nil {
 		return nil, err
 	}
 	return media.New(media.Options{
 		Secret: secret, DataDir: cfg.DataDir, MediaURL: cfg.MediaURL, HTTPAddr: cfg.HTTPAddr, FFmpeg: cfg.FFmpeg,
-		Tracks: db, Art: receiverArt{pictures}, Log: log,
+		Tracks: db, Stations: art.stations, Art: art, Log: log,
 		OnFetch:    func(f media.Fetch) { state.player.Fetched(f) },
 		OnFetchEnd: func(f media.Fetch, result media.FetchResult) { state.player.FetchEnded(f, result) },
 		OnTitle:    func(f media.Fetch, title string) { state.player.SetTitle(f, title) },
@@ -187,9 +212,16 @@ func newMedia(ctx context.Context, cfg *config.Config, db *store.Store, pictures
 }
 
 // receiverArt gives receivers the same pictures that the web app shows.
-type receiverArt struct{ pictures *artwork.Service }
+type receiverArt struct {
+	pictures *artwork.Service
+	stations *radio.Service
+}
 
 func (a receiverArt) Art(ctx context.Context, kind, id string, maxSize int) ([]byte, error) {
+	if kind == media.ArtStation {
+		picture, err := a.stations.Art(ctx, id, maxSize)
+		return picture.Data, err
+	}
 	kinds := map[string]artwork.Kind{media.ArtTrack: artwork.Track, media.ArtAlbum: artwork.Album}
 	of, ok := kinds[kind]
 	if !ok {

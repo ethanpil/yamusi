@@ -72,6 +72,22 @@ func (r *Receiver) SetFixedVolume(zoneID string, fixed bool) {
 	})
 }
 
+// SetSoundByRemote changes a sound setting by its name in getStatus, without checking the value.
+func (r *Receiver) SetSoundByRemote(zoneID, setting string, value any) {
+	r.inZone(zoneID, func(z *zone) {
+		if _, ok := z.settings[setting]; !ok {
+			panic(fmt.Sprintf("sim: %s has no %s in %s", r.options.Fixture, setting, zoneID))
+		}
+		z.settings[setting] = value
+		r.changed(z.id, "status_updated", true)
+	})
+}
+
+// TuneByRemote changes the station of the tuner.
+func (r *Receiver) TuneByRemote(band string, kHz int) {
+	r.do(func() { r.tune(band, kHz) })
+}
+
 // PlayByOtherApp starts music that somebody sends from another app, such as Spotify or AirPlay. It turns
 // the zone on and takes over the network player.
 func (r *Receiver) PlayByOtherApp(zoneID, input, title string, length time.Duration) {

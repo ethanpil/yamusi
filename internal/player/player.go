@@ -9,7 +9,8 @@
 //   - work.go is the goroutine of each stream. Nothing else sends music to a receiver.
 //   - leave.go deals with zones that others switched, and with receivers that vanish.
 //   - action.go lets one change of zones at a time reach the streams that it can affect.
-//   - play.go, control.go, edit.go, and undo.go are what people ask for. view.go is what they see.
+//   - play.go, control.go, edit.go, and undo.go are what people ask for. receiver.go is about
+//     what receivers bring themselves. view.go is what they see.
 //   - save.go keeps all of it for the next start.
 //
 // Commands such as "next" change only what a stream should do, and return at once. Its goroutine then catches up, and
@@ -45,8 +46,8 @@ type Options struct {
 	House *house.House
 	Media Media
 	Log   *slog.Logger
-	// Resolvers find out how to play the kinds of model.PlayItem that the player doesn't know: station, playlist,
-	// and preset. The library's kinds and inputs are built in.
+	// Resolvers find out how to play the kinds of model.PlayItem that the player doesn't know: station and
+	// playlist. The library's kinds, inputs, tuners, and receiver presets are built in.
 	Resolvers map[string]Resolver
 	// LinkTracks fills in ArtURL. It may be nil.
 	LinkTracks func([]model.Track)

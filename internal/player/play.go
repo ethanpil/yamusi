@@ -83,14 +83,17 @@ func (p *Player) Play(ctx context.Context, req PlayRequest) (*Outcome, error) {
 	defer a.end()
 	before := a.moment(req.ZoneIDs)
 	result, err := p.house.Connect(a.ctx, house.ConnectRequest{ //nolint:contextcheck // a.ctx comes from ctx.
-		ZoneIDs: req.ZoneIDs, Input: program.Input, ReceiverID: program.ReceiverID, Resolve: req.Resolve,
+		ZoneIDs: req.ZoneIDs, Input: program.Input, ReceiverID: program.ReceiverID, Fresh: program.Then != nil, Resolve: req.Resolve,
 	})
 	a.settleOrLeave(result, err, chosen(req.ZoneIDs, req.Resolve))
 	if err != nil {
 		return nil, err
 	}
 	out := newOutcome(result)
-	if program.Input != "" && program.Input != yxc.InputServer {
+	if program.Input != "" && (program.Input != yxc.InputServer || program.Then != nil) {
+		if program.Input == yxc.InputServer {
+			p.leaveTo(result.Route.ReceiverID)
+		}
 		if program.Then != nil {
 			err = program.Then(a.ctx, *result.Route) //nolint:contextcheck // As above.
 		}
@@ -119,6 +122,16 @@ func (p *Player) replace(s *stream) {
 		p.drop(old, errStopped)
 	}
 	p.add(s)
+}
+
+// leaveTo ends yamusi's music on a receiver that is about to play something from a server by itself.
+func (p *Player) leaveTo(receiverID string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if old := p.at(receiverID); old != nil {
+		p.drop(old, errStopped)
+	}
+	p.house.Own(receiverID, false)
 }
 
 // settleOrLeave is settle, unless there is only a question, so that nothing changed.

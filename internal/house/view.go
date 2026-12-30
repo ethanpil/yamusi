@@ -2,7 +2,6 @@ package house
 
 import (
 	"cmp"
-	"fmt"
 	"math"
 	"slices"
 	"strings"
@@ -103,6 +102,7 @@ func (h *House) zoneView(d *device, w *world, f *yxc.ZoneFeatures) model.Zone {
 			zone.Volume = volumeRange(f).percent(raw)
 		}
 		zone.StreamID = w.sound(owner, z).id()
+		zone.SoundVersion = soundVersion(d.sound(f))
 	}
 	if at, ok := h.memory.Sleep[zone.ID]; ok {
 		zone.SleepAt = &at
@@ -170,6 +170,16 @@ func (d *device) source(s source, w *world) Source {
 		}
 		out.Stream.CanSkip, out.Stream.CanPause = play.Can(yxc.CanNext), play.Can(yxc.CanPause)
 		out.Stream.Error = sentence(d.live.playError)
+		if play.Can(yxc.CanShuffle) {
+			out.Stream.Shuffle = play.Shuffle
+		}
+		if play.Can(yxc.CanRepeat) {
+			out.Stream.Repeat = play.Repeat
+		}
+	}
+	if s.input == yxc.InputTuner {
+		out.Stream.Tuner = tunerState(d.live.tuner)
+		out.Stream.CanSkip = d.features.Tuner != nil && d.features.Tuner.Preset.Count > 0
 	}
 	return out
 }
@@ -190,8 +200,8 @@ func (d *device) playing(input string) (now model.NowPlaying, art string) {
 	now = model.NowPlaying{Kind: "input", Title: d.inputName(input), Input: input}
 	if input == yxc.InputTuner {
 		now.Kind = "station"
-		if title := tunerTitle(d.live.tuner); title != "" {
-			now.Title = title
+		if t := tunerState(d.live.tuner); t != nil {
+			now.Title, now.Artist = cmp.Or(t.Station, stationName(t.Band, t.Frequency)), t.Text
 		}
 		return now, ""
 	}
@@ -216,26 +226,6 @@ func (d *device) playing(input string) (now model.NowPlaying, art string) {
 		now.Duration = length.Seconds()
 	}
 	return now, d.client.ArtURL(play.ArtRef)
-}
-
-func tunerTitle(t *yxc.TunerPlayInfo) string {
-	if t == nil {
-		return ""
-	}
-	if t.RDS != nil && t.Band == yxc.BandFM {
-		if name := strings.TrimSpace(t.RDS.ProgramService); name != "" {
-			return name
-		}
-	}
-	switch {
-	case t.Band == yxc.BandFM && t.FM != nil:
-		return fmt.Sprintf("FM %.2f MHz", float64(t.FM.Frequency)/1000)
-	case t.Band == yxc.BandAM && t.AM != nil:
-		return fmt.Sprintf("AM %d kHz", t.AM.Frequency)
-	case t.Band == yxc.BandDAB && t.DAB != nil:
-		return strings.TrimSpace(t.DAB.ServiceLabel)
-	}
-	return ""
 }
 
 func firstText(texts ...string) string {

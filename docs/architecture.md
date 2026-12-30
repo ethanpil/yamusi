@@ -91,7 +91,30 @@ A stream is one queue, or one endless thing such as a station, in the zones that
 - **Random households test it.** `TestChaos` and its neighbors compare what yamusi shows with what
   simulated zones hear. To look for rare problems, set `YAMUSI_TEST_SEEDS=10`.
 
+What receivers bring themselves is in `internal/player/receiver.go`. Items of the kinds `tuner` and `preset`
+carry the receiver in their ID, such as `<receiver ID>:fm:88500` and `<receiver ID>:3`. They set `Program.Then`,
+which tells the planner that zones on the same input would notice the change. `house.Saved` also remembers the
+station of a tuner, so undo and announcements bring it back. Receivers don't say which preset they play, so that
+can't come back.
+
 To add something new to play, give `player.Options.Resolvers` a `player.Resolver` for its kind.
+
+## Sound settings
+
+`soundControls` in `internal/house/sound.go` lists the settings that yamusi knows. A zone has those in its
+capability report and status. The API describes them as switches, sliders, and choices, so clients show them without
+knowing models. To add a setting, add a line there. `soundVersion` of a zone tells clients when to fetch them again.
+
+## How playlists work
+
+- **An entry is a song at a place.** The same song can be in a playlist twice, so changes name entries.
+  Positions have wide gaps, so a move writes one row, even with 50,000 songs.
+- **Automatic playlists are queries** with fixed IDs, in `store/playlists.go`. Only the library's own
+  changes are announced for them: `favorites` and `library`.
+- **Songs never disappear from playlists by themselves.** Removing a music folder is the only thing that
+  deletes tracks. Then `lost_tracks` keeps what is needed to show, export, and recognize them.
+- **M3U files come from other computers.** `playlist/match.go` compares paths from the end, and guesses
+  only if the title or length supports it. It reports the rest.
 
 ## State and live updates
 
@@ -133,6 +156,20 @@ number that changes when pictures do, so a page that is open shows a new cover. 
 
 `GET /api/v1/receivers/{id}/art` passes on the cover of what a receiver plays by itself, because browsers
 can't fetch it over HTTPS and receivers dislike parallel requests.
+
+`GET /api/v1/stations/{id}/art` serves the pictures of stations. Yamusi fetches them from the stations' websites, only
+at public addresses, and makes new JPEGs of them.
+
+## Radio
+
+A station from Radio Browser can play without being saved. Its ID is `rb-` and Radio Browser's UUID. What played is
+noted in `heard_stations`, so it can play again after a restart, without Radio Browser. A saved station has an ID of
+its own, and that one as `foundId`. Everything that contacts
+Radio Browser first checks the setting `radioSearch`.
+
+People can enter the address of a station at home. Addresses that strangers choose must be public: those from Radio
+Browser, and all that a server on the internet redirects or links to. `internal/media/guard.go` checks each
+connection. Yamusi tries at most 20 addresses to open a station, because playlists can name each other forever.
 
 ## Media URLs
 

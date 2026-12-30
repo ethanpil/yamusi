@@ -36,6 +36,16 @@ documents or open source clients. **U** = unverified on real hardware; test with
   for "never change unselected zones". Party volume and mute endpoints are guesses. (U)
 - `main_sync` makes Zone 2/3 follow Main without the network. (C)
 
+## Tuner, presets, and modes
+
+- Tuner frequencies are in kHz. Presets belong to all bands (`common`) or to each (`separate`), as
+  `getFeatures` says. For `switchPreset`, the input must be the tuner already. (C)
+- Recalling a preset of the tuner or network player also changes the input of the zone. (C)
+- All network inputs share one list of presets. The result of storing one comes only as the event
+  `preset_control`. (C)
+- `toggleShuffle` and `toggleRepeat` go to the next mode. Choosing one needs API version 1.19. (C)
+- `link_audio_delay` has no effect while `link_control` is `stability`. (C)
+
 ## Playing a URL
 
 1. Power the zone on and wait until `getStatus` says so. The first stream from standby can fail.

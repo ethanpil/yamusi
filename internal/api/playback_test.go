@@ -15,6 +15,7 @@ import (
 	"github.com/ethanpil/yamusi/internal/library/audiotest"
 	"github.com/ethanpil/yamusi/internal/media"
 	"github.com/ethanpil/yamusi/internal/model"
+	"github.com/ethanpil/yamusi/internal/player"
 	"github.com/ethanpil/yamusi/internal/store"
 )
 
@@ -39,6 +40,16 @@ func newFakeMedia(t *testing.T, db *store.Store) *fakeMedia {
 
 func (m *fakeMedia) Track(_ context.Context, q media.TrackRequest) (media.Item, error) {
 	return media.Item{URL: m.server.URL + "/" + q.TrackID + "/" + q.Tag, MIME: "audio/wav", Duration: songLength}, nil
+}
+
+// station resolves any ID of a station.
+func (m *fakeMedia) station(_ context.Context, item model.PlayItem) (*player.Program, error) {
+	return &player.Program{From: item.ID, Live: &player.Live{
+		Now: model.NowPlaying{Kind: "station", Title: item.ID, StationID: item.ID},
+		Media: func(_ context.Context, q player.LiveRequest) (media.Item, error) {
+			return media.Item{URL: m.server.URL + "/" + item.ID + "/" + q.Tag, MIME: "audio/wav"}, nil
+		},
+	}}, nil
 }
 
 func (*fakeMedia) Prepare(context.Context, media.Item) error { return nil }

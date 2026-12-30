@@ -28,6 +28,9 @@ type ConnectRequest struct {
 	// Unasked is for music that goes on without anybody asking for that, such as after its leader left. Zones that
 	// were turned off or switched to another input by now are left alone.
 	Unasked bool
+	// Fresh says that the input will play something else than now, such as a preset. Zones that hear it already then
+	// count as changed.
+	Fresh bool
 	// Resolve is the ID of the chosen option of an earlier *model.Conflict, or ResolveAuto.
 	Resolve string
 }
@@ -113,17 +116,25 @@ func (h *House) Connect(ctx context.Context, req ConnectRequest) (*Result, error
 	if slices.Contains(hidden, req.Input) {
 		return nil, invalid("choose another source")
 	}
-	return h.change(ctx, req.ZoneIDs, req.Resolve, manner{unasked: req.Unasked, wakes: !req.Unasked}, func(w *world, zones []string) planner {
+	return h.change(ctx, req.ZoneIDs, req.Resolve, req.manner(), func(w *world, zones []string) planner {
 		task := req.task(w, zones)
 		return func(c choices) *draft { return planConnect(w, task, c) }
 	})
+}
+
+func (req ConnectRequest) manner() manner {
+	how := manner{unasked: req.Unasked, wakes: !req.Unasked}
+	if req.Fresh && req.Input != yxc.InputTuner { // Only network inputs know the mode.
+		how.quiet = req.Input // Or the old station would play for a moment.
+	}
+	return how
 }
 
 func (req ConnectRequest) task(w *world, zones []string) connectTask {
 	if req.Keep != "" {
 		zones = union(zones, w.listeners(source{req.Keep, req.Input}))
 	}
-	return connectTask{zones: zones, input: req.Input, receiver: req.ReceiverID, keep: req.Keep}
+	return connectTask{zones: zones, input: req.Input, receiver: req.ReceiverID, keep: req.Keep, fresh: req.Fresh}
 }
 
 // Release silences zones. Music that others hear goes on for them. Linked receivers leave their group and get their
@@ -248,8 +259,11 @@ func decide(w *world, p planner, c choices) (*draft, error) {
 }
 
 // manner says how an action treats others. A polite one doesn't end older actions. One that wakes zones for somebody ends
-// their sleep timers whose time was up.
-type manner struct{ polite, unasked, wakes bool }
+// their sleep timers whose time was up. quiet is an input that must not begin to play by itself.
+type manner struct {
+	polite, unasked, wakes bool
+	quiet                  string
+}
 
 // change plans and carries out an action. If the leader fails, it plans again without it. If zones didn't get where they
 // should, such as because a group fell apart on the way, it tries once more from where everything is then.
@@ -328,6 +342,7 @@ func (h *House) change(ctx context.Context, zones []string, resolve string, how 
 			defer a.steady()()
 		}
 		r := a.runner()
+		r.quiet = how.quiet
 		h.rememberInputs(ctx, w, d)
 		if err := r.run(a.ctx, d.steps); err != nil { //nolint:contextcheck // a.ctx comes from ctx.
 			h.refresh(context.WithoutCancel(ctx), a.awake(), 0, h.pace.look)

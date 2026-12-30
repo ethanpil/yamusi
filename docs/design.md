@@ -52,6 +52,7 @@ links them. There is no separate linking step.
 | Resuming a zone whose partners are paused on the same music | Resume together |
 | Pausing, skipping, or seeking when unselected zones hear the same music | Do it for all of them |
 | Changing the queue, shuffle, or repeat when unselected zones hear the same music | Change it for all of them |
+| Tuning the radio when unselected zones hear the same tuner | Tune it for all of them |
 | Playing an input that some selected zones can't reach | Play in the rest |
 
 ### Outside changes
@@ -93,6 +94,8 @@ announcements turn off only the zones they turned on.
 
 - Yamusi keeps its own playlists, plus automatic **Favorites**, **Recently added**, **Recently
   played**, and **Most played**. M3U import and export.
+  - Songs whose files are gone stay in playlists, marked as missing. That includes the songs of a
+    removed music folder, which come back if the folder is added again.
 - Radio Browser search (can be turned off) and stations by URL.
 - Tuner, inputs, and Yamaha's presets, in the same interface as everything else.
 - A sound page per zone shows only what that zone supports. Changing Wi-Fi or IP settings is

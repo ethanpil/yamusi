@@ -20,13 +20,16 @@ type Program struct {
 	From string
 	// TrackIDs become the queue. The player looks after PlayItem.StartTrackID and Shuffle.
 	TrackIDs []string
+	// Start is where PlayItem.StartEntryID is in TrackIDs.
+	Start int
 	// Live is something without a queue.
 	Live *Live
 	// Input is something that receivers play by themselves. ReceiverID says whose input it is, or is empty if any
 	// receiver's will do.
 	Input      string
 	ReceiverID string
-	// Then runs when the zones are on Input, such as to recall a preset. It may be nil.
+	// Then runs when the zones are on Input, such as to recall a preset. With it, zones that are on Input already count
+	// as changed. It may be nil.
 	Then func(ctx context.Context, route house.Route) error
 }
 
@@ -110,6 +113,8 @@ func (p *Player) builtIn() map[string]Resolver {
 			}
 			return &Program{ReceiverID: receiverID, Input: input}, nil
 		}),
+		"tuner":  ResolverFunc(p.resolveTuner),
+		"preset": ResolverFunc(p.resolvePreset),
 	}
 }
 
@@ -130,6 +135,9 @@ func (p *Player) resolve(ctx context.Context, item model.PlayItem) (*Program, er
 
 // start returns where to begin.
 func (program *Program) start(item model.PlayItem) (int, error) {
+	if item.StartEntryID != "" {
+		return program.Start, nil
+	}
 	if item.StartTrackID == "" {
 		if item.Shuffle {
 			return mathrand.IntN(len(program.TrackIDs)), nil

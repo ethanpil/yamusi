@@ -83,6 +83,7 @@ func TestSettersSendWhatTheSpecificationSays(t *testing.T) {
 		"tuner/setFreq?band=fm&tuning=auto_up":           func(ctx context.Context, c *Client) error { return c.StepTuner(ctx, BandFM, TuneSearchUp) },
 		"tuner/switchPreset?dir=next":                    func(ctx context.Context, c *Client) error { return c.SwitchTunerPreset(ctx, true) },
 		"tuner/switchPreset?dir=previous":                func(ctx context.Context, c *Client) error { return c.SwitchTunerPreset(ctx, false) },
+		"tuner/setDabService?dir=next":                   func(ctx context.Context, c *Client) error { return c.SwitchDABService(ctx, true) },
 		"tuner/storePreset?num=10":                       func(ctx context.Context, c *Client) error { return c.StoreTunerPreset(ctx, 10) },
 		"netusb/setPlayback?playback=stop":               func(ctx context.Context, c *Client) error { return c.SetPlayback(ctx, PlaybackStop) },
 		"netusb/toggleRepeat":                            func(ctx context.Context, c *Client) error { return c.ToggleRepeat(ctx) },

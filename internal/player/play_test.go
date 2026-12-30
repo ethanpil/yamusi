@@ -139,8 +139,8 @@ func TestPauseSeekAndResume(t *testing.T) {
 }
 
 func TestQuickPresses(t *testing.T) {
-	// At a higher speed, 3 seconds pass between two presses, and then "previous" starts the song again.
-	l := newLab(t, labOptions{speed: 1, songs: []float64{400, 400, 400, 400, 400, 400}}, sim.RXA6A, sim.RXS602)
+	// After three seconds of music, "previous" starts the same song again. A busy computer needs the time.
+	l := newLab(t, labOptions{songs: []float64{400, 400, 400, 400, 400, 400}, speed: 1}, sim.RXA6A, sim.RXS602)
 	out := l.play("one", "a.main", "b.main")
 	l.wantState(out.StreamID, model.StatePlaying, "one")
 	l.sims["a"].ForgetCalls()

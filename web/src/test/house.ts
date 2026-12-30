@@ -16,6 +16,7 @@ export function zone(id: string, name: string, more: Partial<Zone> = {}): Zone {
     announceVolume: 30,
     doNotDisturb: false,
     muted: false,
+    soundVersion: 0,
     input: 'server',
     inputs: [],
     features: ['power', 'volume', 'mute'],

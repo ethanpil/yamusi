@@ -52,28 +52,39 @@ func newProxy(ctx context.Context, u *upstream, log *slog.Logger) (*proxy, error
 
 func (p *proxy) close() error { return p.server.Close() }
 
-const proxyUser = "yamusi"
+// Users of the proxy. foreignUser reaches only the internet: see trail.
+const (
+	proxyUser   = "yamusi"
+	foreignUser = "yamusi-foreign"
+)
 
 // environment makes FFmpeg use the proxy.
-func (p *proxy) environment() []string {
-	u := url.URL{Scheme: "http", User: url.UserPassword(proxyUser, p.password), Host: p.address}
+func (p *proxy) environment(foreign bool) []string {
+	user := proxyUser
+	if foreign {
+		user = foreignUser
+	}
+	u := url.URL{Scheme: "http", User: url.UserPassword(user, p.password), Host: p.address}
 	return []string{"http_proxy=" + u.String()}
 }
 
 func (p *proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if !p.authorized(r) {
+	foreign, ok := p.authorized(r)
+	if !ok {
 		w.Header().Set("Proxy-Authenticate", `Basic realm="yamusi"`)
 		w.WriteHeader(http.StatusProxyAuthRequired)
 		return
 	}
-	p.forward(w, r)
+	ctx, _ := withTrail(r.Context(), foreign)
+	p.forward(w, r.WithContext(ctx))
 }
 
-func (p *proxy) authorized(r *http.Request) bool {
+func (p *proxy) authorized(r *http.Request) (foreign, ok bool) {
 	// The header has the same form as Authorization, which net/http can read.
 	probe := http.Request{Header: http.Header{"Authorization": r.Header["Proxy-Authorization"]}}
 	user, password, ok := probe.BasicAuth()
-	return ok && user == proxyUser && subtle.ConstantTimeCompare([]byte(password), []byte(p.password)) == 1
+	ok = ok && (user == proxyUser || user == foreignUser) && subtle.ConstantTimeCompare([]byte(password), []byte(p.password)) == 1
+	return user == foreignUser, ok
 }
 
 // secureHost goes before the name of a host that must be reached over https.

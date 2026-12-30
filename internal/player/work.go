@@ -93,6 +93,8 @@ func (e *songError) Unwrap() error { return e.err }
 const (
 	textMissing    = "Its file can't be reached."
 	textUnplayable = "The receiver can't play it."
+	// textDeleted is about a station that isn't there anymore, so trying again is pointless.
+	textDeleted = "This was deleted. Play something else."
 )
 
 // order is what prepare needs to know. It is a copy, so that no lock is needed.
@@ -114,12 +116,17 @@ func (p *Player) prepare(ctx context.Context, o order) (*preparation, error) {
 	if o.live != nil {
 		item, err := o.live.Media(ctx, LiveRequest{ReceiverHost: o.route.Host, Listeners: listeners(o.route), Tag: o.tag})
 		if err != nil {
-			return nil, &songError{text: textUnplayable, err: err}
+			return nil, liveError(err)
 		}
-		now := o.live.Now
+		now, art := o.live.Now, ""
+		if now.StationID != "" && now.ArtURL != "" {
+			if art, err = p.media.ArtURL(ctx, o.route.Host, media.ArtStation, now.StationID); err != nil {
+				return nil, err
+			}
+		}
 		return &preparation{
 			load: load{Tag: o.tag, URL: item.URL, Length: o.live.Duration}, item: item,
-			media: upnp.Media{URL: item.URL, MIME: item.MIME, Title: now.Title, Artist: now.Artist, Duration: o.live.Duration},
+			media: upnp.Media{URL: item.URL, MIME: item.MIME, Title: now.Title, Artist: now.Artist, ArtURL: art, Duration: o.live.Duration},
 		}, nil
 	}
 	track, err := p.store.Track(ctx, o.entry.Track)
@@ -219,6 +226,13 @@ func (p *Player) start(ctx context.Context, s *stream) time.Duration {
 	return time.Millisecond // Look at once whether it plays.
 }
 
+func liveError(err error) error {
+	if errors.Is(err, store.ErrNotFound) {
+		return &songError{text: textDeleted, err: err}
+	}
+	return &songError{text: textUnplayable, err: err}
+}
+
 // revive finds out again what a station is after a restart.
 func (p *Player) revive(ctx context.Context, s *stream) error {
 	p.mu.Lock()
@@ -232,7 +246,7 @@ func (p *Player) revive(ctx context.Context, s *stream) error {
 		err = errors.New("the item isn't live anymore")
 	}
 	if err != nil {
-		return &songError{text: textUnplayable, err: err}
+		return liveError(err)
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -319,6 +333,10 @@ const maxFailures = 3
 func (p *Player) songFailed(s *stream, why string) time.Duration {
 	now := p.now()
 	if s.queue == nil {
+		if why == textDeleted {
+			p.giveUp(s, why)
+			return 0
+		}
 		s.failures++
 		if s.failures < maxFailures {
 			s.restart()

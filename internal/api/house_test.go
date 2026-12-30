@@ -22,6 +22,7 @@ import (
 	"github.com/ethanpil/yamusi/internal/musiccast/sim"
 	"github.com/ethanpil/yamusi/internal/musiccast/upnp"
 	"github.com/ethanpil/yamusi/internal/player"
+	"github.com/ethanpil/yamusi/internal/playlist"
 	"github.com/ethanpil/yamusi/internal/store"
 )
 
@@ -76,6 +77,10 @@ func newEmptyHouse(t *testing.T, speed float64) *houseHarness {
 		h.media = newFakeMedia(t, base.store)
 		h.player, err = player.New(t.Context(), player.Options{
 			Store: base.store, House: h.house, Media: h.media, Log: log, SourceArt: SourceArtURL, OnChange: base.hub.StateChanged,
+			Resolvers: map[string]player.Resolver{
+				"station":  player.ResolverFunc(h.media.station),
+				"playlist": playlist.New(playlist.Options{Store: base.store}),
+			},
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -83,6 +88,7 @@ func newEmptyHouse(t *testing.T, speed float64) *houseHarness {
 		return []Feature{
 			Playback(h.player),
 			House(HouseServices{Store: base.store, House: h.house, Player: h.player}),
+			Sound(h.house), Tuner(h.house, h.player), Presets(h.house),
 			Groups(GroupServices{Store: base.store, House: h.house, Hub: base.hub}),
 		}
 	})

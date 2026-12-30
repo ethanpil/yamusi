@@ -432,7 +432,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Search artists, albums, and songs */
+        /** Search artists, albums, songs, playlists, and saved stations */
         get: operations["search-library"];
         put?: never;
         post?: never;
@@ -476,7 +476,7 @@ export interface paths {
         post?: never;
         /**
          * Take a music folder and its songs out of the library
-         * @description Its files stay as they are. The favorites and plays of its songs are deleted. A large folder can take a minute, and the removal goes on if the client leaves.
+         * @description Its files stay as they are. The favorites and plays of its songs are deleted. Playlists keep the songs as missing, and get them back if the folder is added again. A large folder can take a minute, and the removal goes on if the client leaves.
          */
         delete: operations["remove-source"];
         options?: never;
@@ -661,6 +661,184 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/playlists": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the automatic playlists, and then the others by name
+         * @description Automatic playlists have fixed IDs: favorites, recently-added, recently-played, and most-played. They can be read, played, copied, and exported, but not changed.
+         */
+        get: operations["list-playlists"];
+        put?: never;
+        /** Make a playlist, empty or with songs */
+        post: operations["create-playlist"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/playlists/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make a playlist from an M3U or M3U8 file
+         * @description The body is the file, 16 MiB at most. Songs are found by the end of their path, or by their file name with the title or length. If none is found, there is no new playlist.
+         */
+        post: operations["import-playlist"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/playlists/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get a playlist without its songs */
+        get: operations["get-playlist"];
+        put?: never;
+        post?: never;
+        /** Delete a playlist. Its songs stay in the library */
+        delete: operations["delete-playlist"];
+        options?: never;
+        head?: never;
+        /** Rename a playlist. Its ID stays */
+        patch: operations["rename-playlist"];
+        trace?: never;
+    };
+    "/api/v1/playlists/{id}/duplicate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Copy a playlist
+         * @description The copy of an automatic playlist keeps the songs that are in it now, and can be changed.
+         */
+        post: operations["duplicate-playlist"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/playlists/{id}/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download a playlist as an M3U8 file */
+        get: operations["export-playlist"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/playlists/{id}/move": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Move songs in a playlist
+         * @description They end up next to each other, in the order of entryIds.
+         */
+        post: operations["move-in-playlist"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/playlists/{id}/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Remove songs from a playlist */
+        post: operations["remove-from-playlist"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/playlists/{id}/remove-missing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Remove the songs that missingCount counts
+         * @description Songs on a share that is only disconnected stay.
+         */
+        post: operations["remove-missing-from-playlist"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/playlists/{id}/tracks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the songs of a playlist in order
+         * @description The same song can be there twice, so changes name entries. Songs whose files are gone stay, with missing set. Those of a music folder that was removed come back if it is added again.
+         */
+        get: operations["list-playlist-tracks"];
+        put?: never;
+        /**
+         * Add songs at the end of a playlist
+         * @description A playlist can have 50,000 songs. If there are too many, none is added.
+         */
+        post: operations["add-to-playlist"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/receivers": {
         parameters: {
             query?: never;
@@ -738,6 +916,106 @@ export interface paths {
         get: operations["get-receiver-art"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/receivers/{id}/presets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List what is stored in a receiver
+         * @description To play one, use the play route with an item of the kind preset. A changed event with the topic presets says that the list changed.
+         */
+        get: operations["list-receiver-presets"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/receivers/{id}/presets/{number}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Store what a receiver plays by itself
+         * @description This replaces what was stored under the number. Receivers can't store yamusi's own music.
+         */
+        put: operations["store-receiver-preset"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/receivers/{id}/tuner": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the bands and presets of a receiver's tuner
+         * @description What it plays now is in the state, in tuner of the stream. The answer is 404 if the receiver has no tuner. A changed event with the topic presets says that the presets changed.
+         */
+        get: operations["get-tuner"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/receivers/{id}/tuner/presets/{number}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Store the current station of a receiver's tuner
+         * @description This replaces what was stored under the number.
+         */
+        put: operations["store-tuner-preset"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/receivers/{id}/tuner/tune": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Play a station of a receiver's tuner in zones
+         * @description Zones that aren't on the tuner yet switch to it, except with step. For the next and the previous preset, use next and previous of the control route.
+         */
+        post: operations["tune"];
         delete?: never;
         options?: never;
         head?: never;
@@ -825,6 +1103,139 @@ export interface paths {
         get: operations["get-state"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/stations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the saved stations in their order */
+        get: operations["list-stations"];
+        put?: never;
+        /**
+         * Save a station
+         * @description Yamusi connects to an address first, which can take 15 seconds. If the station doesn't answer, the answer is a conflict of kind silent. Search results are saved at once.
+         */
+        post: operations["add-station"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/stations/countries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the countries with stations, those with the most first */
+        get: operations["list-station-countries"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/stations/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search stations with Radio Browser
+         * @description Without q, tag, and country, these are the most popular stations. To play one without saving it, use an item of kind station with its ID. The answer is 422 if the setting radioSearch is off, and 503 if Radio Browser can't be reached.
+         */
+        get: operations["search-stations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/stations/tags": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the most common genres and topics of stations */
+        get: operations["list-station-tags"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/stations/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Change a saved station
+         * @description A new address is checked as when a station is saved.
+         */
+        put: operations["update-station"];
+        post?: never;
+        /** Delete a saved station. If it plays, it goes on */
+        delete: operations["delete-station"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/stations/{id}/art": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the picture of a station
+         * @description Use the `artUrl` of a station or search result, and add `&size=`. The answer is 404 if there is no usable picture.
+         */
+        get: operations["get-station-art"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/stations/{id}/move": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Move a saved station in the list */
+        post: operations["move-station"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1201,6 +1612,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/zones/{id}/sound": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the sound settings that a zone has
+         * @description Fetch them again when soundVersion of the zone changes, such as after somebody used the remote control.
+         */
+        get: operations["get-zone-sound"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/zones/{id}/sound/{control}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Change a sound setting of a zone
+         * @description Sliders can send every step without waiting for the answer. The latest one counts.
+         */
+        put: operations["set-zone-sound"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/zones/{id}/volume": {
         parameters: {
             query?: never;
@@ -1273,7 +1724,7 @@ export interface components {
         };
         Conflict: {
             body: string;
-            /** @description shared, needs_main, follows, unreachable, paused, or together. More can follow */
+            /** @description shared, needs_main, follows, unreachable, paused, together, or silent. More can follow */
             kind: string;
             options: components["schemas"]["ConflictOption"][];
             title: string;
@@ -1290,8 +1741,11 @@ export interface components {
             zoneIds?: string[];
         };
         ControlInput: {
-            /** @enum {string} */
-            command: "pause" | "resume" | "next" | "previous" | "seek" | "jump";
+            /**
+             * @description shuffle and repeat go to the next mode of a source that has shuffle or repeat in its stream. Yamusi's own streams have them in the queue
+             * @enum {string}
+             */
+            command: "pause" | "resume" | "next" | "previous" | "seek" | "jump" | "shuffle" | "repeat";
             /** @description The entry of the queue to jump to */
             entryId?: string;
             /**
@@ -1302,6 +1756,9 @@ export interface components {
             /** @description After a conflict, the ID of the chosen option */
             resolve?: string;
             zoneIds: string[];
+        };
+        CountryList: {
+            items: components["schemas"]["StationCountry"][];
         };
         Directory: {
             name: string;
@@ -1314,10 +1771,17 @@ export interface components {
             /** @description Full path, or empty for the list of drives on Windows */
             path: string;
         };
+        DuplicateInput: {
+            /** @description The old name with a number if empty */
+            name?: string;
+        };
         EditInput: {
             /** @description After a conflict, the ID of the chosen option */
             resolve?: string;
             zoneIds: string[];
+        };
+        EntriesInput: {
+            entryIds: string[];
         };
         ErrorDetail: {
             /** @description Where the error occurred, e.g. 'body.items[3].tags' or 'path.thing-id' */
@@ -1376,6 +1840,25 @@ export interface components {
             /** @description The folders that contain it, from the top */
             parents: components["schemas"]["Folder"][];
         };
+        FoundStation: {
+            artUrl?: string;
+            /**
+             * Format: int64
+             * @description kbit/s
+             */
+            bitrate?: number;
+            /** @description Such as MP3 */
+            codec?: string;
+            /** @description Two letters, as in ISO 3166-1 */
+            countryCode?: string;
+            /** @description Plays the station as an item of kind station, or saves it */
+            id: string;
+            name: string;
+            /** @description The ID of the saved station, if it is saved */
+            savedId?: string;
+            /** @description Genres and topics, in lower case */
+            tags: string[];
+        };
         Genre: {
             id: string;
             name: string;
@@ -1400,6 +1883,17 @@ export interface components {
         HealthOutputBody: {
             /** @enum {string} */
             status: "ok";
+        };
+        ImportEntry: {
+            /**
+             * Format: int64
+             * @description In the file, from 1
+             */
+            line: number;
+            /** @description The path or address in the file */
+            location: string;
+            /** @description As the file has it, often with the artist */
+            title?: string;
         };
         Input: {
             id: string;
@@ -1429,6 +1923,11 @@ export interface components {
         LoginInput: {
             password: string;
         };
+        MoveEntriesInput: {
+            /** @description The entry to put them in front of. Empty for the end */
+            before?: string;
+            entryIds: string[];
+        };
         MoveInput: {
             /** @description The entry to put it in front of. Empty for the end */
             before?: string;
@@ -1439,6 +1938,23 @@ export interface components {
         };
         MuteInput: {
             muted: boolean;
+        };
+        NewPlaylistInput: {
+            /** @description Songs, albums, artists, genres, folders, or playlists. Their startTrackId and shuffle don't count */
+            items?: components["schemas"]["PlayItem"][];
+            name: string;
+            /** @description Takes the queue of this stream, played songs included */
+            streamId?: string;
+        };
+        NewStation: {
+            /** @description The ID of a search result, instead of url */
+            foundId?: string;
+            /** @description Empty for the station's own name */
+            name?: string;
+            /** @description After a conflict, the ID of the chosen option */
+            resolve?: string;
+            /** @description The address of a stream or playlist file. http:// may be left out */
+            url?: string;
         };
         NewToken: {
             /** Format: date-time */
@@ -1518,6 +2034,11 @@ export interface components {
             /** Format: int64 */
             total: number;
         };
+        PagePlaylistEntry: {
+            items: components["schemas"]["PlaylistEntry"][];
+            /** Format: int64 */
+            total: number;
+        };
         PageTrack: {
             items: components["schemas"]["Track"][];
             /** Format: int64 */
@@ -1546,9 +2067,63 @@ export interface components {
         PlayItem: {
             id: string;
             /** @enum {string} */
-            kind: "track" | "album" | "artist" | "genre" | "folder" | "playlist" | "station" | "input" | "preset" | "announcement";
+            kind: "track" | "album" | "artist" | "genre" | "folder" | "playlist" | "station" | "input" | "tuner" | "preset" | "announcement";
             shuffle?: boolean;
+            /** @description For playlists, instead of startTrackId */
+            startEntryId?: string;
             startTrackId?: string;
+        };
+        Playlist: {
+            /** @description Up to 4 covers of different albums */
+            artUrls: string[];
+            automatic: boolean;
+            /**
+             * Format: double
+             * @description Seconds, without missing songs
+             */
+            duration: number;
+            /** @description A number, or favorites, recently-added, recently-played, or most-played */
+            id: string;
+            /**
+             * Format: int64
+             * @description Songs whose files are gone, or that aren't in the library anymore
+             */
+            missingCount: number;
+            name: string;
+            /**
+             * Format: int64
+             * @description Including missing songs
+             */
+            trackCount: number;
+            /**
+             * Format: date-time
+             * @description Not for automatic ones
+             */
+            updatedAt?: string;
+        };
+        PlaylistEntry: {
+            id: string;
+            track: components["schemas"]["Track"];
+        };
+        PlaylistImport: {
+            /** Format: int64 */
+            found: number;
+            /** @description Songs that aren't in the library, 500 at most */
+            notFound: components["schemas"]["ImportEntry"][];
+            /** Format: int64 */
+            notFoundTotal: number;
+            /** @description The new playlist. Missing if no song was found */
+            playlist?: components["schemas"]["Playlist"];
+            /** @description Internet addresses, which playlists can't have, 500 at most */
+            stations: components["schemas"]["ImportEntry"][];
+            /** Format: int64 */
+            stationsTotal: number;
+        };
+        PlaylistList: {
+            items: components["schemas"]["Playlist"][];
+        };
+        PlaylistNameInput: {
+            name: string;
         };
         PowerInput: {
             on: boolean;
@@ -1599,6 +2174,24 @@ export interface components {
             /** @description Empty for the default, which is the model */
             name?: string;
         };
+        ReceiverPreset: {
+            /** @description ID of an item of the kind preset */
+            id: string;
+            input: string;
+            inputName: string;
+            name: string;
+            /** Format: int64 */
+            number: number;
+        };
+        ReceiverPresets: {
+            /**
+             * Format: int64
+             * @description The highest number
+             */
+            count: number;
+            /** @description Numbers without a preset are left out */
+            items: components["schemas"]["ReceiverPreset"][];
+        };
         RemoveInput: {
             entryIds: string[];
             /** @description After a conflict, the ID of the chosen option */
@@ -1646,6 +2239,9 @@ export interface components {
         SearchResult: {
             albums: components["schemas"]["Album"][];
             artists: components["schemas"]["Artist"][];
+            playlists: components["schemas"]["Playlist"][];
+            /** @description Saved stations */
+            stations: components["schemas"]["Station"][];
             tracks: components["schemas"]["Track"][];
         };
         Session: {
@@ -1678,6 +2274,45 @@ export interface components {
              * @description 0 ends the timer
              */
             minutes: number;
+        };
+        SongsInput: {
+            /** @description Songs, albums, artists, genres, folders, or playlists. Their startTrackId and shuffle don't count */
+            items?: components["schemas"]["PlayItem"][];
+            /** @description Takes the queue of this stream, played songs included */
+            streamId?: string;
+        };
+        SoundControl: {
+            /** @description The receiver takes no change now, such as while the zone is off */
+            disabled: boolean;
+            id: string;
+            /** @enum {string} */
+            kind: "switch" | "slider" | "choice";
+            /** Format: int64 */
+            max: number;
+            /**
+             * Format: int64
+             * @description For sliders. Values below 0 are possible
+             */
+            min: number;
+            name: string;
+            /** @description For choices */
+            options: components["schemas"]["SoundOption"][];
+            /** Format: int64 */
+            step: number;
+            /** @description true or false for a switch, a number for a slider, and the ID of an option for a choice */
+            value: boolean | number | string;
+        };
+        SoundInput: {
+            /** @description true or false for a switch, a number for a slider, and the ID of an option for a choice */
+            value: boolean | number | string;
+        };
+        SoundOption: {
+            id: string;
+            name: string;
+        };
+        SoundSettings: {
+            /** @description What the zone has, in the order to show it */
+            controls: components["schemas"]["SoundControl"][];
         };
         Source: {
             /** @description False while the folder can't be read, such as on a share that is disconnected */
@@ -1713,6 +2348,45 @@ export interface components {
             resumable: components["schemas"]["Resumable"][];
             streams: components["schemas"]["Stream"][];
         };
+        Station: {
+            artUrl?: string;
+            /** @description Its ID in search results. A stream has this ID if it was played from there */
+            foundId?: string;
+            id: string;
+            name: string;
+            url: string;
+        };
+        StationCountry: {
+            /** @description Two letters, as in ISO 3166-1 */
+            code: string;
+            /** @description In English */
+            name: string;
+            /** Format: int64 */
+            stationCount: number;
+        };
+        StationInput: {
+            name: string;
+            /** @description After a conflict, the ID of the chosen option */
+            resolve?: string;
+            url: string;
+        };
+        StationList: {
+            items: components["schemas"]["Station"][];
+        };
+        StationMove: {
+            /** @description The ID of the station that comes after it. Empty for the end */
+            before?: string;
+        };
+        StationSearch: {
+            items: components["schemas"]["FoundStation"][];
+            /** @description True if there are more results */
+            more: boolean;
+        };
+        StationTag: {
+            name: string;
+            /** Format: int64 */
+            stationCount: number;
+        };
         StopInput: {
             /** @description After a conflict, the ID of the chosen option */
             resolve?: string;
@@ -1734,8 +2408,16 @@ export interface components {
             /** Format: date-time */
             positionAt: string;
             queue?: components["schemas"]["QueueInfo"];
+            /** @description Like shuffle, such as off, one, or all */
+            repeat?: string;
+            /** @description The receiver's own mode, such as off or on. Missing if there is a queue or it can't be changed */
+            shuffle?: string;
             state: string;
+            tuner?: components["schemas"]["TunerState"];
             zoneIds: string[];
+        };
+        TagList: {
+            items: components["schemas"]["StationTag"][];
         };
         TokenListOutputBody: {
             items: components["schemas"]["APIToken"][];
@@ -1778,6 +2460,92 @@ export interface components {
             /** Format: int64 */
             year?: number;
         };
+        TuneInput: {
+            /**
+             * @description Alone, it goes to the last station of the band
+             * @enum {string}
+             */
+            band?: "am" | "fm" | "dab";
+            /**
+             * Format: int64
+             * @description kHz, together with band
+             */
+            frequency?: number;
+            /**
+             * Format: int64
+             * @description Number of a tuner preset. Send its band, too
+             */
+            preset?: number;
+            /** @description After a conflict, the ID of the chosen option */
+            resolve?: string;
+            /**
+             * @description Moves from the current station. stop ends a search
+             * @enum {string}
+             */
+            step?: "up" | "down" | "search_up" | "search_down" | "stop";
+            zoneIds: string[];
+        };
+        Tuner: {
+            bands: components["schemas"]["TunerBand"][];
+            /**
+             * Format: int64
+             * @description The highest preset number
+             */
+            presetCount: number;
+            /** @description The stored stations. Numbers without one are left out */
+            presets: components["schemas"]["TunerPreset"][];
+        };
+        TunerBand: {
+            /** @enum {string} */
+            id: "am" | "fm" | "dab";
+            /** Format: int64 */
+            max?: number;
+            /**
+             * Format: int64
+             * @description The lowest frequency in kHz. DAB has none
+             */
+            min?: number;
+            name: string;
+            /** Format: int64 */
+            step?: number;
+        };
+        TunerPreset: {
+            /** @enum {string} */
+            band: "am" | "fm" | "dab";
+            /**
+             * Format: int64
+             * @description kHz. DAB has none
+             */
+            frequency?: number;
+            /** @description ID of an item of the kind tuner, for schedules and scenes */
+            id: string;
+            name: string;
+            /** Format: int64 */
+            number: number;
+        };
+        TunerState: {
+            /** @enum {string} */
+            band: "am" | "fm" | "dab";
+            /**
+             * Format: int64
+             * @description kHz. DAB has none
+             */
+            frequency?: number;
+            genre?: string;
+            /**
+             * Format: int64
+             * @description The number of the preset with this station
+             */
+            preset?: number;
+            searching: boolean;
+            /** @description The name that the station sends */
+            station?: string;
+            stereo: boolean;
+            /** @description What the station says about the program */
+            text?: string;
+            /** @description False if there is no station at this frequency */
+            tuned: boolean;
+        };
         VolumeInput: {
             /**
              * Format: int64
@@ -1807,6 +2575,11 @@ export interface components {
             receiverId: string;
             /** Format: date-time */
             sleepAt?: string;
+            /**
+             * Format: int64
+             * @description Changes when the zone's sound settings do, so clients know when to fetch them again
+             */
+            soundVersion: number;
             streamId?: string;
             /** Format: int64 */
             volume: number;
@@ -3346,6 +4119,438 @@ export interface operations {
             };
         };
     };
+    "list-playlists": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlaylistList"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "create-playlist": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewPlaylistInput"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Playlist"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "import-playlist": {
+        parameters: {
+            query?: {
+                /** @description Names the playlist, unless the file has a name in it */
+                fileName?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlaylistImport"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-playlist": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Playlist"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "delete-playlist": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "rename-playlist": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlaylistNameInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Playlist"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "duplicate-playlist": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DuplicateInput"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Playlist"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "export-playlist": {
+        parameters: {
+            query?: {
+                /** @description relative paths start in the music folder. full ones are those on this server */
+                paths?: "relative" | "full";
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file */
+            200: {
+                headers: {
+                    "Content-Disposition"?: string;
+                    "Content-Type"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "audio/x-mpegurl": string;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "move-in-playlist": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MoveEntriesInput"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "remove-from-playlist": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EntriesInput"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "remove-missing-from-playlist": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Playlist"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-playlist-tracks": {
+        parameters: {
+            query?: {
+                /** @description How many items to skip */
+                offset?: number;
+                /** @description The most items to return */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PagePlaylistEntry"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "add-to-playlist": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SongsInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Playlist"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "list-receivers": {
         parameters: {
             query?: never;
@@ -3576,6 +4781,172 @@ export interface operations {
             };
         };
     };
+    "list-receiver-presets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReceiverPresets"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "store-receiver-preset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-tuner": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Tuner"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "store-tuner-preset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    tune: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TuneInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Outcome"];
+                };
+            };
+            /** @description The request would change zones that weren't asked for. Repeat it with a choice */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Conflict"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "dismiss-resumable": {
         parameters: {
             query?: never;
@@ -3790,6 +5161,329 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["State"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-stations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StationList"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "add-station": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewStation"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Station"];
+                };
+            };
+            /** @description The station doesn't answer. Repeat the request with a choice to save it anyway */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Conflict"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-station-countries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CountryList"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "search-stations": {
+        parameters: {
+            query?: {
+                /** @description A part of the name */
+                q?: string;
+                /** @description A genre or topic, or a part of one */
+                tag?: string;
+                /** @description Two letters, as in ISO 3166-1 */
+                country?: string;
+                /** @description How many stations to skip */
+                offset?: number;
+                /** @description The most stations to return */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StationSearch"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-station-tags": {
+        parameters: {
+            query?: {
+                /** @description A part of the genre */
+                q?: string;
+                /** @description The most genres to return */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TagList"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "update-station": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StationInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Station"];
+                };
+            };
+            /** @description The station doesn't answer. Repeat the request with a choice to save it anyway */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Conflict"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "delete-station": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-station-art": {
+        parameters: {
+            query?: {
+                /** @description Pixels that the longer side should have */
+                size?: number;
+                /** @description Part of the addresses in artUrl. It selects nothing */
+                v?: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The picture */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": string;
+                };
+            };
+            /** @description The picture is still the one in If-None-Match */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "move-station": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StationMove"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {
@@ -4619,6 +6313,72 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["SleepInput"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-zone-sound": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SoundSettings"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "set-zone-sound": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                /** @description ID of the control */
+                control: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SoundInput"];
             };
         };
         responses: {

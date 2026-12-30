@@ -168,7 +168,7 @@
             "type": "string"
           },
           "kind": {
-            "description": "shared, needs_main, follows, unreachable, paused, or together. More can follow",
+            "description": "shared, needs_main, follows, unreachable, paused, together, or silent. More can follow",
             "type": "string"
           },
           "options": {
@@ -235,13 +235,16 @@
         "additionalProperties": false,
         "properties": {
           "command": {
+            "description": "shuffle and repeat go to the next mode of a source that has shuffle or repeat in its stream. Yamusi's own streams have them in the queue",
             "enum": [
               "pause",
               "resume",
               "next",
               "previous",
               "seek",
-              "jump"
+              "jump",
+              "shuffle",
+              "repeat"
             ],
             "type": "string"
           },
@@ -272,6 +275,21 @@
         "required": [
           "command",
           "zoneIds"
+        ],
+        "type": "object"
+      },
+      "CountryList": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/StationCountry"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
         ],
         "type": "object"
       },
@@ -315,6 +333,17 @@
         ],
         "type": "object"
       },
+      "DuplicateInput": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "The old name with a number if empty",
+            "maxLength": 100,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "EditInput": {
         "additionalProperties": false,
         "properties": {
@@ -334,6 +363,23 @@
         },
         "required": [
           "zoneIds"
+        ],
+        "type": "object"
+      },
+      "EntriesInput": {
+        "additionalProperties": false,
+        "properties": {
+          "entryIds": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 50000,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "entryIds"
         ],
         "type": "object"
       },
@@ -451,6 +497,51 @@
         "required": [
           "folder",
           "parents"
+        ],
+        "type": "object"
+      },
+      "FoundStation": {
+        "additionalProperties": false,
+        "properties": {
+          "artUrl": {
+            "type": "string"
+          },
+          "bitrate": {
+            "description": "kbit/s",
+            "format": "int64",
+            "type": "integer"
+          },
+          "codec": {
+            "description": "Such as MP3",
+            "type": "string"
+          },
+          "countryCode": {
+            "description": "Two letters, as in ISO 3166-1",
+            "type": "string"
+          },
+          "id": {
+            "description": "Plays the station as an item of kind station, or saves it",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "savedId": {
+            "description": "The ID of the saved station, if it is saved",
+            "type": "string"
+          },
+          "tags": {
+            "description": "Genres and topics, in lower case",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "tags"
         ],
         "type": "object"
       },
@@ -589,6 +680,29 @@
         ],
         "type": "object"
       },
+      "ImportEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "line": {
+            "description": "In the file, from 1",
+            "format": "int64",
+            "type": "integer"
+          },
+          "location": {
+            "description": "The path or address in the file",
+            "type": "string"
+          },
+          "title": {
+            "description": "As the file has it, often with the artist",
+            "type": "string"
+          }
+        },
+        "required": [
+          "line",
+          "location"
+        ],
+        "type": "object"
+      },
       "Input": {
         "additionalProperties": false,
         "properties": {
@@ -684,6 +798,27 @@
         ],
         "type": "object"
       },
+      "MoveEntriesInput": {
+        "additionalProperties": false,
+        "properties": {
+          "before": {
+            "description": "The entry to put them in front of. Empty for the end",
+            "type": "string"
+          },
+          "entryIds": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 50000,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "entryIds"
+        ],
+        "type": "object"
+      },
       "MoveInput": {
         "additionalProperties": false,
         "properties": {
@@ -725,6 +860,58 @@
         "required": [
           "muted"
         ],
+        "type": "object"
+      },
+      "NewPlaylistInput": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "description": "Songs, albums, artists, genres, folders, or playlists. Their startTrackId and shuffle don't count",
+            "items": {
+              "$ref": "#/components/schemas/PlayItem"
+            },
+            "maxItems": 10000,
+            "type": "array"
+          },
+          "name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          },
+          "streamId": {
+            "description": "Takes the queue of this stream, played songs included",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "NewStation": {
+        "additionalProperties": false,
+        "properties": {
+          "foundId": {
+            "description": "The ID of a search result, instead of url",
+            "maxLength": 100,
+            "type": "string"
+          },
+          "name": {
+            "description": "Empty for the station's own name",
+            "maxLength": 200,
+            "type": "string"
+          },
+          "resolve": {
+            "description": "After a conflict, the ID of the chosen option",
+            "maxLength": 10000,
+            "type": "string"
+          },
+          "url": {
+            "description": "The address of a stream or playlist file. http:// may be left out",
+            "maxLength": 4000,
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "NewToken": {
@@ -1002,6 +1189,26 @@
         ],
         "type": "object"
       },
+      "PagePlaylistEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PlaylistEntry"
+            },
+            "type": "array"
+          },
+          "total": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total"
+        ],
+        "type": "object"
+      },
       "PageTrack": {
         "additionalProperties": false,
         "properties": {
@@ -1107,6 +1314,7 @@
               "playlist",
               "station",
               "input",
+              "tuner",
               "preset",
               "announcement"
             ],
@@ -1115,6 +1323,10 @@
           "shuffle": {
             "type": "boolean"
           },
+          "startEntryId": {
+            "description": "For playlists, instead of startTrackId",
+            "type": "string"
+          },
           "startTrackId": {
             "type": "string"
           }
@@ -1122,6 +1334,146 @@
         "required": [
           "kind",
           "id"
+        ],
+        "type": "object"
+      },
+      "Playlist": {
+        "additionalProperties": false,
+        "properties": {
+          "artUrls": {
+            "description": "Up to 4 covers of different albums",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "automatic": {
+            "type": "boolean"
+          },
+          "duration": {
+            "description": "Seconds, without missing songs",
+            "format": "double",
+            "type": "number"
+          },
+          "id": {
+            "description": "A number, or favorites, recently-added, recently-played, or most-played",
+            "type": "string"
+          },
+          "missingCount": {
+            "description": "Songs whose files are gone, or that aren't in the library anymore",
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "trackCount": {
+            "description": "Including missing songs",
+            "format": "int64",
+            "type": "integer"
+          },
+          "updatedAt": {
+            "description": "Not for automatic ones",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "automatic",
+          "trackCount",
+          "missingCount",
+          "duration",
+          "artUrls"
+        ],
+        "type": "object"
+      },
+      "PlaylistEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "track": {
+            "$ref": "#/components/schemas/Track"
+          }
+        },
+        "required": [
+          "id",
+          "track"
+        ],
+        "type": "object"
+      },
+      "PlaylistImport": {
+        "additionalProperties": false,
+        "properties": {
+          "found": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "notFound": {
+            "description": "Songs that aren't in the library, 500 at most",
+            "items": {
+              "$ref": "#/components/schemas/ImportEntry"
+            },
+            "type": "array"
+          },
+          "notFoundTotal": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "playlist": {
+            "$ref": "#/components/schemas/Playlist",
+            "description": "The new playlist. Missing if no song was found"
+          },
+          "stations": {
+            "description": "Internet addresses, which playlists can't have, 500 at most",
+            "items": {
+              "$ref": "#/components/schemas/ImportEntry"
+            },
+            "type": "array"
+          },
+          "stationsTotal": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "found",
+          "notFound",
+          "notFoundTotal",
+          "stations",
+          "stationsTotal"
+        ],
+        "type": "object"
+      },
+      "PlaylistList": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Playlist"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "PlaylistNameInput": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
         ],
         "type": "object"
       },
@@ -1325,6 +1677,58 @@
         },
         "type": "object"
       },
+      "ReceiverPreset": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "ID of an item of the kind preset",
+            "type": "string"
+          },
+          "input": {
+            "type": "string"
+          },
+          "inputName": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "number": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "name",
+          "input",
+          "inputName"
+        ],
+        "type": "object"
+      },
+      "ReceiverPresets": {
+        "additionalProperties": false,
+        "properties": {
+          "count": {
+            "description": "The highest number",
+            "format": "int64",
+            "type": "integer"
+          },
+          "items": {
+            "description": "Numbers without a preset are left out",
+            "items": {
+              "$ref": "#/components/schemas/ReceiverPreset"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items",
+          "count"
+        ],
+        "type": "object"
+      },
       "RemoveInput": {
         "additionalProperties": false,
         "properties": {
@@ -1477,6 +1881,19 @@
             },
             "type": "array"
           },
+          "playlists": {
+            "items": {
+              "$ref": "#/components/schemas/Playlist"
+            },
+            "type": "array"
+          },
+          "stations": {
+            "description": "Saved stations",
+            "items": {
+              "$ref": "#/components/schemas/Station"
+            },
+            "type": "array"
+          },
           "tracks": {
             "items": {
               "$ref": "#/components/schemas/Track"
@@ -1487,7 +1904,9 @@
         "required": [
           "artists",
           "albums",
-          "tracks"
+          "tracks",
+          "playlists",
+          "stations"
         ],
         "type": "object"
       },
@@ -1578,6 +1997,148 @@
         },
         "required": [
           "minutes"
+        ],
+        "type": "object"
+      },
+      "SongsInput": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "description": "Songs, albums, artists, genres, folders, or playlists. Their startTrackId and shuffle don't count",
+            "items": {
+              "$ref": "#/components/schemas/PlayItem"
+            },
+            "maxItems": 10000,
+            "type": "array"
+          },
+          "streamId": {
+            "description": "Takes the queue of this stream, played songs included",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "SoundControl": {
+        "additionalProperties": false,
+        "properties": {
+          "disabled": {
+            "description": "The receiver takes no change now, such as while the zone is off",
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "switch",
+              "slider",
+              "choice"
+            ],
+            "type": "string"
+          },
+          "max": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "min": {
+            "description": "For sliders. Values below 0 are possible",
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "options": {
+            "description": "For choices",
+            "items": {
+              "$ref": "#/components/schemas/SoundOption"
+            },
+            "type": "array"
+          },
+          "step": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "value": {
+            "description": "true or false for a switch, a number for a slider, and the ID of an option for a choice",
+            "oneOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "value",
+          "min",
+          "max",
+          "step",
+          "options",
+          "disabled"
+        ],
+        "type": "object"
+      },
+      "SoundInput": {
+        "additionalProperties": false,
+        "properties": {
+          "value": {
+            "description": "true or false for a switch, a number for a slider, and the ID of an option for a choice",
+            "oneOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string"
+              }
+            ]
+          }
+        },
+        "required": [
+          "value"
+        ],
+        "type": "object"
+      },
+      "SoundOption": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object"
+      },
+      "SoundSettings": {
+        "additionalProperties": false,
+        "properties": {
+          "controls": {
+            "description": "What the zone has, in the order to show it",
+            "items": {
+              "$ref": "#/components/schemas/SoundControl"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "controls"
         ],
         "type": "object"
       },
@@ -1714,6 +2275,143 @@
         ],
         "type": "object"
       },
+      "Station": {
+        "additionalProperties": false,
+        "properties": {
+          "artUrl": {
+            "type": "string"
+          },
+          "foundId": {
+            "description": "Its ID in search results. A stream has this ID if it was played from there",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "url"
+        ],
+        "type": "object"
+      },
+      "StationCountry": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "description": "Two letters, as in ISO 3166-1",
+            "type": "string"
+          },
+          "name": {
+            "description": "In English",
+            "type": "string"
+          },
+          "stationCount": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "stationCount"
+        ],
+        "type": "object"
+      },
+      "StationInput": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "resolve": {
+            "description": "After a conflict, the ID of the chosen option",
+            "maxLength": 10000,
+            "type": "string"
+          },
+          "url": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "url"
+        ],
+        "type": "object"
+      },
+      "StationList": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Station"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "StationMove": {
+        "additionalProperties": false,
+        "properties": {
+          "before": {
+            "description": "The ID of the station that comes after it. Empty for the end",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "StationSearch": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/FoundStation"
+            },
+            "type": "array"
+          },
+          "more": {
+            "description": "True if there are more results",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items",
+          "more"
+        ],
+        "type": "object"
+      },
+      "StationTag": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "stationCount": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "stationCount"
+        ],
+        "type": "object"
+      },
       "StopInput": {
         "additionalProperties": false,
         "properties": {
@@ -1772,8 +2470,19 @@
           "queue": {
             "$ref": "#/components/schemas/QueueInfo"
           },
+          "repeat": {
+            "description": "Like shuffle, such as off, one, or all",
+            "type": "string"
+          },
+          "shuffle": {
+            "description": "The receiver's own mode, such as off or on. Missing if there is a queue or it can't be changed",
+            "type": "string"
+          },
           "state": {
             "type": "string"
+          },
+          "tuner": {
+            "$ref": "#/components/schemas/TunerState"
           },
           "zoneIds": {
             "items": {
@@ -1793,6 +2502,21 @@
           "canSeek",
           "canSkip",
           "canPause"
+        ],
+        "type": "object"
+      },
+      "TagList": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/StationTag"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
         ],
         "type": "object"
       },
@@ -1905,6 +2629,210 @@
         ],
         "type": "object"
       },
+      "TuneInput": {
+        "additionalProperties": false,
+        "properties": {
+          "band": {
+            "description": "Alone, it goes to the last station of the band",
+            "enum": [
+              "am",
+              "fm",
+              "dab"
+            ],
+            "type": "string"
+          },
+          "frequency": {
+            "description": "kHz, together with band",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "preset": {
+            "description": "Number of a tuner preset. Send its band, too",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "resolve": {
+            "description": "After a conflict, the ID of the chosen option",
+            "maxLength": 10000,
+            "type": "string"
+          },
+          "step": {
+            "description": "Moves from the current station. stop ends a search",
+            "enum": [
+              "up",
+              "down",
+              "search_up",
+              "search_down",
+              "stop"
+            ],
+            "type": "string"
+          },
+          "zoneIds": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "zoneIds"
+        ],
+        "type": "object"
+      },
+      "Tuner": {
+        "additionalProperties": false,
+        "properties": {
+          "bands": {
+            "items": {
+              "$ref": "#/components/schemas/TunerBand"
+            },
+            "type": "array"
+          },
+          "presetCount": {
+            "description": "The highest preset number",
+            "format": "int64",
+            "type": "integer"
+          },
+          "presets": {
+            "description": "The stored stations. Numbers without one are left out",
+            "items": {
+              "$ref": "#/components/schemas/TunerPreset"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "bands",
+          "presetCount",
+          "presets"
+        ],
+        "type": "object"
+      },
+      "TunerBand": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "enum": [
+              "am",
+              "fm",
+              "dab"
+            ],
+            "type": "string"
+          },
+          "max": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "min": {
+            "description": "The lowest frequency in kHz. DAB has none",
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "step": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object"
+      },
+      "TunerPreset": {
+        "additionalProperties": false,
+        "properties": {
+          "band": {
+            "enum": [
+              "am",
+              "fm",
+              "dab"
+            ],
+            "type": "string"
+          },
+          "frequency": {
+            "description": "kHz. DAB has none",
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "description": "ID of an item of the kind tuner, for schedules and scenes",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "number": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "band",
+          "name"
+        ],
+        "type": "object"
+      },
+      "TunerState": {
+        "additionalProperties": false,
+        "properties": {
+          "band": {
+            "enum": [
+              "am",
+              "fm",
+              "dab"
+            ],
+            "type": "string"
+          },
+          "frequency": {
+            "description": "kHz. DAB has none",
+            "format": "int64",
+            "type": "integer"
+          },
+          "genre": {
+            "type": "string"
+          },
+          "preset": {
+            "description": "The number of the preset with this station",
+            "format": "int64",
+            "type": "integer"
+          },
+          "searching": {
+            "type": "boolean"
+          },
+          "station": {
+            "description": "The name that the station sends",
+            "type": "string"
+          },
+          "stereo": {
+            "type": "boolean"
+          },
+          "text": {
+            "description": "What the station says about the program",
+            "type": "string"
+          },
+          "tuned": {
+            "description": "False if there is no station at this frequency",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "band",
+          "tuned",
+          "searching",
+          "stereo"
+        ],
+        "type": "object"
+      },
       "VolumeInput": {
         "additionalProperties": false,
         "properties": {
@@ -1985,6 +2913,11 @@
             "format": "date-time",
             "type": "string"
           },
+          "soundVersion": {
+            "description": "Changes when the zone's sound settings do, so clients know when to fetch them again",
+            "format": "int64",
+            "type": "integer"
+          },
           "streamId": {
             "type": "string"
           },
@@ -2010,7 +2943,8 @@
           "muted",
           "input",
           "inputs",
-          "features"
+          "features",
+          "soundVersion"
         ],
         "type": "object"
       },
@@ -3796,7 +4730,7 @@
             "description": "Error"
           }
         },
-        "summary": "Search artists, albums, and songs",
+        "summary": "Search artists, albums, songs, playlists, and saved stations",
         "tags": [
           "Library"
         ]
@@ -3874,7 +4808,7 @@
     },
     "/api/v1/library/sources/{id}": {
       "delete": {
-        "description": "Its files stay as they are. The favorites and plays of its songs are deleted. A large folder can take a minute, and the removal goes on if the client leaves.",
+        "description": "Its files stay as they are. The favorites and plays of its songs are deleted. Playlists keep the songs as missing, and get them back if the folder is added again. A large folder can take a minute, and the removal goes on if the client leaves.",
         "operationId": "remove-source",
         "parameters": [
           {
@@ -4405,6 +5339,627 @@
         ]
       }
     },
+    "/api/v1/playlists": {
+      "get": {
+        "description": "Automatic playlists have fixed IDs: favorites, recently-added, recently-played, and most-played. They can be read, played, copied, and exported, but not changed.",
+        "operationId": "list-playlists",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaylistList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List the automatic playlists, and then the others by name",
+        "tags": [
+          "Playlists"
+        ]
+      },
+      "post": {
+        "operationId": "create-playlist",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewPlaylistInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Playlist"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Make a playlist, empty or with songs",
+        "tags": [
+          "Playlists"
+        ]
+      }
+    },
+    "/api/v1/playlists/import": {
+      "post": {
+        "description": "The body is the file, 16 MiB at most. Songs are found by the end of their path, or by their file name with the title or length. If none is found, there is no new playlist.",
+        "operationId": "import-playlist",
+        "parameters": [
+          {
+            "description": "Names the playlist, unless the file has a name in it",
+            "explode": false,
+            "in": "query",
+            "name": "fileName",
+            "schema": {
+              "description": "Names the playlist, unless the file has a name in it",
+              "maxLength": 1000,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "contentMediaType": "application/octet-stream",
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaylistImport"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Make a playlist from an M3U or M3U8 file",
+        "tags": [
+          "Playlists"
+        ]
+      }
+    },
+    "/api/v1/playlists/{id}": {
+      "delete": {
+        "operationId": "delete-playlist",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Delete a playlist. Its songs stay in the library",
+        "tags": [
+          "Playlists"
+        ]
+      },
+      "get": {
+        "operationId": "get-playlist",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Playlist"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get a playlist without its songs",
+        "tags": [
+          "Playlists"
+        ]
+      },
+      "patch": {
+        "operationId": "rename-playlist",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlaylistNameInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Playlist"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Rename a playlist. Its ID stays",
+        "tags": [
+          "Playlists"
+        ]
+      }
+    },
+    "/api/v1/playlists/{id}/duplicate": {
+      "post": {
+        "description": "The copy of an automatic playlist keeps the songs that are in it now, and can be changed.",
+        "operationId": "duplicate-playlist",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DuplicateInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Playlist"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Copy a playlist",
+        "tags": [
+          "Playlists"
+        ]
+      }
+    },
+    "/api/v1/playlists/{id}/export": {
+      "get": {
+        "operationId": "export-playlist",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "relative paths start in the music folder. full ones are those on this server",
+            "explode": false,
+            "in": "query",
+            "name": "paths",
+            "schema": {
+              "default": "relative",
+              "description": "relative paths start in the music folder. full ones are those on this server",
+              "enum": [
+                "relative",
+                "full"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "audio/x-mpegurl": {
+                "schema": {
+                  "contentMediaType": "application/octet-stream",
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The file",
+            "headers": {
+              "Content-Disposition": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Type": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Download a playlist as an M3U8 file",
+        "tags": [
+          "Playlists"
+        ]
+      }
+    },
+    "/api/v1/playlists/{id}/move": {
+      "post": {
+        "description": "They end up next to each other, in the order of entryIds.",
+        "operationId": "move-in-playlist",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MoveEntriesInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Move songs in a playlist",
+        "tags": [
+          "Playlists"
+        ]
+      }
+    },
+    "/api/v1/playlists/{id}/remove": {
+      "post": {
+        "operationId": "remove-from-playlist",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EntriesInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Remove songs from a playlist",
+        "tags": [
+          "Playlists"
+        ]
+      }
+    },
+    "/api/v1/playlists/{id}/remove-missing": {
+      "post": {
+        "description": "Songs on a share that is only disconnected stay.",
+        "operationId": "remove-missing-from-playlist",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Playlist"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Remove the songs that missingCount counts",
+        "tags": [
+          "Playlists"
+        ]
+      }
+    },
+    "/api/v1/playlists/{id}/tracks": {
+      "get": {
+        "description": "The same song can be there twice, so changes name entries. Songs whose files are gone stay, with missing set. Those of a music folder that was removed come back if it is added again.",
+        "operationId": "list-playlist-tracks",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "How many items to skip",
+            "explode": false,
+            "in": "query",
+            "name": "offset",
+            "schema": {
+              "description": "How many items to skip",
+              "format": "int64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "The most items to return",
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 100,
+              "description": "The most items to return",
+              "format": "int64",
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagePlaylistEntry"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List the songs of a playlist in order",
+        "tags": [
+          "Playlists"
+        ]
+      },
+      "post": {
+        "description": "A playlist can have 50,000 songs. If there are too many, none is added.",
+        "operationId": "add-to-playlist",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SongsInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Playlist"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Add songs at the end of a playlist",
+        "tags": [
+          "Playlists"
+        ]
+      }
+    },
     "/api/v1/receivers": {
       "get": {
         "operationId": "list-receivers",
@@ -4709,6 +6264,244 @@
         ]
       }
     },
+    "/api/v1/receivers/{id}/presets": {
+      "get": {
+        "description": "To play one, use the play route with an item of the kind preset. A changed event with the topic presets says that the list changed.",
+        "operationId": "list-receiver-presets",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReceiverPresets"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List what is stored in a receiver",
+        "tags": [
+          "Receivers"
+        ]
+      }
+    },
+    "/api/v1/receivers/{id}/presets/{number}": {
+      "put": {
+        "description": "This replaces what was stored under the number. Receivers can't store yamusi's own music.",
+        "operationId": "store-receiver-preset",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "number",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Store what a receiver plays by itself",
+        "tags": [
+          "Receivers"
+        ]
+      }
+    },
+    "/api/v1/receivers/{id}/tuner": {
+      "get": {
+        "description": "What it plays now is in the state, in tuner of the stream. The answer is 404 if the receiver has no tuner. A changed event with the topic presets says that the presets changed.",
+        "operationId": "get-tuner",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Tuner"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get the bands and presets of a receiver's tuner",
+        "tags": [
+          "Receivers"
+        ]
+      }
+    },
+    "/api/v1/receivers/{id}/tuner/presets/{number}": {
+      "put": {
+        "description": "This replaces what was stored under the number.",
+        "operationId": "store-tuner-preset",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "number",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Store the current station of a receiver's tuner",
+        "tags": [
+          "Receivers"
+        ]
+      }
+    },
+    "/api/v1/receivers/{id}/tuner/tune": {
+      "post": {
+        "description": "Zones that aren't on the tuner yet switch to it, except with step. For the next and the previous preset, use next and previous of the control route.",
+        "operationId": "tune",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TuneInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Outcome"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Conflict"
+                }
+              }
+            },
+            "description": "The request would change zones that weren't asked for. Repeat it with a choice"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Play a station of a receiver's tuner in zones",
+        "tags": [
+          "Receivers"
+        ]
+      }
+    },
     "/api/v1/resumable/{id}": {
       "delete": {
         "operationId": "dismiss-resumable",
@@ -4972,6 +6765,480 @@
         "summary": "Get the live state of all receivers, zones, and streams",
         "tags": [
           "Live"
+        ]
+      }
+    },
+    "/api/v1/stations": {
+      "get": {
+        "operationId": "list-stations",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StationList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List the saved stations in their order",
+        "tags": [
+          "Stations"
+        ]
+      },
+      "post": {
+        "description": "Yamusi connects to an address first, which can take 15 seconds. If the station doesn't answer, the answer is a conflict of kind silent. Search results are saved at once.",
+        "operationId": "add-station",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewStation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Station"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Conflict"
+                }
+              }
+            },
+            "description": "The station doesn't answer. Repeat the request with a choice to save it anyway"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Save a station",
+        "tags": [
+          "Stations"
+        ]
+      }
+    },
+    "/api/v1/stations/countries": {
+      "get": {
+        "operationId": "list-station-countries",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CountryList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List the countries with stations, those with the most first",
+        "tags": [
+          "Stations"
+        ]
+      }
+    },
+    "/api/v1/stations/search": {
+      "get": {
+        "description": "Without q, tag, and country, these are the most popular stations. To play one without saving it, use an item of kind station with its ID. The answer is 422 if the setting radioSearch is off, and 503 if Radio Browser can't be reached.",
+        "operationId": "search-stations",
+        "parameters": [
+          {
+            "description": "A part of the name",
+            "explode": false,
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "description": "A part of the name",
+              "maxLength": 200,
+              "type": "string"
+            }
+          },
+          {
+            "description": "A genre or topic, or a part of one",
+            "explode": false,
+            "in": "query",
+            "name": "tag",
+            "schema": {
+              "description": "A genre or topic, or a part of one",
+              "maxLength": 100,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Two letters, as in ISO 3166-1",
+            "explode": false,
+            "in": "query",
+            "name": "country",
+            "schema": {
+              "description": "Two letters, as in ISO 3166-1",
+              "pattern": "^[A-Za-z]{2}$",
+              "patternDescription": "a country code of two letters",
+              "type": "string"
+            }
+          },
+          {
+            "description": "How many stations to skip",
+            "explode": false,
+            "in": "query",
+            "name": "offset",
+            "schema": {
+              "description": "How many stations to skip",
+              "format": "int64",
+              "maximum": 100000,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "The most stations to return",
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 50,
+              "description": "The most stations to return",
+              "format": "int64",
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StationSearch"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Search stations with Radio Browser",
+        "tags": [
+          "Stations"
+        ]
+      }
+    },
+    "/api/v1/stations/tags": {
+      "get": {
+        "operationId": "list-station-tags",
+        "parameters": [
+          {
+            "description": "A part of the genre",
+            "explode": false,
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "description": "A part of the genre",
+              "maxLength": 100,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The most genres to return",
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 50,
+              "description": "The most genres to return",
+              "format": "int64",
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TagList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List the most common genres and topics of stations",
+        "tags": [
+          "Stations"
+        ]
+      }
+    },
+    "/api/v1/stations/{id}": {
+      "delete": {
+        "operationId": "delete-station",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Delete a saved station. If it plays, it goes on",
+        "tags": [
+          "Stations"
+        ]
+      },
+      "put": {
+        "description": "A new address is checked as when a station is saved.",
+        "operationId": "update-station",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StationInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Station"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Conflict"
+                }
+              }
+            },
+            "description": "The station doesn't answer. Repeat the request with a choice to save it anyway"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Change a saved station",
+        "tags": [
+          "Stations"
+        ]
+      }
+    },
+    "/api/v1/stations/{id}/art": {
+      "get": {
+        "description": "Use the `artUrl` of a station or search result, and add `\u0026size=`. The answer is 404 if there is no usable picture.",
+        "operationId": "get-station-art",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Pixels that the longer side should have",
+            "explode": false,
+            "in": "query",
+            "name": "size",
+            "schema": {
+              "default": 320,
+              "description": "Pixels that the longer side should have",
+              "format": "int64",
+              "maximum": 1200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Part of the addresses in artUrl. It selects nothing",
+            "explode": false,
+            "in": "query",
+            "name": "v",
+            "schema": {
+              "description": "Part of the addresses in artUrl. It selects nothing",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "contentMediaType": "application/octet-stream",
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The picture"
+          },
+          "304": {
+            "description": "The picture is still the one in If-None-Match"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get the picture of a station",
+        "tags": [
+          "Stations"
+        ]
+      }
+    },
+    "/api/v1/stations/{id}/move": {
+      "post": {
+        "operationId": "move-station",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StationMove"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Move a saved station in the list",
+        "tags": [
+          "Stations"
         ]
       }
     },
@@ -6052,6 +8319,104 @@
           }
         },
         "summary": "Turn off a zone after a time",
+        "tags": [
+          "Zones"
+        ]
+      }
+    },
+    "/api/v1/zones/{id}/sound": {
+      "get": {
+        "description": "Fetch them again when soundVersion of the zone changes, such as after somebody used the remote control.",
+        "operationId": "get-zone-sound",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SoundSettings"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get the sound settings that a zone has",
+        "tags": [
+          "Zones"
+        ]
+      }
+    },
+    "/api/v1/zones/{id}/sound/{control}": {
+      "put": {
+        "description": "Sliders can send every step without waiting for the answer. The latest one counts.",
+        "operationId": "set-zone-sound",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "ID of the control",
+            "in": "path",
+            "name": "control",
+            "required": true,
+            "schema": {
+              "description": "ID of the control",
+              "maxLength": 100,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SoundInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Change a sound setting of a zone",
         "tags": [
           "Zones"
         ]

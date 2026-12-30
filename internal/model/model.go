@@ -43,6 +43,8 @@ type Zone struct {
 	Input          string   `json:"input" doc:"Input ID the zone is on now"`
 	Inputs         []Input  `json:"inputs"`
 	Features       []string `json:"features"`
+	// SoundVersion changes with the values that the sound route returns.
+	SoundVersion int64 `json:"soundVersion" doc:"Changes when the zone's sound settings do, so clients know when to fetch them again"`
 	// StreamID names the stream the zone hears, or is empty.
 	StreamID string `json:"streamId,omitempty"`
 	// SleepAt is when the sleep timer turns the zone off.
@@ -91,7 +93,12 @@ type Stream struct {
 	CanSeek    bool       `json:"canSeek"`
 	CanSkip    bool       `json:"canSkip"`
 	CanPause   bool       `json:"canPause"`
-	Error      string     `json:"error,omitempty"`
+	// Shuffle and Repeat are for sources that receivers play by themselves. Yamusi's own have them in Queue.
+	Shuffle string `json:"shuffle,omitempty" doc:"The receiver's own mode, such as off or on. Missing if there is a queue or it can't be changed"`
+	Repeat  string `json:"repeat,omitempty" doc:"Like shuffle, such as off, one, or all"`
+	// Tuner is set for a receiver's radio tuner.
+	Tuner *TunerState `json:"tuner,omitempty"`
+	Error string      `json:"error,omitempty"`
 }
 
 // NowPlaying describes the current item.
@@ -161,12 +168,15 @@ type Notice struct {
 
 // PlayItem names anything that can be played, by schedules and scenes too.
 type PlayItem struct {
-	Kind string `json:"kind" enum:"track,album,artist,genre,folder,playlist,station,input,preset,announcement"`
+	Kind string `json:"kind" enum:"track,album,artist,genre,folder,playlist,station,input,tuner,preset,announcement"`
 	// ID is the item's ID. For a folder it is the folder ID, for an input the input ID, and for a
-	// preset its number.
+	// preset <receiver ID>:<number>. For a tuner it is <receiver ID>:fm:88500 with the frequency in kHz,
+	// <receiver ID>:fm, or <receiver ID>:preset:<number>.
 	ID string `json:"id" minLength:"1"`
 	// StartTrackID starts at that track instead of the first.
 	StartTrackID string `json:"startTrackId,omitempty"`
+	// StartEntryID starts at that entry of a playlist, which can have a song twice.
+	StartEntryID string `json:"startEntryId,omitempty" doc:"For playlists, instead of startTrackId"`
 	Shuffle      bool   `json:"shuffle,omitempty"`
 }
 
@@ -192,11 +202,13 @@ const (
 	ConflictPaused = "paused"
 	// ConflictTogether: unselected zones hear the music that is to be skipped or paused.
 	ConflictTogether = "together"
+	// ConflictSilent: a station that is to be saved doesn't answer. No zone changes.
+	ConflictSilent = "silent"
 )
 
 // Conflict says that a request would change zones that weren't asked for.
 type Conflict struct {
-	Kind    string           `json:"kind" doc:"shared, needs_main, follows, unreachable, paused, or together. More can follow"`
+	Kind    string           `json:"kind" doc:"shared, needs_main, follows, unreachable, paused, together, or silent. More can follow"`
 	Title   string           `json:"title"`
 	Body    string           `json:"body"`
 	Options []ConflictOption `json:"options"`
@@ -302,11 +314,13 @@ type FolderDetail struct {
 	Parents []Folder `json:"parents" doc:"The folders that contain it, from the top"`
 }
 
-// SearchResult holds the best matches in the library, best first.
+// SearchResult holds the best matches of each kind, best first.
 type SearchResult struct {
-	Artists []Artist `json:"artists"`
-	Albums  []Album  `json:"albums"`
-	Tracks  []Track  `json:"tracks"`
+	Artists   []Artist   `json:"artists"`
+	Albums    []Album    `json:"albums"`
+	Tracks    []Track    `json:"tracks"`
+	Playlists []Playlist `json:"playlists"`
+	Stations  []Station  `json:"stations" doc:"Saved stations"`
 }
 
 // Page is one page of a list.
@@ -343,6 +357,9 @@ const (
 	TopicTokens    = "tokens"
 	TopicLibrary   = "library" // Songs, pictures, or the list of music folders.
 	TopicFavorites = "favorites"
+	TopicPresets   = "presets" // Presets stored in receivers.
+	TopicPlaylists = "playlists"
+	TopicStations  = "stations"
 )
 
 // Changed tells clients that a list or setting they may have loaded is out of date.

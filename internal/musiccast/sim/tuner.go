@@ -12,6 +12,12 @@ var broadcasts = map[string][]int{
 	yxc.BandFM: {88_500, 93_900, 101_100, 106_700},
 }
 
+// rds is what some FM stations say about themselves.
+var rds = map[int]answer{
+	93_900:  {"program_type": "Pop", "program_service": "HARBOR  ", "radio_text_a": "Harbor FM, your morning show", "radio_text_b": ""},
+	101_100: {"program_type": "Jazz", "program_service": "JAZZ 101", "radio_text_a": "", "radio_text_b": "Late Night Quartet"},
+}
+
 type tunerPreset struct {
 	band string
 	kHz  int
@@ -70,6 +76,10 @@ func (r *Receiver) getTunerPlayInfo(arguments) (answer, yxc.Code) {
 			state["audio_mode"] = "stereo"
 		}
 		info[band] = state
+	}
+	info["rds"] = answer{"program_type": "", "program_service": "", "radio_text_a": "", "radio_text_b": ""}
+	if said, ok := rds[r.tuner.kHz[yxc.BandFM]]; ok && r.tuner.band == yxc.BandFM {
+		info["rds"] = said
 	}
 	return info, codeOK
 }

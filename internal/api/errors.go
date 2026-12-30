@@ -14,6 +14,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/ethanpil/yamusi/internal/model"
+	"github.com/ethanpil/yamusi/internal/radio"
 	"github.com/ethanpil/yamusi/internal/store"
 )
 
@@ -67,6 +68,13 @@ func newError(ctx huma.Context, status int, msg string, errs ...error) huma.Stat
 	if status == http.StatusInternalServerError && len(errs) == 1 {
 		return translate(requestLog(ctx), errs[0])
 	}
+	// These two happen to people who choose the wrong file.
+	switch {
+	case status == http.StatusRequestEntityTooLarge:
+		msg = "This is too big. Choose a smaller file."
+	case msg == "request body is required":
+		msg = "This is empty. Choose something else."
+	}
 	problem := huma.NewError(status, msg, errs...)
 	if m, ok := problem.(*huma.ErrorModel); ok {
 		for _, detail := range m.Errors {
@@ -98,6 +106,8 @@ func translate(log *slog.Logger, err error) huma.StatusError {
 		return huma.Error404NotFound("This was deleted. Reload the page.")
 	case errors.Is(err, store.ErrInvalid):
 		return huma.Error422UnprocessableEntity(invalidReason(err))
+	case errors.Is(err, radio.ErrUnavailable):
+		return huma.Error503ServiceUnavailable("Radio Browser doesn't answer. Try again later.")
 	case errors.Is(err, context.Canceled):
 		return huma.NewError(statusClientClosed, "The request was canceled.")
 	default:

@@ -86,7 +86,7 @@ func (m *Moment) zones() []string {
 	return ids
 }
 
-// Undo puts the zones of an action back: power, inputs, links, queue, and position. Zones that someone changed since
+// Undo puts the zones of an action back: power, inputs, links, the tuner, queue, and position. Zones that someone changed since
 // then stay as they are.
 func (p *Player) Undo(ctx context.Context, id string) (*Outcome, error) {
 	p.mu.Lock()
@@ -137,7 +137,7 @@ func (p *Player) restore(ctx context.Context, m *Moment, since *house.Saved, vol
 		return nil, err
 	}
 	defer a.end()
-	req := house.RestoreRequest{To: house.Saved{At: m.saved.At}, Since: since, Volumes: volumes}
+	req := house.RestoreRequest{To: house.Saved{At: m.saved.At, Tuners: m.saved.Tuners}, Since: since, Volumes: volumes}
 	// Zones go back to streams that still play elsewhere. The others begin again.
 	var rejoins []rejoin
 	p.mu.Lock()

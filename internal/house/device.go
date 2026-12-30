@@ -25,7 +25,9 @@ type device struct {
 	reading token
 	// claim is held by the action that changes the receiver.
 	claim token
-	kick  chan struct{}
+	// sounding is held while a sound setting is sent.
+	sounding token
+	kick     chan struct{}
 	// ctx ends when the receiver is forgotten.
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -56,6 +58,10 @@ type device struct {
 	// art is the last cover that was fetched.
 	art Picture
 	due due
+	// presetResult is what became of the last request to store or play a preset.
+	presetResult *yxc.PresetControl
+	// sounds counts the changes of sound settings, by zone and control, so that only the latest is sent.
+	sounds map[string]int
 	// sending is closed when the volume of a zone arrived. volumeError is the last outcome.
 	sending     map[string]chan struct{}
 	volumeError map[string]error
@@ -96,15 +102,15 @@ type pushed struct {
 
 // due is what to read next, because an event said that it changed.
 type due struct {
-	all, play bool
-	zones     []string
+	all, play, tuner bool
+	zones            []string
 }
 
 func (h *House) newDevice(saved store.Receiver) *device {
 	d := &device{
-		id: saved.ID, turn: newToken(), reading: newToken(), claim: newToken(), kick: make(chan struct{}, 1), saved: saved,
+		id: saved.ID, turn: newToken(), reading: newToken(), claim: newToken(), sounding: newToken(), kick: make(chan struct{}, 1), saved: saved,
 		problem: "Connecting…", live: live{zones: map[string]zoneState{}},
-		sending: map[string]chan struct{}{}, volumeError: map[string]error{},
+		sending: map[string]chan struct{}{}, volumeError: map[string]error{}, sounds: map[string]int{},
 	}
 	d.ctx, d.cancel = context.WithCancel(h.base)
 	if saved.Features != "" {

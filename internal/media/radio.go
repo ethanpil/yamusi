@@ -34,13 +34,13 @@ type StationInfo struct {
 // Station returns a station as a stream without an end. The first time, it connects to the station to
 // find out what it sends, which can fail with one of the ErrStation errors or ErrNotStation.
 func (s *Server) Station(ctx context.Context, q StationRequest) (Item, error) {
-	address, err := s.options.Stations.StationURL(ctx, q.StationID)
+	address, foreign, err := s.options.Stations.StationURL(ctx, q.StationID)
 	if err != nil {
 		return Item{}, fmt.Errorf("prepare a station: %w", err)
 	}
 	codec, ok := s.codecs.get(address)
 	if !ok {
-		info, err := s.ProbeStation(ctx, address)
+		info, err := s.probe(ctx, address, foreign)
 		if err != nil {
 			return Item{}, err
 		}
@@ -60,17 +60,23 @@ const probeTimeout = 30 * time.Second
 // ProbeStation connects to an address and finds out whether a station is there, such as when somebody
 // adds one. For HLS, it checks only that there is a playlist.
 func (s *Server) ProbeStation(ctx context.Context, address string) (StationInfo, error) {
+	return s.probe(ctx, address, false)
+}
+
+func (s *Server) probe(ctx context.Context, address string, foreign bool) (StationInfo, error) {
 	ctx, cancel := context.WithTimeout(ctx, probeTimeout)
 	defer cancel()
-	st, err := s.upstream.open(ctx, address, nil)
+	st, err := s.upstream.open(ctx, address, foreign, nil)
 	if err != nil {
 		return StationInfo{}, err
 	}
 	defer st.close()
 	info := StationInfo{Name: st.name, Codec: codecMP3}
 	if st.body != nil {
-		if _, err := st.body.Peek(1); err != nil {
-			return StationInfo{}, fmt.Errorf("open a station: %w: %w", ErrNotStation, err)
+		if _, err := st.body.Peek(1); errors.Is(err, io.EOF) {
+			return StationInfo{}, fmt.Errorf("open a station: %w: it sends nothing", ErrNotStation)
+		} else if err != nil {
+			return StationInfo{}, fmt.Errorf("open a station: %w: %w", ErrStationUnreachable, err)
 		}
 		if f, ok := sniff(st.body); ok && f.plain {
 			info.Codec, info.Original = f.codec, true
@@ -121,7 +127,7 @@ const (
 )
 
 func (s *Server) serveStation(w *response, r *http.Request, t target, f Fetch) error {
-	address, err := s.options.Stations.StationURL(r.Context(), t.id)
+	address, foreign, err := s.options.Stations.StationURL(r.Context(), t.id)
 	if err != nil {
 		return err
 	}
@@ -140,7 +146,7 @@ func (s *Server) serveStation(w *response, r *http.Request, t target, f Fetch) e
 	// Radio never ends by itself, so it would hold up the end of the program.
 	defer context.AfterFunc(s.ctx, cancel)() //nolint:contextcheck // The server's own context, on purpose.
 	relay := &relay{
-		server: s, address: address, codec: codec,
+		server: s, address: address, foreign: foreign, codec: codec,
 		out: &receiverWriter{response: w, control: http.NewResponseController(w)},
 	}
 	if s.options.OnTitle != nil {
@@ -154,6 +160,7 @@ func (s *Server) serveStation(w *response, r *http.Request, t target, f Fetch) e
 type relay struct {
 	server  *Server
 	address string
+	foreign bool // as in StationSource
 	codec   string
 	out     *receiverWriter
 
@@ -209,13 +216,13 @@ func pause(ctx context.Context, d time.Duration) error {
 
 // connect sends what one connection gives, and returns when it ends. The error is never nil.
 func (r *relay) connect(ctx context.Context) error {
-	st, err := r.server.upstream.open(ctx, r.address, r.changeTitle)
+	st, err := r.server.upstream.open(ctx, r.address, r.foreign, r.changeTitle)
 	if err != nil {
 		return err
 	}
 	defer st.close()
 	if st.hls != "" {
-		return r.convertHLS(ctx, st.hls)
+		return r.convertHLS(ctx, st)
 	}
 	if f, ok := sniff(st.body); ok && r.canPass(f) {
 		return r.pass(st.body)
@@ -257,7 +264,7 @@ func (r *relay) pass(body *bufio.Reader) error {
 	}
 }
 
-func (r *relay) convertHLS(ctx context.Context, address string) error {
+func (r *relay) convertHLS(ctx context.Context, st *stream) error {
 	p, err := r.server.hlsProxy()
 	if err != nil {
 		return err
@@ -265,8 +272,8 @@ func (r *relay) convertHLS(ctx context.Context, address string) error {
 	// Everything goes through the proxy, which checks the addresses. FFmpeg opens tcp addresses only to
 	// reach it: its HLS reader refuses them in playlists.
 	args := append(r.server.ffmpeg.hlsArgs(ctx), "-protocol_whitelist", "http,tcp,crypto",
-		"-user_agent", "yamusi", "-i", plainAddress(address))
-	return r.convert(ctx, nil, p.environment(), args)
+		"-user_agent", "yamusi", "-i", plainAddress(st.hls))
+	return r.convert(ctx, nil, p.environment(st.foreign), args)
 }
 
 // convert sends what FFmpeg makes of an input.

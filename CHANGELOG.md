@@ -23,6 +23,12 @@ All notable changes to this project are documented in this file. The format is b
   undo.
 - API for receivers, zones, and groups of zones, under `/receivers`, `/zones`, and `/groups`.
 - API for playback: play, transport buttons, queues, resume, and undo.
+- Radio: saved stations, Radio Browser search, pictures, and live titles, under `/stations`.
+- Playlists, automatic ones, and M3U import and export, under `/playlists`.
+- Library searches also find playlists and saved stations.
+- Sound settings of zones, under `/zones/{id}/sound`.
+- Tuner and receiver presets, under `/receivers/{id}/tuner` and `/receivers/{id}/presets`.
+- Shuffle and repeat for what receivers play by themselves.
 - Web app frame with dark and light themes, for phones, tablets, and desktops.
 - Web app: zone list with groups, player, inputs, sleep timer, and undo.
 - Web app: queue with drag to reorder, and settings for receivers, zones, groups, music folders, password,

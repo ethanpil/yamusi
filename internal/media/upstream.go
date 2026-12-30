@@ -28,8 +28,11 @@ var (
 const (
 	// maxPlaylistDepth limits playlists in playlists, which could be endless.
 	maxPlaylistDepth = 4
-	maxPlaylistSize  = 256 << 10
-	maxRedirects     = 10
+	// maxAttempts is how many addresses are tried for one station. A playlist can name thousands, each with a playlist
+	// that names more, and yamusi would flood somebody's server.
+	maxAttempts     = 20
+	maxPlaylistSize = 256 << 10
+	maxRedirects    = 10
 	// sniffLimit must hold two frames of any codec, and is also the buffer for parsing frames.
 	sniffLimit = 16 << 10
 )
@@ -40,7 +43,7 @@ type upstream struct {
 }
 
 func newUpstream(allowLoopback bool) *upstream {
-	dial := guardedDialer(allowLoopback)
+	dial := stationDialer(allowLoopback)
 	transport := &http.Transport{
 		// The address check only works for direct connections.
 		Proxy: nil,
@@ -52,8 +55,9 @@ func newUpstream(allowLoopback bool) *upstream {
 			return &shoutcastConn{Conn: conn}, nil
 		},
 		// A HTTPS connection starts with the server's bytes too, and they never look like SHOUTcast.
-		TLSHandshakeTimeout:   dialTimeout,
-		ResponseHeaderTimeout: silenceTimeout,
+		TLSHandshakeTimeout:    dialTimeout,
+		ResponseHeaderTimeout:  silenceTimeout,
+		MaxResponseHeaderBytes: maxHeaderSize,
 		// Streams never end, so their connections can't be used again.
 		DisableKeepAlives:  true,
 		DisableCompression: true,
@@ -79,35 +83,49 @@ func checkURL(u *url.URL) error {
 type stream struct {
 	// hls is set for HTTP Live Streaming, which FFmpeg reads by itself. body is nil then.
 	hls string
+	// foreign is true if hls may only lead to the internet.
+	foreign bool
 	// body is the sound alone.
 	body  *bufio.Reader
 	close func()
 	name  string
 }
 
-// open follows redirects and playlists until it finds sound. onTitle gets the titles inside the
-// stream. The caller must close the stream.
-func (u *upstream) open(ctx context.Context, address string, onTitle func(string)) (*stream, error) {
-	st, err := u.follow(ctx, address, onTitle, maxPlaylistDepth)
+// search is the way to a station's sound, through playlists.
+type search struct {
+	*upstream
+	onTitle func(string)
+	// attempts is how many more addresses may be tried.
+	attempts int
+}
+
+// open follows redirects and playlists until it finds sound. foreign is as in StationSource. onTitle gets the titles
+// inside the stream. The caller must close the stream.
+func (u *upstream) open(ctx context.Context, address string, foreign bool, onTitle func(string)) (*stream, error) {
+	ctx, way := withTrail(ctx, foreign)
+	s := search{upstream: u, onTitle: onTitle, attempts: maxAttempts}
+	st, err := s.follow(ctx, address, maxPlaylistDepth)
 	if err != nil {
 		return nil, fmt.Errorf("open a station: %w", err)
 	}
+	st.foreign = way.foreign.Load()
 	return st, nil
 }
 
-func (u *upstream) follow(ctx context.Context, address string, onTitle func(string), depth int) (*stream, error) {
-	response, err := u.get(ctx, address)
+func (s *search) follow(ctx context.Context, address string, depth int) (*stream, error) {
+	s.attempts--
+	response, err := s.get(ctx, address)
 	if err != nil {
 		return nil, err
 	}
 	body := bufio.NewReaderSize(response.Body, sniffLimit)
 	closeBody := func() { _ = response.Body.Close() } // Ending a stream early isn't a failure.
 	if !isPlaylist(response, body) {
-		if err := checkSound(response); err != nil {
+		if err := checkSound(response, body); err != nil {
 			closeBody()
 			return nil, err
 		}
-		return newStream(response, body, closeBody, onTitle), nil
+		return newStream(response, body, closeBody, s.onTitle), nil
 	}
 	text, err := io.ReadAll(io.LimitReader(body, maxPlaylistSize))
 	closeBody()
@@ -122,15 +140,18 @@ func (u *upstream) follow(ctx context.Context, address string, onTitle func(stri
 	if depth == 0 {
 		return nil, fmt.Errorf("%w: too many playlists in playlists", ErrNotStation)
 	}
-	return u.firstOf(ctx, playlistEntries(base, string(text)), onTitle, depth-1)
+	return s.firstOf(ctx, playlistEntries(base, string(text)), depth-1)
 }
 
 // firstOf opens the first address that works. Playlists often list several servers of one station.
-func (u *upstream) firstOf(ctx context.Context, addresses []string, onTitle func(string), depth int) (*stream, error) {
+func (s *search) firstOf(ctx context.Context, addresses []string, depth int) (*stream, error) {
 	err := fmt.Errorf("%w: the playlist is empty", ErrNotStation)
 	for _, address := range addresses {
+		if s.attempts <= 0 {
+			break
+		}
 		var st *stream
-		if st, err = u.follow(ctx, address, onTitle, depth); err == nil {
+		if st, err = s.follow(ctx, address, depth); err == nil {
 			return st, nil
 		}
 		if ctx.Err() != nil {
@@ -209,11 +230,19 @@ func isPlaylist(response *http.Response, body *bufio.Reader) bool {
 }
 
 // checkSound refuses web pages and pictures. Anything else might be sound, whatever its server says.
-func checkSound(response *http.Response) error {
+func checkSound(response *http.Response, body *bufio.Reader) error {
 	kind := contentType(response)
 	major, _, _ := strings.Cut(kind, "/")
 	if major == "text" || major == "image" || kind == "application/json" || kind == "application/xhtml+xml" {
 		return fmt.Errorf("%w: it sends %s", ErrNotStation, kind)
+	}
+	// Some servers call their error pages sound.
+	head, _ := body.Peek(min(body.Buffered(), sniffLimit)) // isPlaylist waited for the first bytes.
+	head = bytes.ToLower(bytes.TrimLeft(head, "\ufeff \t\r\n"))
+	for _, start := range []string{"<!doc", "<html", "<?xml"} {
+		if bytes.HasPrefix(head, []byte(start)) {
+			return fmt.Errorf("%w: it sends a web page", ErrNotStation)
+		}
 	}
 	return nil
 }

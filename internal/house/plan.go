@@ -22,6 +22,8 @@ type connectTask struct {
 	// keep is the receiver whose network player already plays it for some of the zones. Empty means
 	// that something new starts.
 	keep string
+	// fresh is true if the input is about to play something else, which zones that hear it already would notice.
+	fresh bool
 }
 
 // releaseTask is to silence zones.
@@ -168,6 +170,8 @@ func connectFrom(w *world, task connectTask, zones, stop []string, lead string) 
 	d.noteEnded(task.keep)
 	d.affected = d.changes(union(zones, stop), func(s source) source {
 		switch {
+		case s == d.target && task.fresh:
+			return source{r.id, "new"}
 		case s != d.target || !r.isNetwork(task.input):
 			return s
 		case task.keep != "":

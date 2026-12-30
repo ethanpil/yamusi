@@ -9,7 +9,7 @@
 //   - plan.go and conflict.go decide what to change and what to ask. They only think.
 //   - run.go and link.go carry out a plan, and deal with receivers that are slow, refuse, or vanish.
 //   - device.go and poll.go talk to one receiver and keep its live state. discover.go finds receivers.
-//   - connect.go, volume.go, sleep.go, saved.go, and player.go are what other packages call.
+//   - connect.go, volume.go, sound.go, tuner.go, presets.go, sleep.go, saved.go, and player.go are what other packages call.
 //
 // House plays nothing by itself. It prepares a Route, and internal/player starts the music there.
 package house
@@ -49,6 +49,8 @@ type Options struct {
 
 	// OnChange reports that Receivers or Sources changed. It must return quickly.
 	OnChange func()
+	// OnPresets reports that presets in a receiver changed, for clients that show them. It must return quickly.
+	OnPresets func()
 	// OnSleep turns off zones whose sleep timer ended. If it is nil, the house does that alone, which
 	// ends yamusi's music in zones that hear it from them. It returns the zones that didn't go off, to try them again.
 	OnSleep func(ctx context.Context, zoneIDs []string) (failed []string)
@@ -120,7 +122,9 @@ type House struct {
 	changes, sleepers chan struct{}
 	// saving holds a token while the memory is written, and adopting while a receiver is added. reporting is held while
 	// a report is saved or a receiver removed, so that a late report doesn't bring it back.
-	saving, adopting, reporting, reloading token
+	saving, adopting, reporting token
+	// reloading is held while settings are read, so that older ones can't replace newer ones.
+	reloading token
 
 	// mu guards the rest, including the fields of devices that say so. It is never held during requests
 	// or database work.

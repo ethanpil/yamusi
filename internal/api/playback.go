@@ -39,7 +39,7 @@ type PlayInput struct {
 type ControlInput struct {
 	ZonesInput
 	ResolveInput
-	Command  string  `json:"command" enum:"pause,resume,next,previous,seek,jump"`
+	Command  string  `json:"command" enum:"pause,resume,next,previous,seek,jump,shuffle,repeat" doc:"shuffle and repeat go to the next mode of a source that has shuffle or repeat in its stream. Yamusi's own streams have them in the queue"`
 	Position float64 `json:"position,omitempty" minimum:"0" doc:"Where to seek to, in seconds"`
 	EntryID  string  `json:"entryId,omitempty" doc:"The entry of the queue to jump to"`
 }

@@ -9,6 +9,7 @@ import (
 	"github.com/ethanpil/yamusi/internal/library"
 	"github.com/ethanpil/yamusi/internal/library/artwork"
 	"github.com/ethanpil/yamusi/internal/model"
+	"github.com/ethanpil/yamusi/internal/playlist"
 	"github.com/ethanpil/yamusi/internal/store"
 )
 
@@ -18,6 +19,15 @@ type LibraryServices struct {
 	Library *library.Service
 	Artwork *artwork.Service
 	Hub     *Hub
+	// Playlists adds playlists to searches.
+	Playlists *playlist.Service
+	// Stations adds the saved stations to searches.
+	Stations StationSearcher
+}
+
+// StationSearcher finds saved stations by name. *radio.Service is one.
+type StationSearcher interface {
+	SearchStations(ctx context.Context, text string, limit int) ([]model.Station, error)
 }
 
 // Library registers the routes for browsing and searching the library, for favorites, for scans,
@@ -173,7 +183,7 @@ func (s LibraryServices) browseRoutes(api huma.API) {
 			return s.tracks(s.Store.GenreTracks(ctx, in.ID, in.in()))
 		})
 
-	huma.Register(api, libraryOp(http.MethodGet, "search-library", "search", "Search artists, albums, and songs"),
+	huma.Register(api, libraryOp(http.MethodGet, "search-library", "search", "Search artists, albums, songs, playlists, and saved stations"),
 		func(ctx context.Context, in *struct {
 			Text  string `query:"q" required:"true" maxLength:"200" doc:"Words to find. The last one may be unfinished"`
 			Limit int    `query:"limit" minimum:"1" maximum:"100" default:"20" doc:"The most results of each kind"`
@@ -185,6 +195,17 @@ func (s LibraryServices) browseRoutes(api huma.API) {
 			s.Artwork.LinkArtists(result.Artists)
 			s.Artwork.LinkAlbums(result.Albums)
 			s.Artwork.LinkTracks(result.Tracks)
+			result.Playlists, result.Stations = []model.Playlist{}, []model.Station{}
+			if s.Playlists != nil {
+				if result.Playlists, err = s.Playlists.Search(ctx, in.Text, in.Limit); err != nil {
+					return nil, err
+				}
+			}
+			if s.Stations != nil {
+				if result.Stations, err = s.Stations.SearchStations(ctx, in.Text, in.Limit); err != nil {
+					return nil, err
+				}
+			}
 			return &body[model.SearchResult]{result}, nil
 		})
 }

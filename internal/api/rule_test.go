@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math/rand/v2"
 	"net/http/httptest"
 	"os"
@@ -24,7 +25,15 @@ import (
 // The usual seeds are ones that found bugs. YAMUSI_RULE_SEEDS=100-150 tries others, and YAMUSI_RULE_LOG names a file for
 // the server's log of a failure.
 func TestTheRuleOverHTTP(t *testing.T) {
-	seeds, steps := []int{335, 451, 590}, 9 // Each bug showed up in one of these steps.
+	testTheRule(t, false, []int{335, 451, 590}, 9) // Each bug showed up in one of these steps.
+}
+
+// TestTheRuleForEverythingElse is the same with the tuner, presets, stations, playlists, and sound settings.
+func TestTheRuleForEverythingElse(t *testing.T) {
+	testTheRule(t, true, []int{1005, 1009, 1010}, 20) // They notice if the questions for the tuner or presets are left out.
+}
+
+func testTheRule(t *testing.T, more bool, seeds []int, steps int) {
 	if testing.Short() {
 		seeds = seeds[:1]
 	}
@@ -41,6 +50,7 @@ func TestTheRuleOverHTTP(t *testing.T) {
 		t.Run(fmt.Sprint(seed), func(t *testing.T) {
 			t.Parallel()
 			v := newRuleVisit(t, seed)
+			v.more = more
 			for v.step = range steps {
 				v.act()
 				if t.Failed() {
@@ -67,11 +77,15 @@ func TestTheRuleOverHTTP(t *testing.T) {
 type ruleVisit struct {
 	*houseHarness
 	random *rand.Rand
+	// more adds what receivers bring themselves, stations, and playlists.
+	more   bool
 	sims   map[string]*sim.Receiver
 	zoneID []string
 	album  string
-	songs  []string
-	step   int
+	// playlist has the songs of the album.
+	playlist string
+	songs    []string
+	step     int
 	// away is the receiver that is unplugged, or "".
 	away string
 	// missed are the zones that lost their music when a receiver was unplugged, and those that were late. They may join
@@ -119,6 +133,11 @@ func newRuleVisit(t *testing.T, seed int) *ruleVisit {
 		}
 	}
 	v.album, v.songs = v.houseHarness.album("One", "Two", "Three", "Four", "Five", "Six")
+	playlist, err := v.store.CreatePlaylist(t.Context(), "Evening", v.songs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v.playlist = playlist
 	return v
 }
 
@@ -128,6 +147,8 @@ type zoneFact struct {
 	volume   int
 	hears    string
 	input    string
+	// sound are the sound settings.
+	sound string
 }
 
 func (v *ruleVisit) facts() map[string]zoneFact {
@@ -138,7 +159,10 @@ func (v *ruleVisit) facts() map[string]zoneFact {
 			if strings.HasPrefix(hears, "http") { // Each start has an address of its own.
 				hears = "song " + strings.Split(hears, "/")[3]
 			}
-			facts[id+"."+z.ID] = zoneFact{on: z.On, mute: z.Mute, volume: z.Volume, hears: hears, input: z.Input}
+			if v.more && z.Station != "" {
+				hears += " " + z.Station
+			}
+			facts[id+"."+z.ID] = zoneFact{on: z.On, mute: z.Mute, volume: z.Volume, hears: hears, input: z.Input, sound: fmt.Sprint(z.Settings)}
 		}
 	}
 	return facts
@@ -195,8 +219,11 @@ func (v *ruleVisit) differs(facts map[string]zoneFact) string {
 			return "stream " + s.ID + " is loading"
 		}
 		for _, id := range s.ZoneIDs {
-			if s.Owned && s.State == model.StatePlaying && facts[id].hears != "song "+s.Now.TrackID {
-				return fmt.Sprintf("%s should hear %s, but hears %s", id, s.Now.TrackID, facts[id].hears)
+			if playing := s.Now.TrackID + s.Now.StationID; s.Owned && s.State == model.StatePlaying && facts[id].hears != "song "+playing {
+				return fmt.Sprintf("%s should hear %s, but hears %s", id, playing, facts[id].hears)
+			}
+			if v.more && s.Tuner != nil && facts[id].hears != fmt.Sprintf("input:tuner %s %d", s.Tuner.Band, s.Tuner.Frequency) {
+				return fmt.Sprintf("yamusi thinks that %s hears %+v, but it hears %s", id, *s.Tuner, facts[id].hears)
 			}
 		}
 	}
@@ -227,6 +254,13 @@ func (v *ruleVisit) deed() deed {
 	zones := v.some(4)
 	state := v.state()
 	song := v.songs[v.random.IntN(len(v.songs))]
+	if v.more && v.random.IntN(2) == 0 {
+		if len(state.Streams) > 0 && v.random.IntN(2) == 0 { // Then, others that aren't selected often hear the same.
+			hear := state.Streams[v.random.IntN(len(state.Streams))].ZoneIDs
+			zones = hear[v.random.IntN(len(hear)):]
+		}
+		return v.otherDeed(zones)
+	}
 	play := deed{"POST", "play", map[string]any{"zoneIds": zones, "item": map[string]any{"kind": "album", "id": v.album, "startTrackId": song}}, zones}
 	switch n := v.random.IntN(20); {
 	case n < 6:
@@ -267,6 +301,79 @@ func (v *ruleVisit) deed() deed {
 	}
 }
 
+// shared lets a remote put several zones of one receiver on the tuner or a network station, and changes the station in
+// only some of them. Without help, this is rare.
+func (v *ruleVisit) shared() (before map[string]zoneFact, d deed) {
+	receiverID := slices.Sorted(maps.Keys(v.sims))[0]
+	input, keys := []string{yxc.InputTuner, "net_radio"}[v.random.IntN(2)], []string{yxc.ZoneMain, yxc.Zone2, yxc.Zone3}
+	v.random.Shuffle(len(keys), func(i, j int) { keys[i], keys[j] = keys[j], keys[i] })
+	var zones []string
+	for _, key := range keys[:2+v.random.IntN(2)] {
+		v.sims[receiverID].SetInputByRemote(key, input)
+		zones = append(zones, receiverID+"."+key)
+	}
+	v.note("remote: %v input %s", zones, input)
+	before = v.settle()
+	v.note("%+v", before)
+	zones = zones[:1+v.random.IntN(len(zones)-1)]
+	d = deed{"POST", "play", map[string]any{"zoneIds": zones}, zones}
+	id := receiverID + ":" + strconv.Itoa(1+v.random.IntN(3))
+	switch {
+	case v.random.IntN(4) == 0:
+		d.path, d.content["command"] = "control", []string{"next", "previous", "pause"}[v.random.IntN(3)]
+	case input != yxc.InputTuner:
+		d.content["item"] = map[string]any{"kind": "preset", "id": id}
+	case v.random.IntN(2) == 0:
+		d.path, d.content["preset"] = "receivers/"+receiverID+"/tuner/tune", 1+v.random.IntN(3)
+	default:
+		d.content["item"] = map[string]any{"kind": "tuner", "id": receiverID + ":preset:" + strconv.Itoa(1+v.random.IntN(3))}
+	}
+	return before, d
+}
+
+// otherDeed plays something else than the library, or changes what isn't music.
+func (v *ruleVisit) otherDeed(zones []string) deed {
+	pick := func(from ...string) string { return from[v.random.IntN(len(from))] }
+	ids := slices.Sorted(maps.Keys(v.sims))
+	receiverID := pick(ids...)
+	if v.random.IntN(3) > 0 { // Otherwise, most requests are for a receiver that isn't selected.
+		receiverID, _, _ = strings.Cut(zones[0], ".")
+	}
+	play := func(kind, id string) deed {
+		return deed{"POST", "play", map[string]any{"zoneIds": zones, "item": map[string]any{"kind": kind, "id": id}}, zones}
+	}
+	station := map[string]any{"zoneIds": zones, "band": "fm", "frequency": 88_500 + 200*v.random.IntN(20)}
+	switch v.random.IntN(14) {
+	case 12, 13:
+		return deed{"POST", "control", map[string]any{"zoneIds": zones, "command": pick("next", "previous", "pause", "resume")}, zones}
+	case 0:
+		return play("station", pick("harbor", "jazz"))
+	case 1:
+		return play("playlist", v.playlist)
+	case 2, 3:
+		return play("preset", receiverID+":"+pick("1", "2", "3"))
+	case 4:
+		return play("tuner", receiverID+":"+pick("fm:93900", "am", "preset:1", "preset:2", "preset:3"))
+	case 5:
+		return deed{"POST", "receivers/" + receiverID + "/tuner/tune", map[string]any{"zoneIds": zones, "preset": 1 + v.random.IntN(4)}, zones}
+	case 6:
+		step := pick("up", "down", "search_up", "search_down", "stop")
+		return deed{"POST", "receivers/" + receiverID + "/tuner/tune", map[string]any{"zoneIds": zones, "step": step}, zones}
+	case 7:
+		return deed{"PUT", "receivers/" + receiverID + "/tuner/presets/" + pick("1", "2", "3", "4"), nil, nil}
+	case 8:
+		return deed{"PUT", "receivers/" + receiverID + "/presets/" + pick("1", "2", "3"), nil, nil}
+	case 9:
+		control, value := "bass", any(v.random.IntN(30)-15)
+		if v.random.IntN(2) == 0 {
+			control, value = "enhancer", v.random.IntN(2) == 0
+		}
+		return deed{"PUT", "zones/" + zones[0] + "/sound/" + control, map[string]any{"value": value}, zones[:1]}
+	default:
+		return deed{"POST", "receivers/" + receiverID + "/tuner/tune", station, zones}
+	}
+}
+
 func (v *ruleVisit) note(format string, args ...any) {
 	line := fmt.Sprintf("%d: ", v.step) + fmt.Sprintf(format, args...)
 	v.history = append(v.history, strings.ReplaceAll(line, "00a0de0000", ""))
@@ -292,11 +399,17 @@ func (v *ruleVisit) act() {
 		defer v.plugIn()
 	}
 	d := v.deed()
+	if v.more && v.away == "" && v.random.IntN(3) == 0 {
+		if before, d = v.shared(); v.t.Failed() {
+			return
+		}
+	}
 	if d.content == nil {
 		d.content = map[string]any{}
 	}
 	asked := strings.Contains(d.path, "play") || strings.Contains(d.path, "streams/") || strings.Contains(d.path, "control") ||
-		strings.Contains(d.path, "stop") || strings.Contains(d.path, "input") || strings.Contains(d.path, "power") || strings.Contains(d.path, "resumable")
+		strings.Contains(d.path, "stop") || strings.Contains(d.path, "input") || strings.Contains(d.path, "power") || strings.Contains(d.path, "resumable") ||
+		strings.HasSuffix(d.path, "/tune")
 	resolve := ""
 	if asked && len(v.answers) > 0 && v.random.IntN(6) == 0 {
 		resolve = v.answers[v.random.IntN(len(v.answers))]
@@ -376,6 +489,11 @@ func (v *ruleVisit) plugIn() {
 // rejoined accepts that a zone gets music back that it lost when a receiver was unplugged.
 func (v *ruleVisit) rejoined(id string, was, now zoneFact) bool {
 	joins := strings.HasPrefix(now.hears, "song ") || now.hears == "" && now.input == yxc.InputMCLink // Halfway.
+	// Zone3 can't send music to other receivers. If it played on alone, it joins the one that is back.
+	if strings.HasSuffix(id, "."+yxc.Zone3) && len(v.missed) > 0 && was.input == yxc.InputServer && now.input == yxc.InputMCLink &&
+		strings.HasPrefix(was.hears, "song ") && (now.hears == "" || now.hears == was.hears) {
+		return now.on == was.on && now.mute == was.mute && now.volume == was.volume
+	}
 	return v.missed[id] && was.hears == "" && joins && now.on == was.on && now.mute == was.mute && now.volume == was.volume
 }
 
@@ -571,6 +689,11 @@ func (v *ruleVisit) remote(before map[string]zoneFact) {
 	r := v.sims[receiverID]
 	z := v.zone(id)
 	pressed := false
+	if v.more && r.State().Tuner.KHz > 0 && v.random.IntN(6) == 0 {
+		v.note("remote: %s tunes", id)
+		r.TuneByRemote("fm", 88_500+200*v.random.IntN(40))
+		pressed = true
+	}
 	switch n := v.random.IntN(6); {
 	case n == 0:
 		v.note("remote: %s power %v", id, !before[id].on)

@@ -37,6 +37,8 @@ Self-hosted MusicCast server and controller. Go server with an embedded Svelte a
   each time they are connected.
 - **A link to nowhere counts as deleted**, although it may lead to an unplugged disk. Its songs are
   only hidden, and are back with their favorites after the next scan.
+- **Removing a music folder keeps its songs in playlists**, as missing. `lost_tracks` remembers them, and
+  a file that comes back gets its old track ID again. So `playlist_entries.track_id` has no foreign key.
 - **File dates are compared as nanoseconds**, also when they overflow. Files dated after 2262 would
   otherwise be read again in every scan.
 - **`house.Connect` adds zones and never removes them.** Only `Release` removes zones. Only `player` may
@@ -87,3 +89,6 @@ Self-hosted MusicCast server and controller. Go server with an embedded Svelte a
 - **Selecting a zone moves the rows below**, because of its volume slider. `steady` and `.arriving` drop the
   second tap of a double tap, or it would hit another zone, a volume, or an answer in a dialog.
 - **Playwright isn't an npm dependency**, because it downloads browsers. `make e2e` uses an installed one.
+- **Addresses that strangers choose must be public.** That covers station pictures, stations from Radio
+  Browser, and whatever a server on the internet redirects or links to. Many devices at home, receivers
+  included, take commands as plain requests. Only people may enter an address at home (`media/guard.go`).
