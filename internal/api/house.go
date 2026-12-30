@@ -373,11 +373,7 @@ func (s houseRoutes) powerRoutes(api huma.API) {
 		}
 		ctx = context.WithoutCancel(ctx)
 		if in.On {
-			result, err := s.House.PowerOn(ctx, zoneIDs, in.Resolve)
-			if err != nil {
-				return outcome(nil, err)
-			}
-			return outcome(&player.Outcome{Failed: result.Failed}, nil)
+			return outcome(s.Player.PowerOn(ctx, zoneIDs, in.Resolve))
 		}
 		return outcome(s.Player.Stop(ctx, player.StopRequest{ZoneIDs: zoneIDs, Off: true, Resolve: in.Resolve}))
 	}

@@ -170,13 +170,16 @@ func (p *Player) playing(ctx context.Context, zones []string) (streams []*stream
 // answer covers no others.
 const allZones = "all:"
 
-// together asks if zones that aren't selected hear the same. mu is held.
+// together asks if zones that aren't selected hear the same. Without a question, it notes that people chose this. mu is held.
 func (p *Player) together(command string, zones []string, resolve string, hear []string) *model.Conflict {
 	more := without(hear, zones)
 	if agreed, ok := strings.CutPrefix(resolve, allZones); ok {
 		more = without(more, strings.Split(agreed, ","))
 	}
 	if len(more) == 0 || resolve == house.ResolveAuto {
+		if resolve != house.ResolveAuto {
+			p.choose(request{zones: hear, wanted: p.now()}) // Without the answer: it can be older, and only the house carries it out.
+		}
 		return nil
 	}
 	more = without(hear, zones)

@@ -205,6 +205,20 @@ func (p *Player) enqueue(ctx context.Context, req PlayRequest, program *Program)
 	return out, true, nil
 }
 
+// PowerOn turns zones on. Nothing starts to play. See house.PowerOn.
+func (p *Player) PowerOn(ctx context.Context, zones []string, resolve string) (*Outcome, error) {
+	asked, done := p.arrive(zones, resolve)
+	defer done()
+	result, err := p.house.PowerOn(ctx, zones, resolve)
+	if err != nil {
+		return nil, err
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.choose(*asked)
+	return newOutcome(result), nil
+}
+
 // JoinRequest asks that more zones hear a stream.
 type JoinRequest struct {
 	// StreamID can also be a source that yamusi doesn't own.

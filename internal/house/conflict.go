@@ -45,6 +45,13 @@ func parseChoices(id string) choices {
 // Skipped returns the zones that an answer leaves out. Actions that plan nothing here must treat them as not selected.
 func Skipped(resolve string) []string { return parseChoices(resolve).skip }
 
+// Answered returns the zones that a request is about with its answer: without those that it leaves out, and with those that it
+// adds or stops.
+func Answered(zones []string, resolve string) []string {
+	c := parseChoices(resolve)
+	return union(without(zones, c.skip), c.add, c.stop)
+}
+
 // avoiding keeps zones out that can't be added. An answer can be older than do not disturb, or belong to something else.
 func (c choices) avoiding(zones []string) choices {
 	c.avoid, c.add = zones, without(c.add, zones)

@@ -275,6 +275,9 @@ func (p *Player) goBack(ctx context.Context, i *interruption, paused bool) {
 	p.mu.Unlock()
 
 	p.log.Debug("putting zones back after an announcement", "to", back.saved.Zones, "since", since, "now", p.house.Save(m.zones()).Zones)
+	if since != nil {
+		p.house.LookAgain(a.ctx, back.zones()) //nolint:contextcheck // As above.
+	}
 	out, err := p.restoreIn(a, &back, since, over)
 	switch {
 	case p.base.Err() != nil:

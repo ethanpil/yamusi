@@ -30,8 +30,8 @@ type action struct {
 	held   []*stream
 	keep   *stream
 	failed bool
-	// wanted is that of its request, or zero.
-	wanted time.Time
+	// asked is its request. Polite actions have none.
+	asked request
 }
 
 // claim says how an action begins.
@@ -53,6 +53,8 @@ type request struct {
 	turn uint64
 	// wanted is when people asked for it. It is zero if nobody did, as for the end of a schedule.
 	wanted time.Time
+	// resolve is the answer to an earlier question. It can name more zones.
+	resolve string
 }
 
 // arrive gives a request its turn. The last request wins, also if an older one took longer to find its songs. done must be
@@ -72,7 +74,7 @@ func (p *Player) arrive(zones []string, resolve string) (r *request, done func()
 // ask is arrive for a request that begins at once. mu is held.
 func (p *Player) ask(zones []string, resolve string) *request {
 	p.arrivals++
-	r := &request{zones: zones, turn: p.arrivals}
+	r := &request{zones: zones, turn: p.arrivals, resolve: resolve}
 	if resolve != house.ResolveAuto {
 		r.wanted = p.now()
 	}
@@ -97,7 +99,7 @@ func (p *Player) begin(ctx context.Context, zones []string, c claim) (*action, e
 		if c.asked == nil {
 			c.asked = p.ask(zones, c.resolve)
 		}
-		a.wanted = c.asked.wanted
+		a.asked = *c.asked
 		if p.overtaken(zones, c.asked.turn) {
 			a.stop()
 			a.cancel(ErrSuperseded)
@@ -241,9 +243,7 @@ func (a *action) settle(result *house.Result, keep *stream, chosen func(zone str
 		a.failed = true
 		return
 	}
-	if !a.wanted.IsZero() {
-		p.choose(a.zones, a.wanted)
-	}
+	p.choose(a.asked)
 	// Several streams can change places at the same time, so find all of them first.
 	old := map[string]*stream{}
 	for _, s := range p.streams {

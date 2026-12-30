@@ -25,7 +25,7 @@ func (p *Player) Reserve(zoneIDs []string, since time.Time) (chosen []string, fr
 		}
 	}
 	for _, a := range p.actions {
-		if a.wanted.After(since) && overlap(reach, a.claims) {
+		if a.asked.wanted.After(since) && overlap(reach, a.claims) {
 			return nil, nil, false
 		}
 	}
@@ -51,15 +51,35 @@ func (p *Player) Reserve(zoneIDs []string, since time.Time) (chosen []string, fr
 	}, true
 }
 
-// choose notes that people chose something for zones, also silence. mu is held.
-func (p *Player) choose(zones []string, at time.Time) {
+// choose notes that people chose something for zones, also silence. Automation doesn't count. Everything that people do in
+// yamusi comes here: from settle if it changes which zones hear what, from together if it changes what they hear, and from
+// PowerOn. mu is held.
+func (p *Player) choose(r request) {
+	if r.wanted.IsZero() {
+		return
+	}
+	for _, id := range house.Answered(r.zones, r.resolve) {
+		p.chosen[id] = later(p.chosen[id], r.wanted)
+	}
+}
+
+// unchoose goes back to what people had chosen for zones before an undone action, unless they chose something after at,
+// when they asked for the undo. Whatever they did in between, such as pausing the wrong music, is undone, too. mu is held.
+func (p *Player) unchoose(m *Moment, zones []string, at time.Time) {
 	for _, id := range zones {
-		p.chosen[id] = later(p.chosen[id], at)
+		if p.chosen[id].After(at) {
+			continue
+		}
+		delete(p.chosen, id)
+		if before, ok := m.chosen[id]; ok {
+			p.chosen[id] = before
+		}
 	}
 }
 
 // chooseSwitched does that for the zones of a stream that somebody switched without yamusi. Those that only lost their
-// network, or the zone that they got the music from, don't count. mu is held.
+// network, or the zone that they got the music from, don't count, nor do those that are off after their receiver was away,
+// because that is how receivers return from a power cut. mu is held.
 func (p *Player) chooseSwitched(s *stream, o house.Observation, v verdict) {
 	zones := s.route.ZoneIDs
 	if v != taken {
@@ -67,10 +87,10 @@ func (p *Player) chooseSwitched(s *stream, o house.Observation, v verdict) {
 		zones = slices.DeleteFunc(without(zones, stay), func(id string) bool {
 			z, err := p.house.Zone(id)
 			r, gone := p.house.Receiver(receiverOf(id))
-			return err != nil || gone != nil || !r.Online || z.Power && z.StreamID == ""
+			return err != nil || gone != nil || !r.Online || z.Power && z.StreamID == "" || !z.Power && !s.troubled.IsZero()
 		})
 	}
-	p.choose(zones, p.now())
+	p.choose(request{zones: zones, wanted: p.now()})
 }
 
 func later(a, b time.Time) time.Time {

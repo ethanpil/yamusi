@@ -3,6 +3,7 @@ package player
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"time"
 
@@ -18,6 +19,8 @@ type Moment struct {
 	streams []*stream
 	// levels are the volumes that the action changed. Restore doesn't use them.
 	levels *levels
+	// chosen is that of the Player before the action.
+	chosen map[string]time.Time
 }
 
 // undo is a moment to go back to for a short time.
@@ -37,7 +40,9 @@ func (a *action) moment(zones []string) *Moment {
 	p := a.p
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return p.moment(p.streams, zones)
+	m := p.moment(p.streams, zones)
+	m.chosen = maps.Clone(p.chosen)
+	return m
 }
 
 func (p *Player) moment(streams []*stream, zones []string) *Moment {
@@ -134,21 +139,28 @@ func (p *Player) Undo(ctx context.Context, id string) (*Outcome, error) {
 	return out, err
 }
 
-// restore brings a moment back, except where zones changed since then. It never changes other zones.
+// restore brings a moment back, except where zones changed since then. It never changes other zones. What people chose is as
+// before, too, in the zones that go back: an undo isn't a choice itself.
 func (p *Player) restore(ctx context.Context, m *Moment, since *house.Saved) (*Outcome, error) {
 	a, err := p.begin(ctx, m.zones(), claim{})
 	if err != nil {
 		return nil, err
 	}
 	defer a.end()
-	return p.restoreIn(a, m, since, "")
+	a.asked.zones = nil
+	p.house.LookAgain(a.ctx, m.zones()) //nolint:contextcheck // a.ctx comes from ctx.
+	back := slices.DeleteFunc(m.zones(), func(id string) bool { return !p.unchanged(id, since) })
+	out, err := p.restoreIn(a, m, since, "")
+	if err == nil {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		p.unchoose(m, back, a.asked.wanted)
+	}
+	return out, err
 }
 
 // restoreIn is restore within an action for the zones. over is that of house.RestoreRequest.
 func (p *Player) restoreIn(a *action, m *Moment, since *house.Saved, over string) (*Outcome, error) {
-	if since != nil {
-		p.house.LookAgain(a.ctx, m.zones())
-	}
 	req := house.RestoreRequest{To: house.Saved{At: m.saved.At, Tuners: m.saved.Tuners, Parties: m.saved.Parties}, Since: since, Over: over}
 	// Zones go back to streams that still play elsewhere. The others begin again.
 	var rejoins []rejoin

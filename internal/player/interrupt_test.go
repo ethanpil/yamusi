@@ -683,17 +683,24 @@ func TestReserveInARow(t *testing.T) {
 	l.wantHears("one", "a.main")
 }
 
+// wantChosen checks for which zones people chose something after since.
+func (l *lab) wantChosen(since time.Time, want ...string) {
+	l.t.Helper()
+	var all []string
+	for name := range l.sims {
+		all = append(all, name+".main")
+	}
+	chosen, free := l.reserve(since, all...)
+	free()
+	if ids := slices.Sorted(slices.Values(l.ids(want...))); !slices.Equal(chosen, ids) {
+		l.t.Errorf("chosen: %v, want %v", chosen, want)
+	}
+}
+
 // Schedules must know what people chose, in yamusi or with a remote, but not what schedules and sleep timers did.
 func TestChosen(t *testing.T) {
 	l := newLab(t, labOptions{songs: []float64{4000, 100}}, sim.RXA6A, sim.RXS602, sim.RXS602)
-	want := func(since time.Time, want ...string) {
-		t.Helper()
-		chosen, free := l.reserve(since, "a.main", "b.main", "c.main")
-		free()
-		if !slices.Equal(chosen, l.ids(want...)) {
-			t.Errorf("chosen: %v, want %v", chosen, want)
-		}
-	}
+	want := l.wantChosen
 	begin := time.Now()
 	item, auto := l.album("one"), house.ResolveAuto
 	_, err := l.Play(t.Context(), PlayRequest{ZoneIDs: l.ids("a.main"), Item: item, Resolve: auto})
@@ -728,6 +735,161 @@ func TestChosen(t *testing.T) {
 	})
 	l.wantDone(said, true)
 	want(begin, "b.main", "c.main")
+}
+
+// Everything that people do to what zones hear counts, also if the zones stay the same.
+func TestChosenWithoutNewZones(t *testing.T) {
+	l := newLab(t, labOptions{songs: []float64{4000, 4000}}, sim.RXA6A, sim.RXS602, sim.RXS602)
+	first := l.play("one", "a.main", "b.main")
+	l.wantState(first.StreamID, model.StatePlaying, "one")
+	tuner := model.PlayItem{Kind: "tuner", ID: l.id("a") + ":fm:88500"}
+	for _, test := range []struct {
+		name string
+		do   func(resolve string) error
+		want []string
+	}{
+		{"power", func(resolve string) error {
+			_, err := l.PowerOn(t.Context(), l.ids("c.main"), resolve)
+			return err
+		}, []string{"c.main"}},
+		{"queue", func(resolve string) error {
+			_, err := l.Play(t.Context(), PlayRequest{ZoneIDs: l.ids("a.main", "b.main"), Item: l.album("one"), Mode: ModeEnd, Resolve: resolve})
+			return err
+		}, []string{"a.main", "b.main"}},
+		{"pause", func(resolve string) error {
+			_, err := l.Control(t.Context(), ControlRequest{ZoneIDs: l.ids("a.main", "b.main"), Command: CommandPause, Resolve: resolve})
+			return err
+		}, []string{"a.main", "b.main"}},
+		{"resume", func(resolve string) error {
+			_, err := l.Control(t.Context(), ControlRequest{ZoneIDs: l.ids("a.main", "b.main"), Command: CommandResume, Resolve: resolve})
+			return err
+		}, []string{"a.main", "b.main"}},
+		{"tuner", func(resolve string) error {
+			if _, err := l.Play(t.Context(), PlayRequest{ZoneIDs: l.ids("a.main"), Item: tuner, Resolve: house.ResolveAuto}); err != nil {
+				return err
+			}
+			_, err := l.Tune(t.Context(), TuneRequest{ReceiverID: l.id("a"), ZoneIDs: l.ids("a.main"), Tuning: house.Tuning{Preset: 2}, Resolve: resolve})
+			return err
+		}, []string{"a.main"}},
+	} {
+		begin := time.Now()
+		must(t, test.do(house.ResolveAuto))
+		l.wantChosen(begin)
+		if test.name == "pause" || test.name == "resume" { // Once more, or there is nothing left to do.
+			l.control(map[string]string{"pause": CommandResume, "resume": CommandPause}[test.name], "a.main", "b.main")
+			begin = time.Now()
+		}
+		must(t, test.do(""))
+		l.wantChosen(begin, test.want...)
+	}
+}
+
+// An answer adds or stops zones, or leaves them out. That is what counts, and not the selection.
+func TestChosenByAnAnswer(t *testing.T) {
+	l := newLab(t, labOptions{songs: []float64{4000, 4000}}, sim.RXA6A, sim.RXS602)
+	for _, verb := range []string{"add", "stop"} {
+		l.play("one", "a.main", "a.zone2")
+		begin := time.Now()
+		req := PlayRequest{ZoneIDs: l.ids("a.zone2"), Item: l.album("two"), Resolve: verb + ":" + l.id("a.main")}
+		_, err := l.Play(t.Context(), req)
+		must(t, err)
+		l.wantChosen(begin, "a.main", "a.zone2")
+	}
+	begin := time.Now()
+	_, err := l.Play(t.Context(), PlayRequest{ZoneIDs: l.ids("a.main", "a.zone2", "b.main"), Item: l.album("one"), Resolve: "skip:" + l.id("b.main")})
+	must(t, err)
+	l.wantChosen(begin, "a.main", "a.zone2")
+
+	// Yamusi asked while nothing played. By now, the songs join what both zones hear, whatever the answer was.
+	_, err = l.AllOff(t.Context())
+	must(t, err)
+	l.play("one", "a.main", "b.main")
+	for _, answer := range []string{"skip:" + l.id("b.main"), "add:" + l.id("a.zone2")} {
+		begin = time.Now()
+		_, err = l.Play(t.Context(), PlayRequest{ZoneIDs: l.ids("a.main", "b.main"), Item: l.album("one"), Mode: ModeEnd, Resolve: answer})
+		must(t, err)
+		l.wantChosen(begin, "a.main", "b.main")
+	}
+}
+
+// After an undo, only what people chose before counts.
+func TestUndoIsNoChoice(t *testing.T) {
+	l := newLab(t, labOptions{songs: []float64{4000, 4000}}, sim.RXS602, sim.RXS602)
+	begin := time.Now()
+	l.play("one", "a.main")
+	mistake := l.play("two", "a.main", "b.main")
+	l.wantChosen(begin, "a.main", "b.main")
+	_, err := l.Undo(t.Context(), mistake.UndoID)
+	must(t, err)
+	l.wantHears("one", "a.main")
+	l.wantChosen(begin, "a.main")
+
+	since := time.Now()
+	mistake = l.play("two", "a.main", "b.main")
+	l.control(CommandPause, "a.main", "b.main") // That was about the wrong music, too.
+	_, err = l.Undo(t.Context(), mistake.UndoID)
+	must(t, err)
+	l.wantHears("one", "a.main")
+	l.wantChosen(since)
+	l.wantChosen(begin, "a.main")
+
+	mistake = l.play("two", "a.main", "b.main")
+	since = time.Now()
+	l.sims["b"].SetInputByRemote("main", "hdmi1")
+	l.eventually("the zone left", func() bool { return !slices.Contains(l.stream(mistake.StreamID).ZoneIDs, l.id("b.main")) })
+	undone := time.Now()
+	_, err = l.Undo(t.Context(), mistake.UndoID)
+	must(t, err)
+	l.wantHears("one", "a.main")
+	l.wantChosen(since, "b.main")
+	l.wantChosen(undone)
+
+	// Yamusi doesn't notice who switches from one input to another. But the undo leaves such a zone alone.
+	since = time.Now()
+	mistake, err = l.Play(t.Context(), PlayRequest{ZoneIDs: l.ids("b.main"), Item: model.PlayItem{Kind: "input", ID: "hdmi1"}})
+	must(t, err)
+	l.sims["b"].SetInputByRemote("main", "hdmi2")
+	l.eventually("yamusi noticed", func() bool {
+		z, err := l.house.Zone(l.id("b.main"))
+		return err == nil && z.Input == "hdmi2"
+	})
+	_, err = l.Undo(t.Context(), mistake.UndoID)
+	must(t, err)
+	l.wantHears("input:hdmi2", "b.main")
+	l.wantChosen(since, "b.main")
+
+	// The undo sees that somebody used the remote a moment ago.
+	since = time.Now()
+	mistake = l.play("one", "b.main")
+	l.sims["b"].SetInputByRemote("main", "hdmi1")
+	_, err = l.Undo(t.Context(), mistake.UndoID)
+	must(t, err)
+	l.wantHears("input:hdmi1", "b.main")
+	l.wantChosen(since, "b.main")
+}
+
+// A receiver that returns from a power cut in standby wasn't turned off by anybody.
+func TestPowerCutIsNoChoice(t *testing.T) {
+	for name, cut := range map[string]bool{"power cut": true, "remote": false} {
+		t.Run(name, func(t *testing.T) {
+			l := newLab(t, labOptions{songs: []float64{4000}}, sim.RXS602)
+			out := l.play("one", "a.main")
+			l.wantState(out.StreamID, model.StatePlaying, "one")
+			begin := time.Now()
+			if cut {
+				l.sims["a"].SetOffline(true)
+				l.eventually("yamusi noticed", func() bool { return l.stream(out.StreamID).Error != "" })
+			}
+			l.sims["a"].SetPowerByRemote("main", false)
+			l.sims["a"].SetOffline(false)
+			l.eventually("the music gave way", func() bool { return len(l.resumables()) == 1 })
+			if cut {
+				l.wantChosen(begin)
+			} else {
+				l.wantChosen(begin, "a.main")
+			}
+		})
+	}
 }
 
 // slowResolver finds something only when find is closed.
@@ -785,7 +947,7 @@ func TestReserveBeforeSongsAreFound(t *testing.T) {
 func TestReserveAfterClockWasSetBack(t *testing.T) {
 	l := newLab(t, labOptions{}, sim.RXS602)
 	l.mu.Lock()
-	l.choose(l.ids("a.main"), time.Now().Add(2*time.Hour))
+	l.choose(request{zones: l.ids("a.main"), wanted: time.Now().Add(2 * time.Hour)})
 	l.mu.Unlock()
 	chosen, free := l.reserve(time.Now().Add(-time.Second), "a.main")
 	free()

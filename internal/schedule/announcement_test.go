@@ -283,6 +283,13 @@ func TestPeopleChooseWhileWaiting(t *testing.T) {
 			l.choose(aZone2)
 			l.zones[aZone2].Input = "hdmi1"
 		}, "a.main b.main"},
+		"the TV through Main": {func(l *lab) { // Party mode: receivers report Main's input for both.
+			for _, id := range []string{aMain, aZone2} {
+				l.zones[id].Power, l.zones[id].Input, l.zones[id].StreamID = true, "hdmi1", "a.hdmi1"
+			}
+			l.zones[aZone2].FollowsMain = false
+			l.chosen[aZone2] = l.at
+		}, "b.main"},
 		"Main off":           {func(l *lab) { l.chosen[aMain] = l.at }, "b.main"},
 		"another zone off":   {func(l *lab) { l.chosen[aZone2] = l.at }, "a.main b.main"},
 		"music in the other": {func(l *lab) { l.choose(bMain) }, "a.main a.zone2"},

@@ -360,10 +360,11 @@ func (s *Service) reserve(ctx context.Context, d dueStart, zones []string, playe
 
 // untouched splits zones into those where a schedule can start, and those that people use for what they chose after the planned
 // start. Zones of the same receiver can't play two things from the network, so they count, too, as do those whose input people
-// hear from another receiver.
+// hear from another receiver. If people hear what Main does, that can be because of Main, such as in party mode.
 func (s *Service) untouched(zones, chosen []string, now snapshot) (left, used []string) {
 	for _, id := range zones {
 		one := now.zones[id]
+		main := now.zones[one.ReceiverID+"."+yxc.ZoneMain]
 		if slices.ContainsFunc(chosen, func(other string) bool {
 			their := now.zones[other]
 			switch {
@@ -375,9 +376,12 @@ func (s *Service) untouched(zones, chosen []string, now snapshot) (left, used []
 			case !share(s.players([]string{id}), s.players([]string{other})):
 				return false
 			}
-			return one.FollowsMain && strings.HasSuffix(other, "."+yxc.ZoneMain) ||
-				their.Power && their.StreamID != "" &&
-					(now.network("."+their.Input) || slices.Contains([]string{yxc.InputMCLink, yxc.InputMainSync}, their.Input))
+			if other == main.ID && one.FollowsMain {
+				return true
+			}
+			return their.Power && their.StreamID != "" &&
+				(other != main.ID && their.StreamID == main.StreamID || now.network("."+their.Input) ||
+					slices.Contains([]string{yxc.InputMCLink, yxc.InputMainSync}, their.Input))
 		}) {
 			used = append(used, id)
 		} else {

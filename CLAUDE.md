@@ -84,6 +84,8 @@ Self-hosted MusicCast server and controller. Go server with an embedded Svelte a
   fail, and the test shows a problem that the program doesn't have.
 - **A look at runs uses only a state that was read after their last change** (`schedule.tick`). An older one looks as if
   people had changed the zones.
+- **Zones that return from a power cut are off, but nobody turned them off** (`chooseSwitched`). Otherwise, a waiting schedule would
+  leave them out.
 - **After an announcement, the house may still think that it plays**, and take it for another app's music because the stream
   is over. `player.followed` checks the address, or the zones would stay silent.
 - **Give up an announcement's stream after a restart, but keep its addresses** (`interruption.said`). Otherwise, the clip that

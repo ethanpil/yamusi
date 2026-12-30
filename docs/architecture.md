@@ -174,6 +174,10 @@ knowing models. To add a setting, add a line there. `soundVersion` of a zone tel
   out these zones, and others on their receivers that would take the music from them, also if those only send an input to them
   (`Service.untouched`). It waits while yamusi still looks for the songs that people chose (`Player.arrive`). `player` knows who
   asked, because only automation uses `house.ResolveAuto`. After a restart, it doesn't know this anymore.
+- **`Player.choose` is the only place that notes such a choice.** `settle` calls it for all actions, and `together` for commands to
+  what plays already, such as pausing or adding songs. So a new feature that uses `begin` or `together` counts by itself. Zones
+  that an answer adds or stops count, and those that it leaves out don't. An undo isn't a choice: in zones that go
+  back, only what people had chosen before the undone action counts. `TestRoutesThatChoose` lists what counts by route.
 - **The next schedule takes over zones** before the last one ends, so they stay on in between. Whether the zone was
   woken moves along.
 
