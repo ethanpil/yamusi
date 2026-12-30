@@ -529,14 +529,19 @@ func (p *Player) act(s *stream, v verdict, o house.Observation) time.Duration {
 		case offline:
 			return p.vanished(s)
 		case left:
+			p.chooseSwitched(s, o, v)
 			return p.leave(s, o)
 		}
+		p.chooseSwitched(s, o, v)
 		p.park(s, "Another app plays in "+p.zoneName(s.route))
 		return 0
 	}
 	if !s.troubled.IsZero() {
 		s.answers()
 		p.changed()
+	}
+	if s.busy == 0 && len(without(s.route.ZoneIDs, o.ZoneIDs)) > 0 {
+		p.chooseSwitched(s, o, v)
 	}
 	if !p.followZones(s, o) {
 		return p.pace.loading

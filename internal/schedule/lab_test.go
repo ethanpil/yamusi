@@ -46,9 +46,14 @@ type lab struct {
 	slow bool
 	// stays is an item that only plays in zones of receiver a.
 	stays string
-	// announcing holds back AwaitInterruptions until it is closed, and awaited says that somebody waits.
-	announcing, awaited chan struct{}
-	scenes              map[string]*labScene
+	// announcing are zones with an announcement, chosen is when people chose something for zones, and reserved counts the
+	// starts that keep new announcements waiting.
+	announcing []string
+	chosen     map[string]time.Time
+	reserved   int
+	// queue lets announcements wait until it is closed.
+	queue  chan struct{}
+	scenes map[string]*labScene
 }
 
 type music struct {
@@ -72,7 +77,7 @@ func newLab(t *testing.T, zone, now string) *lab {
 	t.Helper()
 	l := &lab{
 		t: t, path: filepath.Join(t.TempDir(), "yamusi.db"), loc: location(t, zone), zones: map[string]*model.Zone{},
-		offline: map[string]bool{}, streams: map[string]*music{}, all: map[string]*music{}, scenes: map[string]*labScene{},
+		offline: map[string]bool{}, streams: map[string]*music{}, all: map[string]*music{}, scenes: map[string]*labScene{}, chosen: map[string]time.Time{},
 	}
 	l.at = l.clock(now)
 	for _, id := range []string{aMain, aZone2, bMain, cMain, cTV} {
@@ -268,47 +273,55 @@ func (l *lab) Wait(ctx context.Context, id string) error {
 	}
 }
 
-func (l *lab) AwaitInterruptions(ctx context.Context, _ []string) (free func(), err error) {
+func (l *lab) Reserve(zones []string, since time.Time) (chosen []string, free func(), ok bool) {
 	l.mu.Lock()
-	announcing, awaited := l.announcing, l.awaited
+	announcing := l.announcing
 	l.mu.Unlock()
-	if announcing == nil {
-		return func() {}, nil
+	if share(l.players(zones), l.players(announcing)) {
+		return nil, nil, false
 	}
-	awaited <- struct{}{}
-	select {
-	case <-ctx.Done():
-		return nil, context.Cause(ctx)
-	case <-announcing:
-		return func() {}, nil
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for id, at := range l.chosen {
+		if at.After(since) {
+			chosen = append(chosen, id)
+		}
 	}
+	l.reserved++
+	return chosen, func() { l.change(func() { l.reserved-- }) }, true
 }
 
-// announceAt makes schedules wait for an announcement until over is called, and starts what is due at 7:00 on the first day.
-// The announcement has turned on b.main, and is louder.
+// choose plays something for a person.
+func (l *lab) choose(zone string) {
+	l.t.Helper()
+	if _, err := l.Play(l.t.Context(), player.PlayRequest{ZoneIDs: []string{zone}, Item: model.PlayItem{Kind: "album", ID: "jazz"}}); err != nil {
+		l.t.Fatal(err)
+	}
+	l.change(func() { l.chosen[zone] = l.at })
+}
+
+// announceAtSeven lets an announcement play at 7:00 on the first day until over is called, and looks at the clock. The
+// announcement has turned on b.main, and is louder.
 func (l *lab) announceAtSeven() (over func()) {
 	l.t.Helper()
-	announcing, quiet := make(chan struct{}), 0
+	quiet := 0
 	l.change(func() {
-		l.at, l.announcing, l.awaited = l.clock("2026-03-02 07:00"), announcing, make(chan struct{}, 1)
-		quiet = l.zones[bMain].Volume
+		l.announcing, quiet = []string{bMain}, l.zones[bMain].Volume
 		l.zones[bMain].Power, l.zones[bMain].Volume, l.zones[bMain].StreamID = true, 70, "clip"
 		l.streams["clip"] = &music{kind: kindAnnouncement, end: make(chan struct{})}
 	})
-	l.tick(l.t.Context())
-	select {
-	case <-l.awaited:
-	case <-time.After(10 * time.Second):
-		l.t.Fatal("the schedule didn't wait for the announcement")
-	}
+	l.lookAt("2026-03-02 07:00")
 	return func() {
+		l.t.Helper()
 		l.change(func() {
 			l.announcing = nil
-			l.zones[bMain].Power, l.zones[bMain].Volume, l.zones[bMain].StreamID = false, quiet, ""
+			if l.zones[bMain].StreamID == "clip" {
+				l.zones[bMain].Power, l.zones[bMain].StreamID = false, ""
+			}
+			l.zones[bMain].Volume = quiet
 			delete(l.streams, "clip")
 		})
-		close(announcing)
-		l.jobs.Wait()
+		l.look(l.time())
 	}
 }
 
@@ -375,8 +388,12 @@ func (l *lab) SetMute(_ context.Context, ids []string, on bool) error {
 
 func (l *lab) Announce(_ context.Context, id string, zones []string, _ string) (*player.Outcome, error) {
 	l.mu.Lock()
-	defer l.mu.Unlock()
 	l.logf("announce %s in %s", id, strings.Join(zones, " "))
+	queue := l.queue
+	l.mu.Unlock()
+	if queue != nil {
+		<-queue
+	}
 	return &player.Outcome{}, nil
 }
 
@@ -391,7 +408,7 @@ func (l labScenes) find(id string) (*labScene, error) {
 	return nil, store.ErrNotFound
 }
 
-func (l labScenes) Run(ctx context.Context, id, resolve string) (*player.Outcome, error) {
+func (l labScenes) Run(ctx context.Context, id, resolve string, without ...string) (*player.Outcome, error) {
 	s, err := l.find(id)
 	if err != nil {
 		return nil, err
@@ -400,7 +417,8 @@ func (l labScenes) Run(ctx context.Context, id, resolve string) (*player.Outcome
 		l.change(func() { l.logf("scene %s", id) })
 		return &player.Outcome{}, nil
 	}
-	return l.Play(ctx, player.PlayRequest{ZoneIDs: s.zones, Item: *s.item, Resolve: resolve})
+	zones := slices.DeleteFunc(slices.Clone(s.zones), func(id string) bool { return slices.Contains(without, id) })
+	return l.Play(ctx, player.PlayRequest{ZoneIDs: zones, Item: *s.item, Resolve: resolve})
 }
 
 func (l labScenes) Zones(_ context.Context, id string) ([]string, error) {

@@ -108,7 +108,8 @@ announcements turn off only the zones they turned on.
 - **Schedules** run once or weekly and start a song, album, folder, playlist, station, input,
   scene, or saved announcement on chosen zones, with a volume, an optional fade-in, and an
   optional end time. A schedule replaces what is playing. A start missed by more than five
-  minutes is skipped and reported.
+  minutes is skipped and reported. During an announcement, the start waits for its end. What people choose
+  meanwhile stays.
   - At its end, a schedule turns off the zones that it woke. In the others, it only stops the music. HDMI and
     the like go on there, because only turning off the zone would silence them.
 - Yamusi refuses to save schedules that overlap on the same zones, or on zones that share one

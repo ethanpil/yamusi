@@ -121,7 +121,7 @@ func TestDeletedDuringStart(t *testing.T) {
 	if err := l.Delete(t.Context(), one.ID); err != nil || len(due) != 1 {
 		t.Fatal(due, err)
 	}
-	l.startDue(t.Context(), due[0], newSnapshot(state))
+	l.startDue(t.Context(), due[0], newSnapshot(state), map[string]bool{})
 	l.jobs.Wait()
 	l.wantLog()
 	l.wantRuns(0)
@@ -321,7 +321,7 @@ func TestChangedDuringStart(t *testing.T) {
 			if err := tt.change(l, one.ID, one.SchedulePlan); err != nil {
 				t.Fatal(err)
 			}
-			l.startDue(t.Context(), due[0], newSnapshot(state))
+			l.startDue(t.Context(), due[0], newSnapshot(state), map[string]bool{})
 			l.jobs.Wait()
 			l.wantLog()
 			l.lookAt("2026-12-30 07:00")

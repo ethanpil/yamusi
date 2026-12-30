@@ -6,11 +6,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/ethanpil/yamusi/internal/model"
+	"github.com/ethanpil/yamusi/internal/musiccast/yxc"
 	"github.com/ethanpil/yamusi/internal/player"
 	"github.com/ethanpil/yamusi/internal/store"
 )
@@ -54,7 +57,7 @@ func (s *Service) pause() time.Duration {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now, wait := s.now(), calm
-	if len(s.runs)+len(s.waiting)+len(s.occupied) > 0 {
+	if len(s.runs)+len(s.waiting)+len(s.held)+len(s.occupied) > 0 {
 		wait = busy
 	}
 	for _, one := range s.items {
@@ -90,11 +93,12 @@ func (s *Service) tick(ctx context.Context) {
 	}
 	house := newSnapshot(state)
 	// Starts come first. Then, zones that go from one schedule to the next don't turn off in between.
+	behind := map[string]bool{}
 	for _, d := range due {
-		s.startDue(ctx, d, house)
+		s.startDue(ctx, d, house, behind)
 	}
 	for _, r := range runs {
-		s.lookAfter(r, house) //nolint:contextcheck // It goes on after ctx, until the service ends.
+		s.lookAfter(r, house, behind) //nolint:contextcheck // It goes on after ctx, until the service ends.
 	}
 }
 
@@ -115,11 +119,14 @@ func (s *Service) due(ctx context.Context) []dueStart {
 		var start *occurrence
 		var last occurrence
 		handled, missed := false, 0
+		s.mu.Lock()
+		held := s.held[one.ID]
+		s.mu.Unlock()
 		for o, ok := t.next(one.HandledAt, s.Location); ok && !o.start.After(now); o, ok = t.next(o.start, s.Location) {
 			switch {
 			case dateOf(o.day).Format(time.DateOnly) == one.Skip:
 				handled = true
-			case now.Sub(o.start) > maxLate || !o.end.IsZero() && !o.end.After(now):
+			case now.Sub(held.until(o)) > maxLate || !o.end.IsZero() && !o.end.After(now):
 				handled, last = true, o
 				missed++
 			default:
@@ -184,8 +191,7 @@ type attempt struct {
 	// HandledAt and Enabled are what the schedule had before.
 	HandledAt time.Time
 	Enabled   bool
-	// Zones are how the zones were, because the start can have changed them. It is empty while the start still waits for an
-	// announcement, which has changed them, too.
+	// Zones are how the zones were, because the start can have changed them.
 	Zones map[string]zoneBefore
 }
 
@@ -233,11 +239,15 @@ func (s *Service) tryAgain(ctx context.Context, r *run) error {
 func (s *Service) reportMissed(one store.Schedule, last occurrence, times int) {
 	s.mu.Lock()
 	_, waited := s.waiting[one.ID]
+	held := s.held[one.ID].start.Equal(last.start)
 	delete(s.waiting, one.ID)
+	delete(s.held, one.ID)
 	s.mu.Unlock()
 	name := model.Isolated(one.Plan.Name)
 	at := last.start.In(s.Location).Format("Monday, January 2, at 3:04 PM")
 	switch {
+	case held && !last.end.IsZero() && !s.now().Before(last.end):
+		s.Player.Notify(player.LevelWarning, name+" couldn't start. An announcement played until its end time.")
 	case waited:
 		s.Player.Notify(player.LevelWarning, name+" couldn't start. Check the power and network of its zones.")
 	case times == 1:
@@ -247,45 +257,54 @@ func (s *Service) reportMissed(one store.Schedule, last occurrence, times int) {
 	}
 }
 
-// startDue starts a schedule, unless it has to wait for its receivers or for another schedule on the same ones.
-func (s *Service) startDue(ctx context.Context, d dueStart, house snapshot) {
+// startDue starts a schedule, unless it has to wait for its receivers, for another schedule on the same ones, or for an
+// announcement. Then it stays due, and the next look at the clock decides again with what is true by then. behind collects the
+// players of starts that wait for announcements.
+func (s *Service) startDue(ctx context.Context, d dueStart, house snapshot, behind map[string]bool) {
 	what, err := s.contents(ctx, d.Plan) // start reports a problem with it.
 	if err == nil && !s.ready(d.ID, what.zones, house) {
 		return
 	}
 	players := s.players(what.zones)
-	if s.isOccupied(players) {
+	if s.isOccupied(players, true) {
 		return
+	}
+	again := !isAnnouncement(d.Plan.Item) // Announcements clean up after a crash themselves, and wait for each other.
+	begin := func() {}
+	if again && err == nil {
+		now, chosen, free, ok := s.reserve(ctx, d, what.zones, players, behind)
+		if !ok {
+			return
+		}
+		house, begin = now, free
+		if what.zones, what.without = s.untouched(what.zones, chosen, now); len(what.zones) == 0 && len(what.without) > 0 {
+			err = player.ErrSuperseded
+		}
 	}
 	s.mu.Lock()
 	id := cmp.Or(s.begun[d.ID], newID())
 	s.begun[d.ID] = id
 	s.mu.Unlock()
-	again := !isAnnouncement(d.Plan.Item) // Announcements clean up after a crash themselves.
 	if again {
-		s.try(ctx, id, d, snapshot{}) // First, or a crash right now would lose the start.
+		s.try(ctx, id, d, house) // First, or a crash right now would lose the start.
 	}
 	if !s.handled(ctx, d.Schedule, d.occurrence) {
 		if again { // If that fails, too, the next try writes over it. A leftover would start the schedule twice.
 			s.clearAttempt(ctx, id)
 		}
+		begin()
 		return
 	}
 	s.mu.Lock()
 	delete(s.begun, d.ID)
 	delete(s.waiting, d.ID)
+	delete(s.held, d.ID)
 	s.mu.Unlock()
-	free := s.occupy(players)
+	free := s.occupy(players, !again)
 	s.jobs.Go(func() {
 		defer free()
+		defer begin()
 		if err == nil {
-			if again {
-				begin, ok := s.awaitAnnouncement(id, d, what.zones)
-				if !ok {
-					return
-				}
-				defer begin()
-			}
 			var out *player.Outcome
 			out, err = s.start(s.base, id, d.Schedule, what, d.occurrence, resolveAuto, false) //nolint:contextcheck // It goes on after ctx, until the service ends.
 			if out == nil && errors.Is(err, context.Canceled) {
@@ -300,49 +319,72 @@ func (s *Service) startDue(ctx context.Context, d dueStart, house snapshot) {
 	})
 }
 
-// awaitAnnouncement lets announcements in the zones end first, or the music would cut them off. All zones wait, so that they
-// start together. New announcements wait until free is called. ok is false if the schedule must not start now.
-func (s *Service) awaitAnnouncement(id string, d dueStart, zones []string) (free func(), ok bool) {
-	free, err := s.Player.AwaitInterruptions(s.base, zones)
-	if err != nil {
-		return nil, false // The next start of the program tries again.
-	}
-	if s.base.Err() != nil || !s.isStillDue(id, d) {
-		free()
-		return nil, false
-	}
-	// Only now, because the announcement could have turned zones on. If this fails, start reports it.
-	if state, err := s.State(s.base); err == nil {
-		s.try(s.base, id, d, newSnapshot(state))
-	}
-	return free, true
+// hold is a start that waits for announcements.
+type hold struct {
+	// start is the planned one, and seen when it last had to wait.
+	start, seen time.Time
 }
 
-// isStillDue reports whether a start that had to wait must go on. People can have changed the schedule meanwhile.
-func (s *Service) isStillDue(id string, d dueStart) bool {
-	noted := later(d.HandledAt, d.start)
-	now, err := s.find(d.ID)
-	plan := now.Plan
-	plan.Enabled = d.Plan.Enabled // Handled turns off what runs once.
-	switch {
-	case err != nil, d.Plan.Date == "" && !now.Plan.Enabled, !now.HandledAt.Equal(noted):
-		// It was deleted, or turned off, or has other times, which count from that change on.
-	case !reflect.DeepEqual(plan, d.Plan): // The next look at the clock starts it as it is now.
-		_, err := s.modify(s.base, d.ID, func(one *store.Schedule) {
-			if one.HandledAt.Equal(noted) {
-				one.HandledAt, one.Plan.Enabled = d.HandledAt, d.Plan.Enabled
-			}
-		})
-		if err != nil {
-			s.Log.Error("couldn't start a schedule that was changed", "error", err)
-		}
-	case !d.end.IsZero() && !s.now().Before(d.end):
-		s.Player.Notify(player.LevelWarning, model.Isolated(d.Plan.Name)+" couldn't start. An announcement played until its end time.")
-	default:
-		return true
+// until returns when a start could have happened at the earliest, because waiting for announcements doesn't make it late.
+func (h hold) until(o occurrence) time.Time {
+	if h.start.Equal(o.start) {
+		return h.seen
 	}
-	s.clearAttempt(s.base, id)
-	return false
+	return o.start
+}
+
+// reserve lets announcements in the zones end first, or the music would cut them off. All zones wait, so that they start
+// together. What was planned for later on the same players stays behind it. If ok is true, new announcements wait until free is
+// called, now is how the zones are, and chosen are all zones for which people chose something after the planned start.
+func (s *Service) reserve(ctx context.Context, d dueStart, zones []string, players, behind map[string]bool) (
+	now snapshot, chosen []string, free func(), ok bool,
+) {
+	if !share(behind, players) {
+		chosen, free, ok = s.Player.Reserve(zones, d.start)
+	}
+	if !ok {
+		maps.Copy(behind, players)
+		s.mu.Lock()
+		s.held[d.ID] = hold{d.start, s.now()}
+		s.mu.Unlock()
+		return snapshot{}, nil, nil, false
+	}
+	state, err := s.State(ctx) // Only now, because an announcement could have changed the zones until a moment ago.
+	if err != nil {
+		s.Log.Error("couldn't look at the zones of a schedule", "error", err)
+		free()
+		return snapshot{}, nil, nil, false
+	}
+	return newSnapshot(state), chosen, free, true
+}
+
+// untouched splits zones into those where a schedule can start, and those that people use for what they chose after the planned
+// start. Zones of the same receiver can't play two things from the network, so they count, too, as do those whose input people
+// hear from another receiver.
+func (s *Service) untouched(zones, chosen []string, now snapshot) (left, used []string) {
+	for _, id := range zones {
+		one := now.zones[id]
+		if slices.ContainsFunc(chosen, func(other string) bool {
+			their := now.zones[other]
+			switch {
+			case other == id:
+				return true
+			case one.ReceiverID != their.ReceiverID:
+				source, _, isInput := strings.Cut(their.StreamID, ".") // Music from yamusi has no receiver, and can go on without it.
+				return isInput && source == one.ReceiverID && their.Power && (one.StreamID == their.StreamID || now.network(their.StreamID))
+			case !share(s.players([]string{id}), s.players([]string{other})):
+				return false
+			}
+			return one.FollowsMain && strings.HasSuffix(other, "."+yxc.ZoneMain) ||
+				their.Power && their.StreamID != "" &&
+					(now.network("."+their.Input) || slices.Contains([]string{yxc.InputMCLink, yxc.InputMainSync}, their.Input))
+		}) {
+			used = append(used, id)
+		} else {
+			left = append(left, id)
+		}
+	}
+	return left, used
 }
 
 // ready reports whether the receivers of the zones are there, or were waited for long enough.
@@ -370,11 +412,15 @@ func (s *Service) ready(id string, zones []string, house snapshot) bool {
 }
 
 // occupation is a set of players that a start or an end works on.
-type occupation struct{ players map[string]bool }
+type occupation struct {
+	players map[string]bool
+	// announces is true for an announcement. It can wait minutes for others before it begins.
+	announces bool
+}
 
 // occupy keeps due starts and ends away from players until free is called.
-func (s *Service) occupy(players map[string]bool) (free func()) {
-	o := &occupation{players}
+func (s *Service) occupy(players map[string]bool, announces bool) (free func()) {
+	o := &occupation{players, announces}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.occupied[o] = struct{}{}
@@ -386,11 +432,13 @@ func (s *Service) occupy(players map[string]bool) (free func()) {
 	}
 }
 
-func (s *Service) isOccupied(players map[string]bool) bool {
+// isOccupied reports whether something else works on players. Starts don't count announcements: they queue in the player, and
+// Reserve knows about them.
+func (s *Service) isOccupied(players map[string]bool, starts bool) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for o := range s.occupied {
-		if share(o.players, players) {
+		if share(o.players, players) && !(starts && o.announces) {
 			return true
 		}
 	}

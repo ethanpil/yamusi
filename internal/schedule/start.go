@@ -79,7 +79,7 @@ func (s *Service) start(ctx context.Context, id string, one store.Schedule, what
 		s.reportFailed(plan.Name, out, byHand)
 		return out, err
 	case what.brief:
-		out, err := s.Scenes.Run(ctx, plan.SceneID, resolve)
+		out, err := s.Scenes.Run(ctx, plan.SceneID, resolve, what.without...)
 		s.reportFailed(plan.Name, out, byHand)
 		return out, err
 	case what.endless && o.end.IsZero():
@@ -101,7 +101,7 @@ func (s *Service) start(ctx context.Context, id string, one store.Schedule, what
 	var out *player.Outcome
 	volumes, targets := map[string]int{}, map[string]int{}
 	if plan.SceneID != "" {
-		out, err = s.Scenes.Run(ctx, plan.SceneID, resolve)
+		out, err = s.Scenes.Run(ctx, plan.SceneID, resolve, what.without...)
 	} else {
 		fade = time.Duration(plan.FadeIn) * time.Minute
 		for _, id := range what.zones {
@@ -122,6 +122,10 @@ func (s *Service) start(ctx context.Context, id string, one store.Schedule, what
 	}
 	if out == nil {
 		return nil, err // Otherwise, it woke zones, although it couldn't start everything.
+	}
+	if out.StreamID == "" && out.SourceID == "" { // People use all zones where the scene would play.
+		s.reportFailed(plan.Name, out, byHand)
+		return out, err
 	}
 	r := &run{
 		id: id, ScheduleID: one.ID, Name: plan.Name, ByHand: byHand, Start: o.start, Day: o.day, End: o.end,

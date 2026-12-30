@@ -30,8 +30,9 @@ type Player interface {
 	Stop(ctx context.Context, req player.StopRequest) (*player.Outcome, error)
 	SetRepeat(e player.Edit, mode string) error
 	Wait(ctx context.Context, streamID string) error
-	// AwaitInterruptions waits until announcements in the zones are over, and keeps new ones waiting until free is called.
-	AwaitInterruptions(ctx context.Context, zoneIDs []string) (free func(), err error)
+	// Reserve returns false while an announcement is on its way in the zones. Otherwise, it keeps new ones waiting until free is
+	// called. chosen are all zones for which people chose something after since.
+	Reserve(zoneIDs []string, since time.Time) (chosen []string, free func(), ok bool)
 	Name(ctx context.Context, item model.PlayItem) (string, error)
 	CheckZones(ctx context.Context, item model.PlayItem, name string, zoneIDs []string) error
 	Notify(level, text string)
@@ -48,7 +49,7 @@ type House interface {
 
 // Scenes runs scenes. A scene.Runner is one.
 type Scenes interface {
-	Run(ctx context.Context, id, resolve string) (*player.Outcome, error)
+	Run(ctx context.Context, id, resolve string, without ...string) (*player.Outcome, error)
 	Zones(ctx context.Context, id string) ([]string, error)
 	// Content is what a scene starts, or nil if it leaves the music alone.
 	Content(ctx context.Context, id string) (*model.PlayItem, error)
@@ -100,6 +101,8 @@ type Service struct {
 	runs  []*run
 	// waiting has the schedules that wait for their receivers, and since when.
 	waiting map[string]time.Time
+	// held are the starts, by schedule, that wait for announcements. They stay due.
+	held map[string]hold
 	// occupied are the players of starts and ends that are happening right now.
 	occupied map[*occupation]struct{}
 	// tried are the starts, by schedule, that the last program couldn't finish.
@@ -113,7 +116,7 @@ type Service struct {
 // New loads the schedules. Nothing happens until Run.
 func New(ctx context.Context, o Options) (*Service, error) {
 	s := &Service{
-		Options: o, wake: make(chan struct{}, 1), waiting: map[string]time.Time{}, occupied: map[*occupation]struct{}{},
+		Options: o, wake: make(chan struct{}, 1), waiting: map[string]time.Time{}, held: map[string]hold{}, occupied: map[*occupation]struct{}{},
 		tried: map[string]*attempt{}, begun: map[string]string{},
 		// Without the monotonic clock, which stops while the computer sleeps.
 		now: func() time.Time { return time.Now().Round(0) },
@@ -284,11 +287,14 @@ func (s *Service) update(ctx context.Context, id string, change func(model.Sched
 	if err != nil {
 		return model.Schedule{}, err
 	}
-	newEnd := false
+	newEnd, moved := false, false
 	one, err := s.modify(ctx, id, func(one *store.Schedule) {
 		was, is := one.Plan, checked.Plan
-		same := was.Date == is.Date && was.Start == is.Start && slices.Equal(was.Weekdays, is.Weekdays)
-		if !same || !was.Enabled || !is.Enabled {
+		same := sameTimes(was, is)
+		if same && is.Date != "" && old.Plan.Enabled && !was.Enabled {
+			is.Enabled = false // It started just now.
+		}
+		if moved = !same || !was.Enabled || !is.Enabled; moved {
 			one.HandledAt, one.Skip = s.now(), "" // It must not start for a time before this change.
 		}
 		newEnd = same && (was.End != is.End || was.Length != is.Length)
@@ -299,6 +305,9 @@ func (s *Service) update(ctx context.Context, id string, change func(model.Sched
 	}
 	s.mu.Lock()
 	delete(s.waiting, id)
+	if moved {
+		delete(s.held, id)
+	}
 	s.mu.Unlock()
 	if newEnd {
 		s.moveEnd(one)
@@ -339,6 +348,7 @@ func (s *Service) Delete(ctx context.Context, id string) error {
 	s.mu.Lock()
 	s.items = slices.DeleteFunc(s.items, func(one store.Schedule) bool { return one.ID == id })
 	delete(s.waiting, id)
+	delete(s.held, id)
 	s.mu.Unlock()
 	s.changed()
 	return nil
@@ -382,7 +392,7 @@ func (s *Service) RunNow(ctx context.Context, id, resolve string) (*player.Outco
 	if err != nil {
 		return nil, err
 	}
-	free := s.occupy(s.players(what.zones))
+	free := s.occupy(s.players(what.zones), isAnnouncement(what.item))
 	defer free()
 	return s.start(ctx, newID(), one, what, o, resolve, true)
 }

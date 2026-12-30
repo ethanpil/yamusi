@@ -630,51 +630,189 @@ func TestInterruptionSurvivesRestartWhileZonesWake(t *testing.T) {
 	}
 }
 
-func TestAwaitInterruptions(t *testing.T) {
+// reserve waits until a schedule may start in zones.
+func (l *lab) reserve(since time.Time, zones ...string) (chosen []string, free func()) {
+	l.t.Helper()
+	l.eventually("nothing is in the way", func() (ok bool) {
+		chosen, free, ok = l.Reserve(l.ids(zones...), since)
+		return ok
+	})
+	return chosen, free
+}
+
+func TestReserve(t *testing.T) {
 	l := newLab(t, labOptions{songs: []float64{4000, 60}}, sim.RXA6A, sim.RXS602)
 	first := l.play("one", "a.main")
 	l.wantState(first.StreamID, model.StatePlaying, "one")
 	said := l.interrupt(l.interruption(60*time.Second, "a.main"))
-	free, err := l.AwaitInterruptions(t.Context(), l.ids("b.main"))
-	must(t, err)
-	free()
-	if len(said.done) > 0 {
-		t.Error("the zone without the announcement waited")
+	_, free, ok := l.Reserve(l.ids("b.main"), time.Now())
+	if !ok {
+		t.Fatal("the zone without the announcement has to wait")
 	}
-	free, err = l.AwaitInterruptions(t.Context(), l.ids("a.zone2")) // It shares the receiver.
-	must(t, err)
 	free()
-	select {
-	case err := <-said.done:
-		must(t, err)
-	case <-time.After(time.Second):
-		t.Error("it didn't wait for the end")
+	if _, _, ok := l.Reserve(l.ids("a.zone2"), time.Now()); ok { // It shares the receiver.
+		t.Error("it doesn't wait for the end")
 	}
+	_, free = l.reserve(time.Now(), "a.zone2")
+	free()
+	l.wantDone(said, true)
 	l.wantHears("one", "a.main")
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	free, err = l.AwaitInterruptions(ctx, l.ids("a.main"))
-	must(t, err)
-	free()
 }
 
 // Another announcement waits behind the first one. Whatever begins next, a schedule must not cut it off.
-func TestAwaitInterruptionsInARow(t *testing.T) {
+func TestReserveInARow(t *testing.T) {
 	l := newLab(t, labOptions{songs: []float64{4000, 60, 60}}, sim.RXS602)
 	first := l.interrupt(l.interruption(60*time.Second, "a.main"))
 	var second said
 	var running sync.WaitGroup
 	running.Go(func() { second = l.interrupt(l.interruption(60*time.Second, "a.main")) })
 	time.Sleep(50 * time.Millisecond) // By now, it waits.
-	free, err := l.AwaitInterruptions(t.Context(), l.ids("a.main"))
-	must(t, err)
+	_, free := l.reserve(time.Now(), "a.main")
 	l.wantDone(first, true)
+	running.Wait() // It was next, so the schedule comes after it.
+	l.wantDone(second, true)
+	third := make(chan said, 1)
+	running.Go(func() { third <- l.interrupt(l.interruption(60*time.Second, "a.main")) })
 	l.play("one", "a.main")
 	l.wantHears("one", "a.main")
 	time.Sleep(100 * time.Millisecond)
 	l.wantHears("one", "a.main") // Nothing begins before the end of the reservation.
 	free()
 	running.Wait()
-	l.wantDone(second, true)
+	l.wantDone(<-third, true)
 	l.wantHears("one", "a.main")
+}
+
+// Schedules must know what people chose, in yamusi or with a remote, but not what schedules and sleep timers did.
+func TestChosen(t *testing.T) {
+	l := newLab(t, labOptions{songs: []float64{4000, 100}}, sim.RXA6A, sim.RXS602, sim.RXS602)
+	want := func(since time.Time, want ...string) {
+		t.Helper()
+		chosen, free := l.reserve(since, "a.main", "b.main", "c.main")
+		free()
+		if !slices.Equal(chosen, l.ids(want...)) {
+			t.Errorf("chosen: %v, want %v", chosen, want)
+		}
+	}
+	begin := time.Now()
+	item, auto := l.album("one"), house.ResolveAuto
+	_, err := l.Play(t.Context(), PlayRequest{ZoneIDs: l.ids("a.main"), Item: item, Resolve: auto})
+	must(t, err)
+	_, err = l.Stop(t.Context(), StopRequest{ZoneIDs: l.ids("a.main"), Off: true, Resolve: auto})
+	must(t, err)
+	want(begin)
+
+	_, err = l.Play(t.Context(), PlayRequest{ZoneIDs: l.ids("a.main"), Item: item})
+	must(t, err)
+	want(begin, "a.main")
+	want(time.Now())
+
+	begin = time.Now()
+	_, err = l.Play(t.Context(), PlayRequest{ZoneIDs: l.ids("b.zone2"), Item: item})
+	if _, isQuestion := errors.AsType[*model.Conflict](err); !isQuestion {
+		t.Errorf("got %v, want a question", err)
+	}
+	want(begin)
+	l.play("one", "b.main", "c.main")
+	want(begin, "b.main", "c.main")
+
+	// Two of three zones leave an announcement: one with the remote, and one in yamusi.
+	said := l.interrupt(l.interruption(100*time.Second, "a.main", "b.main", "c.main"))
+	begin = time.Now()
+	l.sims["b"].SetInputByRemote("main", "hdmi1")
+	l.sims["c"].SetPowerByRemote("main", false)
+	l.eventually("the zones left", func() bool {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		return len(l.chosen) == 3 && l.chosen[l.id("b.main")].After(begin) && l.chosen[l.id("c.main")].After(begin)
+	})
+	l.wantDone(said, true)
+	want(begin, "b.main", "c.main")
+}
+
+// slowResolver finds something only when find is closed.
+type slowResolver struct {
+	program *Program
+	begun   chan struct{}
+	find    chan struct{}
+}
+
+func (r slowResolver) Name(context.Context, model.PlayItem) (string, error) { return "Slow", nil }
+func (r slowResolver) Resolve(context.Context, model.PlayItem) (*Program, error) {
+	close(r.begun)
+	<-r.find
+	return r.program, nil
+}
+
+// Somebody chose something, and yamusi is still looking for its songs.
+func TestReserveBeforeSongsAreFound(t *testing.T) {
+	slow := slowResolver{program: &Program{}, begun: make(chan struct{}), find: make(chan struct{})}
+	l := newLab(t, labOptions{resolvers: map[string]Resolver{"slow": slow}}, sim.RXS602, sim.RXS602)
+	slow.program.TrackIDs = []string{l.songs["one"]}
+	begin := time.Now()
+	var running sync.WaitGroup
+	running.Go(func() {
+		_, err := l.Play(t.Context(), PlayRequest{ZoneIDs: l.ids("a.main"), Item: model.PlayItem{Kind: "slow", ID: "x"}})
+		if err != nil {
+			t.Error(err)
+		}
+	})
+	<-slow.begun
+	if _, free, ok := l.Reserve(l.ids("a.main"), begin); ok {
+		free()
+		t.Error("a schedule would replace what people just chose")
+	}
+	if _, free, ok := l.Reserve(l.ids("a.main"), time.Now()); !ok {
+		t.Error("what people chose before the planned start holds it up")
+	} else {
+		free()
+	}
+	if _, free, ok := l.Reserve(l.ids("b.main"), begin); !ok {
+		t.Error("other zones wait")
+	} else {
+		free()
+	}
+	close(slow.find)
+	running.Wait()
+	chosen, free := l.reserve(begin, "a.main", "b.main")
+	free()
+	if !slices.Equal(chosen, l.ids("a.main")) {
+		t.Errorf("chosen: %v", chosen)
+	}
+}
+
+// After the clock was set back, it doesn't show yet when people chose something. That must not hold up schedules until then.
+func TestReserveAfterClockWasSetBack(t *testing.T) {
+	l := newLab(t, labOptions{}, sim.RXS602)
+	l.mu.Lock()
+	l.choose(l.ids("a.main"), time.Now().Add(2*time.Hour))
+	l.mu.Unlock()
+	chosen, free := l.reserve(time.Now().Add(-time.Second), "a.main")
+	free()
+	if len(chosen) > 0 {
+		t.Errorf("chosen: %v", chosen)
+	}
+}
+
+// People asked for something, such as silence, and the receivers are still working on it.
+func TestReserveDuringAnAction(t *testing.T) {
+	l := newLab(t, labOptions{}, sim.RXS602)
+	for _, test := range []struct {
+		claim claim
+		ok    bool
+	}{{claim{}, false}, {claim{resolve: house.ResolveAuto}, true}, {claim{polite: true}, true}} {
+		begin := time.Now()
+		a, err := l.begin(t.Context(), l.ids("a.main"), test.claim)
+		must(t, err)
+		_, free, ok := l.Reserve(l.ids("a.main"), begin)
+		if ok {
+			free()
+		}
+		if ok != test.ok {
+			t.Errorf("%+v: got %v", test.claim, ok)
+		}
+		a.end()
+		_, free = l.reserve(begin, "a.main")
+		free()
+	}
 }

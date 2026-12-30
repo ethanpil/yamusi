@@ -137,7 +137,11 @@ func (s *Service) check(ctx context.Context, plan model.SchedulePlan, old store.
 		return store.Schedule{}, err
 	}
 	t := newTiming(plan, what.songs)
-	if _, ok := t.next(s.now(), s.Location); !ok {
+	from := s.now()
+	if old.Plan.Enabled && sameTimes(plan, old.Plan) { // Its start can still wait, such as for an announcement.
+		from = earlier(from, old.HandledAt)
+	}
+	if _, ok := t.next(from, s.Location); !ok {
 		return store.Schedule{}, invalid("this time has passed. Choose a later one")
 	}
 	switch {
@@ -157,6 +161,11 @@ func (s *Service) check(ctx context.Context, plan model.SchedulePlan, old store.
 // samePlay reports whether two plans play the same, so that its name is known.
 func samePlay(a, b model.SchedulePlan) bool {
 	return a.SceneID == b.SceneID && (a.Item == nil) == (b.Item == nil) && (a.Item == nil || *a.Item == *b.Item)
+}
+
+// sameTimes reports whether two plans start at the same times.
+func sameTimes(a, b model.SchedulePlan) bool {
+	return a.Date == b.Date && a.Start == b.Start && slices.Equal(a.Weekdays, b.Weekdays)
 }
 
 func (s *Service) checkZones(ctx context.Context, one store.Schedule, old model.SchedulePlan) error {
@@ -240,6 +249,8 @@ type contents struct {
 	endless bool
 	// brief is true for what is over at once: announcements, and scenes that start nothing.
 	brief bool
+	// without are zones of the plan that aren't in zones, because people chose something there after the planned start.
+	without []string
 }
 
 // contents returns store.ErrNotFound if something was deleted.

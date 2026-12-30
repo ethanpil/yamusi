@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/ethanpil/yamusi/internal/house"
 	"github.com/ethanpil/yamusi/internal/model"
@@ -29,6 +30,8 @@ type action struct {
 	held   []*stream
 	keep   *stream
 	failed bool
+	// wanted is that of its request, or zero.
+	wanted time.Time
 }
 
 // claim says how an action begins.
@@ -37,16 +40,43 @@ type claim struct {
 	polite bool
 	// keep is the ID of a stream that goes on during the action.
 	keep string
-	// asked is the turn that the request got when it arrived, if its songs were looked up first. See arrive.
-	asked uint64
+	// asked is what arrive returned, if the songs were looked up first.
+	asked *request
+	// resolve is that of the request. Only automation has house.ResolveAuto.
+	resolve string
 }
 
-// arrive gives a request its turn. The last request wins, also if an older one took longer to find its songs.
-func (p *Player) arrive() uint64 {
+// request is something that was asked for zones.
+type request struct {
+	zones []string
+	// turn is higher for newer requests.
+	turn uint64
+	// wanted is when people asked for it. It is zero if nobody did, as for the end of a schedule.
+	wanted time.Time
+}
+
+// arrive gives a request its turn. The last request wins, also if an older one took longer to find its songs. done must be
+// called when it is over.
+func (p *Player) arrive(zones []string, resolve string) (r *request, done func()) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	r = p.ask(zones, resolve)
+	p.requests = append(p.requests, r)
+	return r, func() {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		p.requests = slices.DeleteFunc(p.requests, func(o *request) bool { return o == r })
+	}
+}
+
+// ask is arrive for a request that begins at once. mu is held.
+func (p *Player) ask(zones []string, resolve string) *request {
 	p.arrivals++
-	return p.arrivals
+	r := &request{zones: zones, turn: p.arrivals}
+	if resolve != house.ResolveAuto {
+		r.wanted = p.now()
+	}
+	return r
 }
 
 // overtaken reports whether every zone was asked to do something else after a request arrived. mu is held.
@@ -64,17 +94,17 @@ func (p *Player) begin(ctx context.Context, zones []string, c claim) (*action, e
 	defer p.mu.Unlock()
 	a.claims = p.claims(zones, c.keep)
 	if !c.polite {
-		if c.asked == 0 {
-			p.arrivals++
-			c.asked = p.arrivals
+		if c.asked == nil {
+			c.asked = p.ask(zones, c.resolve)
 		}
-		if p.overtaken(zones, c.asked) {
+		a.wanted = c.asked.wanted
+		if p.overtaken(zones, c.asked.turn) {
 			a.stop()
 			a.cancel(ErrSuperseded)
 			return nil, ErrSuperseded
 		}
 		for _, id := range zones {
-			p.asked[id] = max(p.asked[id], c.asked)
+			p.asked[id] = max(p.asked[id], c.asked.turn)
 		}
 		for _, other := range p.actions {
 			if len(without(other.zones, zones)) == 0 {
@@ -210,6 +240,9 @@ func (a *action) settle(result *house.Result, keep *stream, chosen func(zone str
 	if result == nil {
 		a.failed = true
 		return
+	}
+	if !a.wanted.IsZero() {
+		p.choose(a.zones, a.wanted)
 	}
 	// Several streams can change places at the same time, so find all of them first.
 	old := map[string]*stream{}

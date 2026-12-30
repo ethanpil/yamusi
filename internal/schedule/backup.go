@@ -102,6 +102,7 @@ func (p backupPart) Prepare(_ context.Context, in backup.In) (backup.Restore, er
 				p.mu.Lock()
 				p.items = items
 				clear(p.waiting)
+				clear(p.held)
 				p.mu.Unlock()
 			}
 			if locked {

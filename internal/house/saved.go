@@ -233,8 +233,18 @@ func (h *House) Restore(ctx context.Context, req RestoreRequest) (*Restored, err
 	})
 	// First silence, so that these zones aren't in the way of the others, and all at once, so that they aren't in each other's.
 	var steps []restoreStep
-	if first := (ReleaseRequest{ZoneIDs: union(off, silent), Off: true, hush: silent, party: parties, over: req.Over}); len(first.ZoneIDs) > 0 {
-		steps = append(steps, restoreStep{zones: first.ZoneIDs, run: func() (*Result, error) { return h.Release(ctx, first) }})
+	release := func(zones []string) restoreStep {
+		hush := without(zones, off)
+		return restoreStep{zones: zones, run: func() (*Result, error) {
+			return h.Release(ctx, ReleaseRequest{ZoneIDs: zones, Off: true, hush: hush, party: parties, over: req.Over})
+		}}
+	}
+	if all := union(off, silent); len(all) > 0 {
+		first := release(all)
+		for _, id := range all {
+			first.parts = append(first.parts, release([]string{id}))
+		}
+		steps = append(steps, first)
 	}
 	for _, s := range order {
 		connect := ConnectRequest{ZoneIDs: groups[s], Input: s.input, ReceiverID: s.receiver, Quiet: quiet[s], plain: plain, Over: req.Over}
@@ -342,10 +352,12 @@ type restoreStep struct {
 	zones  []string
 	source source
 	run    func() (*Result, error)
+	// parts are the same in smaller steps, in case that a few of the zones can't go back.
+	parts []restoreStep
 }
 
 // run does all steps. They can be in each other's way: a receiver can't leave an input while zones that belong to
-// another step still hear it through a link. So those that don't work yet come again after the others.
+// another step still hear it through a link. So those that don't work yet come again after the others, and in the end in parts.
 func (o *Restored) run(steps []restoreStep) error {
 	for {
 		var blocked []restoreStep
@@ -366,10 +378,14 @@ func (o *Restored) run(steps []restoreStep) error {
 			return nil
 		}
 		if len(blocked) == len(steps) {
-			for _, step := range blocked {
-				o.Skipped = append(o.Skipped, step.zones...)
+			i := slices.IndexFunc(blocked, func(step restoreStep) bool { return len(step.parts) > 1 })
+			if i < 0 {
+				for _, step := range blocked {
+					o.Skipped = append(o.Skipped, step.zones...)
+				}
+				return nil
 			}
-			return nil
+			blocked = slices.Replace(blocked, i, i+1, blocked[i].parts...)
 		}
 		steps = blocked
 	}

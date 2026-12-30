@@ -37,6 +37,7 @@ type houseHarness struct {
 	player    *player.Player
 	media     *fakeMedia
 	schedules *schedule.Service
+	scenes    *scene.Service
 	// announcements has none yet.
 	announcements *announce.Service
 	// found is what a search finds.
@@ -91,7 +92,7 @@ func newEmptyHouse(t *testing.T, speed float64) *houseHarness {
 		if err != nil {
 			t.Fatal(err)
 		}
-		scenes := scene.New(scene.Options{
+		h.scenes = scene.New(scene.Options{
 			Store: base.store, House: h.house, Player: h.player, OnChange: func() { base.hub.Changed(model.TopicScenes) },
 		})
 		h.announcements = announce.New(t.Context(), announce.Options{
@@ -99,7 +100,7 @@ func newEmptyHouse(t *testing.T, speed float64) *houseHarness {
 			OnChange: func() { base.hub.Changed(model.TopicAnnouncements) },
 		})
 		h.schedules, err = schedule.New(t.Context(), schedule.Options{
-			Store: base.store, Player: h.player, House: h.house, Scenes: scenes, Announcements: h.announcements, Log: log,
+			Store: base.store, Player: h.player, House: h.house, Scenes: h.scenes, Announcements: h.announcements, Log: log,
 			OnChange: func() { base.hub.Changed(model.TopicSchedules) },
 			State: func(ctx context.Context) (model.State, error) {
 				state := model.State{Receivers: h.house.Receivers()}
@@ -114,7 +115,7 @@ func newEmptyHouse(t *testing.T, speed float64) *houseHarness {
 			House(HouseServices{Store: base.store, House: h.house, Player: h.player}),
 			Sound(h.house), Tuner(h.house, h.player), Presets(h.house),
 			Groups(GroupServices{Store: base.store, House: h.house, Hub: base.hub}),
-			Scenes(scenes), Schedules(h.schedules), Announcements(h.announcements),
+			Scenes(h.scenes), Schedules(h.schedules), Announcements(h.announcements),
 		}
 	})
 	ctx, stop := context.WithCancel(context.Background())

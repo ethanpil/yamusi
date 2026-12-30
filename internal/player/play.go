@@ -61,7 +61,9 @@ func newOutcome(result *house.Result) *Outcome {
 // Play plays an item in the zones, or queues it. It returns when the zones are ready. Whether the music starts shows in
 // the stream's State and Error. Replaced music ends, and Undo brings it back.
 func (p *Player) Play(ctx context.Context, req PlayRequest) (*Outcome, error) {
-	asked := p.arrive()
+	all := union(req.ZoneIDs, req.Off)
+	asked, done := p.arrive(all, req.Resolve)
+	defer done()
 	program := req.Program
 	if program == nil {
 		if req.Item.Kind == "announcement" {
@@ -86,7 +88,6 @@ func (p *Player) Play(ctx context.Context, req PlayRequest) (*Outcome, error) {
 	default:
 		return nil, invalid("choose when to play this")
 	}
-	all := union(req.ZoneIDs, req.Off)
 	a, err := p.begin(ctx, all, claim{asked: asked})
 	if err != nil {
 		return nil, err
@@ -228,7 +229,7 @@ func (p *Player) Join(ctx context.Context, req JoinRequest) (*Outcome, error) {
 		// The house adds the zones that hear it now. This list can be older than somebody's remote control.
 		connect.Keep = sources[i].ReceiverID
 	}
-	a, err := p.begin(ctx, req.ZoneIDs, claim{keep: req.StreamID})
+	a, err := p.begin(ctx, req.ZoneIDs, claim{keep: req.StreamID, resolve: req.Resolve})
 	if err != nil {
 		return nil, err
 	}
@@ -268,7 +269,7 @@ type StopRequest struct {
 
 // Stop ends what the zones play. Others that hear the same go on, if need be from another receiver.
 func (p *Player) Stop(ctx context.Context, req StopRequest) (*Outcome, error) {
-	a, err := p.begin(ctx, req.ZoneIDs, claim{})
+	a, err := p.begin(ctx, req.ZoneIDs, claim{resolve: req.Resolve})
 	if err != nil {
 		return nil, err
 	}
@@ -355,7 +356,7 @@ func (p *Player) Resume(ctx context.Context, req ResumeRequest) (*Outcome, error
 	if len(req.ZoneIDs) > 0 {
 		zones = req.ZoneIDs
 	}
-	a, err := p.begin(ctx, zones, claim{})
+	a, err := p.begin(ctx, zones, claim{resolve: req.Resolve})
 	if err != nil {
 		return nil, err
 	}

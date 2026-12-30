@@ -2,7 +2,6 @@ package api
 
 import (
 	"cmp"
-	"context"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -248,10 +247,8 @@ func (v *ruleVisit) wake() {
 }
 
 func (v *ruleVisit) differs(facts map[string]zoneFact) string {
-	over, stop := context.WithCancel(v.t.Context())
-	stop()
-	free, err := v.player.AwaitInterruptions(over, v.zoneID)
-	if err != nil {
+	_, free, ok := v.player.Reserve(v.zoneID, time.Now())
+	if !ok {
 		return "zones aren't back from an announcement" // Its stream ends before that.
 	}
 	free()

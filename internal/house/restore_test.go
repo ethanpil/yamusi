@@ -342,3 +342,22 @@ func TestPlanHushNeverSendsNoisyInputs(t *testing.T) {
 		t.Error("the zone is on")
 	}
 }
+
+// TestRestoreWithoutThoseInTheWay: B can't be silent again, because somebody added its Zone 2, which follows Main. A was off,
+// and nothing speaks against that.
+func TestRestoreWithoutThoseInTheWay(t *testing.T) {
+	l := newLab(t, labOptions{}, sim.RXS602, sim.RXS602)
+	l.sims["b"].SetInputByRemote(yxc.ZoneMain, yxc.InputServer)
+	l.knows(func(w *world) bool { return w.receivers[1].zones[0].on && !w.receivers[0].zones[0].on })
+	result := l.play("one", ConnectRequest{ZoneIDs: l.ids("a.main", "b.main")})
+	since := l.Save(l.ids("a.main", "b.main"))
+	l.play("one", ConnectRequest{ZoneIDs: l.ids("b.zone2"), Keep: result.Route.ReceiverID})
+	l.wantHears("one", "a.main", "b.main", "b.zone2")
+	out, err := l.Restore(t.Context(), RestoreRequest{To: result.Before, Since: &since})
+	must(t, err)
+	l.wantOn(false, "a.main")
+	l.wantOn(true, "b.main", "b.zone2")
+	if len(out.Failed) > 0 || !slices.Equal(out.Skipped, l.ids("b.main")) {
+		t.Errorf("failed %+v, skipped %v", out.Failed, l.short(out.Skipped))
+	}
+}

@@ -36,7 +36,7 @@ func (p *Player) Arrange(ctx context.Context, req ArrangeRequest) (*Outcome, err
 		}
 		return out, nil
 	}
-	a, err := p.begin(ctx, req.Off, claim{})
+	a, err := p.begin(ctx, req.Off, claim{resolve: req.Resolve})
 	if err != nil {
 		return nil, err
 	}

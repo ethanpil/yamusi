@@ -17,8 +17,8 @@ import (
 // Runner is what schedules need of scenes. *Service is one.
 type Runner interface {
 	// Run does what a scene says. resolve is the ID of the chosen option of an earlier *model.Conflict, or
-	// house.ResolveAuto.
-	Run(ctx context.Context, id, resolve string) (*player.Outcome, error)
+	// house.ResolveAuto. It leaves the zones in without alone.
+	Run(ctx context.Context, id, resolve string, without ...string) (*player.Outcome, error)
 	// Zones are the IDs of all zones of a scene, also those that it turns off.
 	Zones(ctx context.Context, id string) ([]string, error)
 	// Content is what a scene starts, or nil if it leaves the music alone.
@@ -206,8 +206,9 @@ func (s *Service) Capture(ctx context.Context, zoneIDs []string) (model.SceneDra
 	return draft, nil
 }
 
-// Run turns zones off, starts the content in the others, and sets volumes. It asks before it changes anything.
-func (s *Service) Run(ctx context.Context, id, resolve string) (*player.Outcome, error) {
+// Run turns zones off, starts the content in the others, and sets volumes. It asks before it changes anything. It
+// leaves the zones in without alone.
+func (s *Service) Run(ctx context.Context, id, resolve string, without ...string) (*player.Outcome, error) {
 	scene, err := s.Store.Scene(ctx, id)
 	if err != nil {
 		return nil, err
@@ -215,6 +216,9 @@ func (s *Service) Run(ctx context.Context, id, resolve string) (*player.Outcome,
 	var on, off []string
 	volumes := map[string]int{}
 	for _, z := range scene.Zones {
+		if slices.Contains(without, z.ZoneID) {
+			continue
+		}
 		if z.Off {
 			off = append(off, z.ZoneID)
 			continue
@@ -224,7 +228,7 @@ func (s *Service) Run(ctx context.Context, id, resolve string) (*player.Outcome,
 			volumes[z.ZoneID] = *z.Volume
 		}
 	}
-	if scene.Item == nil {
+	if scene.Item == nil || len(on) == 0 && len(without) > 0 {
 		return s.Player.Arrange(ctx, player.ArrangeRequest{Off: off, Volumes: volumes, Resolve: resolve})
 	}
 	if len(on) == 0 { // Their receiver was removed.

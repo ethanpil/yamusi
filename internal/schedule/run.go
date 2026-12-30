@@ -97,12 +97,13 @@ func (r *run) shift(by time.Duration) {
 }
 
 // lookAfter notices what people did, moves the volume, and ends a run when it is time. The slow part goes on as a job.
-func (s *Service) lookAfter(r *run, now snapshot) {
+// behind are the players that starts wait for. It doesn't end there, so that zones don't turn off in between.
+func (s *Service) lookAfter(r *run, now snapshot, behind map[string]bool) {
 	s.mu.Lock()
 	zones := r.zoneIDs()
 	s.mu.Unlock()
 	players := s.players(zones)
-	occupied := s.isOccupied(players)
+	occupied := s.isOccupied(players, false) || share(behind, players)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if r.working || !slices.Contains(s.runs, r) {
@@ -145,7 +146,7 @@ func (s *Service) lookAfter(r *run, now snapshot) {
 	r.working = true
 	free := func() {}
 	if ends {
-		o := &occupation{players}
+		o := &occupation{players: players}
 		s.occupied[o] = struct{}{}
 		free = func() { delete(s.occupied, o) }
 	}

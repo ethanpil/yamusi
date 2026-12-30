@@ -546,49 +546,7 @@ func (p *Player) awaitWaking(ctx context.Context, i *interruption) {
 	}
 }
 
-// AwaitInterruptions waits until no announcement is on its way in the zones or on their receivers, but not longer than those
-// may take. New ones wait there until free is called. Schedules use it to start, or they would cut announcements off. Whoever
-// plays something by hand wants it now.
-func (p *Player) AwaitInterruptions(ctx context.Context, zoneIDs []string) (free func(), err error) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	for {
-		var end time.Time
-		reach := p.reach(zoneIDs)
-		for _, i := range p.interruptions {
-			if i.back || !overlap(reach, p.reach(i.before.zones())) {
-				continue
-			}
-			over := i.until
-			if over.IsZero() {
-				over = p.now() // It waits for its zones, and doesn't know yet.
-			}
-			if over = over.Add(p.pace.begin); over.After(end) { // Going back takes a moment, too.
-				end = over
-			}
-		}
-		rest := end.Sub(p.now())
-		if rest <= 0 { // Also if there is none.
-			break
-		}
-		waiting, cancel := context.WithTimeout(ctx, rest)
-		_ = p.waitTurn(waiting) // The next look shows what happened.
-		cancel()
-		if ctx.Err() != nil {
-			return nil, context.Cause(ctx)
-		}
-	}
-	r := &reservation{zoneIDs}
-	p.reserved = append(p.reserved, r)
-	return func() {
-		p.mu.Lock()
-		defer p.mu.Unlock()
-		p.reserved = slices.DeleteFunc(p.reserved, func(o *reservation) bool { return o == r })
-		p.turned()
-	}, nil
-}
-
-// reservation keeps announcements waiting that would begin in zones. See AwaitInterruptions.
+// reservation keeps announcements waiting that would begin in zones. See Reserve.
 type reservation struct{ zones []string }
 
 // ready reports whether everything is known that is needed to put zones back.

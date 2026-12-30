@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ethanpil/yamusi/internal/house"
 	"github.com/ethanpil/yamusi/internal/model"
 )
 
@@ -117,4 +118,33 @@ func TestScheduleRefusals(t *testing.T) {
 		t.Error("a question started it")
 	}
 	h.outcome("schedules/"+one.ID+"/run", map[string]any{"resolve": c.Options[0].ID})
+}
+
+// While a schedule waits for an announcement, people choose something for one of its zones. It plays in the others, also if it
+// starts a scene.
+func TestChosenWhileAScheduleWaits(t *testing.T) {
+	h := newHouseHarness(t)
+	album, _ := h.album("One", "Two")
+	a, b := h.a.DeviceID()+".main", h.b.DeviceID()+".main"
+	begin := time.Now()
+	h.act("PUT", "zones/input", map[string]any{"zoneIds": []string{a}, "input": "hdmi1"})
+	chosen, free, ok := h.player.Reserve([]string{a, b}, begin)
+	if !ok || !slices.Equal(chosen, []string{a}) {
+		t.Fatalf("chosen: %v, %v", chosen, ok)
+	}
+	free()
+	made := h.scene(map[string]any{"item": map[string]any{"kind": "album", "id": album}, "zones": []any{zoneOf(a), zoneOf(b)}})
+	if _, err := h.scenes.Run(t.Context(), made.ID, house.ResolveAuto, a); err != nil {
+		t.Fatal(err)
+	}
+	if on(h.a) != "main" || on(h.b) != "main" || h.a.State().Zones[0].Hears != "input:hdmi1" || h.b.State().Zones[0].Hears == "input:hdmi1" {
+		t.Errorf("a %+v, b %+v", h.a.State().Zones[0], h.b.State().Zones[0])
+	}
+	off := h.scene(map[string]any{"item": map[string]any{"kind": "album", "id": album}, "zones": []any{zoneOf(a), zoneOf(b, "off", true)}})
+	if _, err := h.scenes.Run(t.Context(), off.ID, house.ResolveAuto, a); err != nil {
+		t.Fatal(err)
+	}
+	if on(h.a) != "main" || on(h.b) != "" {
+		t.Errorf("a %q, b %q", on(h.a), on(h.b))
+	}
 }

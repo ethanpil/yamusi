@@ -97,7 +97,7 @@ Self-hosted MusicCast server and controller. Go server with an embedded Svelte a
   Set `Over` only if zones joined. Otherwise, the steps of `Restore` run in another order, and zones hear Main in between.
 - **A link in which a receiver sends one zone's cable input is in nobody's way** when another zone of it changes
   (`draft.sendsOther`). Ending it asked needless questions, and `Restore` got stuck.
-- **`player.AwaitInterruptions` also reserves the zones** until the schedule has started. Otherwise, the next announcement in the
+- **`player.Reserve` keeps new announcements out of the zones** until the schedule has started. Otherwise, the next announcement in the
   queue begins at the same moment, and the schedule cuts it off.
 - **Uploads are read with FFmpeg's `-format_whitelist`.** Otherwise, a playlist that claims to be audio reads other files of the
   server.
@@ -105,6 +105,8 @@ Self-hosted MusicCast server and controller. Go server with an embedded Svelte a
   things in `Last`. A lock in `Prepare` would hold up schedules during the safety copy.
 - **A due start is compared with the schedule once more when it is noted** (`handled`), because a restore or a person can change it in
   between. Otherwise, the old plan plays, and a new date is turned off.
+- **A start that waits for an announcement isn't noted, and nothing sleeps** (`Service.reserve`). It stays due, or it would go on
+  with an old plan, scene, or house. Whatever else delays a start must do the same.
 - **Paths in backups are `store.DiskPath`**, because JSON turns names that aren't UTF-8 into U+FFFD.
 - **Tokens must be declared again where `color-scheme` changes.** The build turns `light-dark()` into
   variables that are worked out where they are declared, so `color-scheme: light` alone does nothing.

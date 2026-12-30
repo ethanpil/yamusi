@@ -161,9 +161,15 @@ knowing models. To add a setting, add a line there. `soundVersion` of a zone tel
   people turn off or use for something else. It is saved, so the end also comes after a restart.
 - **A start is saved before it changes anything** (`attempt`), with how the zones were. If yamusi dies in the first seconds, the
   next start of the program begins again, and still turns off in the end what the first attempt woke.
-- **A start waits until announcements in its zones are over** (`player.AwaitInterruptions`), and at most as long as they may
-  take. All of its zones wait, so they start together. The end stays as planned. New announcements wait until the music
-  plays, and then interrupt it. If people change the schedule meanwhile, the clock looks at it again.
+- **A start waits until announcements in its zones are over** (`player.Reserve`), and at most as long as they may
+  take. It simply stays due, so each look at the clock decides again with what is true by then: the plan, the scene, its zones,
+  and other announcements. That time doesn't count as late (`Service.held`), and the end stays as planned. All of its zones
+  wait, so they start together. Music and scenes that are planned for later on the same receivers wait behind it. New
+  announcements wait until the music plays, and then interrupt it.
+- **What people choose after the planned start stays**, in yamusi or with a remote during yamusi's music. The schedule leaves
+  out these zones, and others on their receivers that would take the music from them, also if those only send an input to them
+  (`Service.untouched`). It waits while yamusi still looks for the songs that people chose (`Player.arrive`). `player` knows who
+  asked, because only automation uses `house.ResolveAuto`. After a restart, it doesn't know this anymore.
 - **The next schedule takes over zones** before the last one ends, so they stay on in between. Whether the zone was
   woken moves along.
 
