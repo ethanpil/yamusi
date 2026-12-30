@@ -1762,10 +1762,13 @@ export interface components {
         };
         Directory: {
             name: string;
+            /** @description Full path, to send back as it is */
             path: string;
         };
         DirectoryList: {
             directories: components["schemas"]["Directory"][];
+            /** @description The directory's name to show. Empty at the top */
+            name: string;
             /** @description Path of the directory above */
             parent?: string;
             /** @description Full path, or empty for the list of drives on Windows */
@@ -2319,10 +2322,12 @@ export interface components {
             available: boolean;
             id: string;
             name: string;
-            /** @description Full path on the server */
+            /** @description Full path on the server. Each byte that isn't UTF-8 is U+FFFD and two hexadecimal digits */
             path: string;
             /** @description Why the folder can't be read, and what to do */
             problem?: string;
+            /** @description The path to show, if it isn't UTF-8 */
+            readablePath?: string;
             /** Format: int64 */
             trackCount: number;
         };
@@ -2335,7 +2340,7 @@ export interface components {
         SourceInput: {
             /** @description The folder's own name if empty */
             name?: string;
-            /** @description Full path on the server */
+            /** @description Full path on the server, as typed by someone or as received from here */
             path: string;
         };
         SourceList: {

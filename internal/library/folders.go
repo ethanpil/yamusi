@@ -10,7 +10,6 @@ import (
 	"slices"
 	"syscall"
 	"time"
-	"unicode/utf8"
 
 	"github.com/ethanpil/yamusi/internal/library/deadline"
 	"github.com/ethanpil/yamusi/internal/model"
@@ -46,8 +45,9 @@ func (e *awayError) Error() string { return e.Reason }
 
 func (e *awayError) Unwrap() error { return e.cause }
 
-func away(root fs.FileInfo, cause error, format string, args ...any) error {
-	return &awayError{fmt.Sprintf(format, args...), root, cause}
+// away returns an awayError about the music folder dir. The format has a place for its path.
+func away(root fs.FileInfo, cause error, format, dir string) error {
+	return &awayError{fmt.Sprintf(format, store.ReadablePath(dir)), root, cause}
 }
 
 // rootProblem explains why a music folder can't be opened.
@@ -84,7 +84,7 @@ func (s *Service) describe(folder model.MusicFolder) Folder {
 		f.Problem = s.away[folder.ID].reason
 		s.mu.Unlock()
 		if f.Problem == "" { // It was found before the last restart.
-			f.Problem = fmt.Sprintf("Can't read %s. Check that the share is connected.", folder.Path)
+			f.Problem = fmt.Sprintf("Can't read %s. Check that the share is connected.", store.ReadablePath(folder.Path))
 		}
 	}
 	return f
@@ -142,10 +142,6 @@ func (s *Service) UpdateFolder(ctx context.Context, id, path, name string) (Fold
 		return Folder{}, err
 	}
 	path = s.onDisk(ctx, filepath.Clean(path))
-	// If the disk isn't connected, a name that isn't UTF-8 can't be found.
-	if asInJSON(path) == asInJSON(old.Path) && !utf8.ValidString(old.Path) {
-		path = old.Path
-	}
 	if path == old.Path {
 		updated, err := s.store.UpdateMusicFolder(ctx, id, path, name)
 		return s.describe(updated), err
@@ -297,6 +293,7 @@ func (s *Service) checkFolder(ctx context.Context, path, id string) (string, err
 // folderProblem says what is wrong with a path that someone entered. It is shown as a sentence
 // that gets its final period elsewhere.
 func folderProblem(path string, err error) error {
+	path = store.ReadablePath(path)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return fmt.Errorf("%s doesn't exist on the server. Check the path", path)
@@ -315,7 +312,7 @@ func (s *Service) checkPlace(ctx context.Context, path, id string) error {
 	target := s.realPath(ctx, path)
 	data := s.realPath(ctx, s.dataDir)
 	if overlap(path, s.dataDir) || overlap(target, data) {
-		return fmt.Errorf("%w: yamusi keeps its own data in %s. Choose another folder", store.ErrInvalid, s.dataDir)
+		return fmt.Errorf("%w: yamusi keeps its own data in %s. Choose another folder", store.ErrInvalid, store.ReadablePath(s.dataDir))
 	}
 	if isSystem(target) {
 		return errOffLimits
@@ -326,7 +323,7 @@ func (s *Service) checkPlace(ctx context.Context, path, id string) error {
 	}
 	for _, other := range folders {
 		if other.ID != id && overlap(target, s.realPath(ctx, other.Path)) {
-			return fmt.Errorf("%w: this folder overlaps %s. Choose another folder", store.ErrInvalid, other.Path)
+			return fmt.Errorf("%w: this folder overlaps %s. Choose another folder", store.ErrInvalid, store.ReadablePath(other.Path))
 		}
 	}
 	return ctx.Err()

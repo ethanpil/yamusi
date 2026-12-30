@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"golang.org/x/text/encoding/charmap"
 	"golang.org/x/text/unicode/norm"
 
 	"github.com/ethanpil/yamusi/internal/library/audiotest"
@@ -207,7 +208,36 @@ func TestOneAlbumWithMixedForms(t *testing.T) {
 	}
 }
 
-// Clients get names that aren't UTF-8 with U+FFFD in them, and send them back.
+// JSON can't hold names that aren't UTF-8, and two of them can look alike.
+func TestPathsForClients(t *testing.T) {
+	seen := map[string]string{}
+	for _, path := range []string{
+		"/music", "/music/citt\u00e0", "/\xf9\xec/\xe9", "/\xf9\xec/\xe8", "/\ufffd", "/\ufffde9", "/\xe9", "/\xe9e9", "/\xef\xbf", "/\ufffd\ufffdf9 \xc3", "",
+	} {
+		text := PathText(path)
+		data, err := json.Marshal(text)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var back string
+		if err := json.Unmarshal(data, &back); err != nil {
+			t.Fatal(err)
+		}
+		if got := PathOf(back); got != path {
+			t.Errorf("%q became %q, by way of %q", path, got, text)
+		}
+		if other, ok := seen[text]; ok {
+			t.Errorf("%q and %q look alike", other, path)
+		}
+		seen[text] = path
+	}
+	for _, typed := range []string{"/a\ufffdb", "/\ufffd2f", "/\ufffd"} {
+		if got := PathOf(typed); got != typed {
+			t.Errorf("%q became %q", typed, got)
+		}
+	}
+}
+
 func TestPickFolderWithOldName(t *testing.T) {
 	b := newBench(t)
 	dir := filepath.Join(b.music, "\xf9\xec\xe5\xed", "citt\xe0")
@@ -223,21 +253,20 @@ func TestPickFolderWithOldName(t *testing.T) {
 		if got := list.Directories[0].Name; got != name {
 			t.Errorf("got the name %q, want %q", got, name)
 		}
-		text, err := json.Marshal(list)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := json.Unmarshal(text, &list); err != nil {
-			t.Fatal(err)
-		}
 		path = list.Directories[0].Path
 	}
 	folder, err := b.AddFolder(t.Context(), path, "")
 	if err != nil || folder.Path != dir || folder.Name != "citt\u00e0" {
 		t.Fatalf("got %+v, %v", folder, err)
 	}
+	if err := os.RemoveAll(dir); err != nil { // As if the disk was disconnected.
+		t.Fatal(err)
+	}
 	if folder, err = b.UpdateFolder(t.Context(), folder.ID, path, "Old"); err != nil || folder.Path != dir || folder.Name != "Old" {
 		t.Errorf("got %+v, %v", folder, err)
+	}
+	if _, err := b.Browse(t.Context(), dir); err == nil || !strings.Contains(err.Error(), "/\u05e9\u05dc\u05d5\u05dd/citt\u00e0 doesn't exist") {
+		t.Errorf("got %v", err)
 	}
 }
 
@@ -256,5 +285,69 @@ func TestPickFolderTypedInAnotherForm(t *testing.T) {
 	}
 	if _, err := b.AddFolder(t.Context(), filepath.Join(b.music, "\u05d0"), ""); !errors.Is(err, store.ErrInvalid) {
 		t.Errorf("got %v", err)
+	}
+}
+
+// Old tags say Latin-1 for everything. An artist with a short name is recognized by the other songs, whichever
+// of them a scan reads.
+func TestGarbledTagsOfADirectory(t *testing.T) {
+	const (
+		artist = "\u05e0\u05d5\u05d9" // נוי
+		album  = "Live"
+		letter = "\u05de\u05db\u05ea\u05d1 \u05de\u05d4\u05d9\u05dd" // מכתב מהים
+	)
+	garbled := func(text string) string {
+		raw, err := charmap.Windows1255.NewEncoder().String(text)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var b strings.Builder
+		for i := range len(raw) {
+			b.WriteRune(rune(raw[i]))
+		}
+		return b.String()
+	}
+	songs := []struct{ file, title, want string }{
+		{"a/1.wav", "One", "One"}, {"a/CD 2/2.wav", garbled(letter), letter}, {"a/3.wav", "Perch\u00e9 \u00c8", "Perch\u00e9 \u00c8"},
+	}
+	for _, order := range [][]int{{0, 1, 2}, {1, 0, 2}, {2, 0, 1}} {
+		b := newBench(t)
+		b.add()
+		var favorite string
+		for step, i := range order {
+			audiotest.Song(t, filepath.Join(b.music, songs[i].file), map[string]string{
+				"TITLE": songs[i].title, "ARTIST": garbled(artist), "ALBUM": album,
+			})
+			dir := filepath.ToSlash(filepath.Dir(songs[i].file))
+			if err := b.scan(t.Context(), request{folders: map[string]folderRequest{"1": {directories: map[string]map[string]bool{dir: nil}}}}); err != nil {
+				t.Fatal(err)
+			}
+			if step == 0 {
+				favorite = b.id(songs[i].want)
+			}
+		}
+		artists, err := b.db.Artists(t.Context(), true, store.Range{Limit: 10})
+		if err != nil || len(artists.Items) != 1 || artists.Items[0].Name != artist || artists.Items[0].TrackCount != 3 {
+			t.Errorf("order %v: got the artists %+v, %v", order, artists.Items, err)
+		}
+		albums, err := b.db.Albums(t.Context(), store.SortTitle, store.Range{Limit: 10})
+		if err != nil || len(albums.Items) != 1 || albums.Items[0].Artist != artist {
+			t.Errorf("order %v: got the albums %+v, %v", order, albums.Items, err)
+		}
+		b.want(songs[0].want, songs[2].want, songs[1].want)
+		if b.id(songs[order[0]].want) != favorite {
+			t.Errorf("order %v: a song has a new ID", order)
+		}
+		if p := b.scanNow(); p.Added+p.Updated+p.Removed != 0 {
+			t.Errorf("order %v: a scan found changes: %+v", order, p)
+		}
+
+		// Elsewhere, the short name isn't clear anymore. The files are still recognized.
+		rename(t, filepath.Join(b.music, "a/1.wav"), filepath.Join(b.music, "1.wav"))
+		rename(t, filepath.Join(b.music, "a/CD 2/2.wav"), filepath.Join(b.music, "2.wav"))
+		b.scanNow()
+		if b.id(songs[order[0]].want) != favorite {
+			t.Errorf("order %v: a moved song has a new ID", order)
+		}
 	}
 }

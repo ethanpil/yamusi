@@ -89,7 +89,7 @@
         <Row
           icon={drawings.folder}
           title={folder.name}
-          detail={busy ? 'Removing…' : facts(count(folder.trackCount, 'song'), isolatedPath(folder.path))}
+          detail={busy ? 'Removing…' : facts(count(folder.trackCount, 'song'), isolatedPath(folder.readablePath ?? folder.path))}
           problem={busy ? '' : folder.problem}
         >
           {#snippet end()}

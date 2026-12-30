@@ -49,40 +49,6 @@ func DecodeLines(lines []string) {
 	}
 }
 
-// Repair corrects tags that were written in one encoding and read as Latin-1, such as "ùìåí" for
-// Hebrew and "Ã¨" for "è". The texts must come from one file, because they are judged together.
-// Whatever could be right stays, so some short texts stay garbled.
-func Repair(texts ...*string) {
-	var foreign []string
-	for _, text := range texts {
-		*text = withWindowsSigns(*text)
-		raw, ok := bytesOf(*text)
-		if !ok {
-			continue
-		}
-		if strings.HasSuffix(raw, "\xc3") {
-			raw += "\xa0" // "à" ends with a space that doesn't break, and somebody trimmed it.
-		}
-		if fixed, ok := misreadUTF8(raw); ok {
-			*text = fixed
-			continue
-		}
-		foreign = append(foreign, raw)
-	}
-	encoding := guess(foreign...)
-	if encoding == nil {
-		return
-	}
-	for _, text := range texts {
-		// Another field of the same file can be right, or hold only a word such as "à".
-		if raw, ok := bytesOf(*text); ok {
-			if words, ok := foreignWords(raw, encoding); ok && longest(words) > 1 {
-				*text = decode(encoding, raw)
-			}
-		}
-	}
-}
-
 // withWindowsSigns replaces invisible characters of Latin-1. Windows has signs in their place, such as "’",
 // and many programs wrote those into tags that say Latin-1.
 func withWindowsSigns(text string) string {
@@ -138,11 +104,12 @@ func guess(texts ...string) *charmap.Charmap {
 	hebrew, cyrillic := collect(texts, charmap.Windows1255), collect(texts, charmap.Windows1251)
 	// Russian in small letters uses the same bytes as Hebrew, so the letters must be the usual ones.
 	hebrewOnly := cyrillic.letters < hebrew.letters
+	likely := hebrew.likelihood(max(cyrillic.words-hebrew.words, 0))
 	switch {
-	case hebrew.telling && hebrew.letters >= 4 && hebrew.distinct() >= 4 && (hebrewOnly || hebrew.likelihood() > 0):
+	case hebrew.telling && hebrew.letters >= 4 && hebrew.distinct() >= 4 && (hebrewOnly || likely > 0):
 		return charmap.Windows1255
 	// Icelandic has words such as "óþýð".
-	case cyrillic.telling && cyrillic.letters >= 6 && cyrillic.distinct() >= 5 && (hebrew.letters < cyrillic.letters || hebrew.likelihood() < 0):
+	case cyrillic.telling && cyrillic.letters >= 6 && cyrillic.distinct() >= 5 && (hebrew.letters < cyrillic.letters || likely < 0):
 		return charmap.Windows1251
 	}
 	return nil
@@ -207,10 +174,11 @@ func russianVowel(c byte) int {
 }
 
 // likelihood is above 0 if the letters are more usual in Hebrew than in Russian, and below 0 if it is
-// the other way around. It is 0 if that is too close to tell.
-func (e evidence) likelihood() float64 {
-	// Only one in five Russian words has final letters of Hebrew at the end alone, and no others there.
-	sum := 1.6 * float64(e.words)
+// the other way around. It is 0 if that is too close to tell. misfits are the words that can only be Russian.
+func (e evidence) likelihood(misfits int) float64 {
+	// Only one in five Russian words has final letters of Hebrew at the end alone, and no others there. In Hebrew,
+	// hardly any word lacks that.
+	sum := 1.6*float64(e.words) - 4*float64(misfits)
 	for i := range hebrewUse {
 		sum += float64(e.count[0xe0+i]) * math.Log(hebrewUse[i]/cyrillicUse[i])
 	}

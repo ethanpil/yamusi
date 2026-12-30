@@ -3,10 +3,12 @@ package store
 import (
 	"cmp"
 	"path"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"golang.org/x/text/unicode/norm"
 
@@ -95,6 +97,20 @@ func cleanText(s string) string {
 // encoding, and there is always something to show.
 func ReadableName(name string) string {
 	return cmp.Or(cleanText(charset.Decode(name)), "?")
+}
+
+// ReadablePath returns the path of a directory to show. Only names that aren't UTF-8 change.
+func ReadablePath(path string) string {
+	if utf8.ValidString(path) {
+		return path
+	}
+	names := strings.Split(path, string(filepath.Separator))
+	for i, name := range names {
+		if !utf8.ValidString(name) {
+			names[i] = ReadableName(name)
+		}
+	}
+	return strings.Join(names, string(filepath.Separator))
 }
 
 // fold returns s in lower case, without accents, vowel points, control characters, and repeated spaces.
@@ -324,7 +340,8 @@ func isSpaceless(r rune) bool {
 }
 
 // searchText returns what the search index stores for s. Names such as "AC/DC" and "R.E.M." are
-// also stored in one piece, and names such as "L'estate" also in two.
+// also stored in one piece, and names such as "L'estate" also in two. Words with a prefix in Hebrew are also
+// stored without it, but with a sign that keeps them apart from words that are really there.
 func searchText(s string) string {
 	var out []string
 	for field := range strings.FieldsSeq(fold(s)) {
@@ -336,6 +353,68 @@ func searchText(s string) string {
 		if apart := split(field, " "); len(apart) > len(parts) {
 			out = append(out, apart...)
 		}
+		for _, part := range parts {
+			likely, doubtful := withoutPrefix(part)
+			for _, word := range likely {
+				out = append(out, likelyWord+word)
+			}
+			for _, word := range doubtful {
+				out = append(out, doubtfulWord+word)
+			}
+		}
 	}
 	return strings.Join(out, " ")
+}
+
+// Signs before words in the search index that the text only has with a prefix. No name can contain them.
+const (
+	likelyWord   = "\ue000"
+	doubtfulWord = "\ue001"
+)
+
+// wordPrefix is what Hebrew and Arabic write in one piece with the next word.
+type wordPrefix struct {
+	letters string
+	// shortest is how many letters must follow. Two after some letters are nearly always another word, as in
+	// "מלך" (king), which isn't "from" and "you".
+	shortest int
+	likely   bool
+}
+
+var wordPrefixes = map[rune][]wordPrefix{
+	'\u05d4': {{"\u05d4", 2, true}},                                                                                                                                                                   // the
+	'\u05d1': {{"\u05d1", 2, true}},                                                                                                                                                                   // in
+	'\u05dc': {{"\u05dc", 2, true}},                                                                                                                                                                   // to
+	'\u05de': {{"\u05de", 3, false}, {"\u05de\u05d4", 2, true}},                                                                                                                                       // from, from the
+	'\u05db': {{"\u05db", 3, false}, {"\u05db\u05e9", 3, false}},                                                                                                                                      // like, when
+	'\u05e9': {{"\u05e9", 3, false}, {"\u05e9\u05d4", 2, true}, {"\u05e9\u05d1", 3, false}, {"\u05e9\u05dc", 3, false}, {"\u05e9\u05de", 3, false}},                                                   // that, and before the others
+	'\u05d5': {{"\u05d5", 2, true}, {"\u05d5\u05d4", 2, true}, {"\u05d5\u05d1", 2, true}, {"\u05d5\u05dc", 2, true}, {"\u05d5\u05de", 2, true}, {"\u05d5\u05db", 2, true}, {"\u05d5\u05e9", 2, true}}, // and, and before the others
+	// The article of Arabic, also after "and" and "in".
+	'\u0627': {{"\u0627\u0644", 2, true}},
+	'\u0648': {{"\u0648\u0627\u0644", 2, true}},
+	'\u0628': {{"\u0628\u0627\u0644", 2, true}},
+}
+
+// withoutPrefix returns what a folded word in Hebrew or Arabic can be without its prefixes, such as "רומא"
+// (Rome) for "לרומא" (to Rome). doubtful are words whose first letters more often belong to them.
+func withoutPrefix(word string) (likely, doubtful []string) {
+	first, _ := utf8.DecodeRuneInString(word)
+	for _, p := range wordPrefixes[first] {
+		rest, ok := strings.CutPrefix(word, p.letters)
+		if !ok || utf8.RuneCountInString(rest) < p.shortest {
+			continue
+		}
+		if p.likely {
+			likely = append(likely, rest)
+		} else {
+			doubtful = append(doubtful, rest)
+		}
+	}
+	return likely, doubtful
+}
+
+// canHavePrefix reports whether a word that someone looks for can be in names with a prefix.
+func canHavePrefix(word string) bool {
+	first, _ := utf8.DecodeRuneInString(word)
+	return (isHebrewLetter(first) || first >= 0x620 && first <= 0x64a) && utf8.RuneCountInString(word) > 1
 }

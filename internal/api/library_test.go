@@ -272,6 +272,54 @@ func TestSources(t *testing.T) {
 	}
 }
 
+// Two names of the same length in an old encoding are different folders.
+func TestPickFoldersWithOldNames(t *testing.T) {
+	h := newLibraryHarness(t)
+	dirs := map[string]string{"\u05e9\u05dc\u05d5\u05dd": "\xf9\xec\xe5\xed", "\u05d7\u05dc\u05d5\u05dd": "\xe7\xec\xe5\xed"} // שלום and חלום
+	for _, name := range dirs {
+		if err := audiotest.TryFile(filepath.Join(h.music, name, "in "+name, "1.wav"), audiotest.WAV(400)); err != nil {
+			t.Skip("this file system only has UTF-8:", err)
+		}
+	}
+	browse := func(at string) library.DirectoryList {
+		return fetch[library.DirectoryList](h, path("directories?path=%s", url.QueryEscape(at)))
+	}
+	list := browse(h.music)
+	if len(list.Directories) != 2 || list.Directories[0].Path == list.Directories[1].Path {
+		t.Fatalf("got %+v", list)
+	}
+	for _, dir := range list.Directories {
+		raw := dirs[dir.Name]
+		inside := browse(dir.Path)
+		if len(inside.Directories) != 1 || inside.Path != dir.Path || inside.Name != dir.Name || inside.Directories[0].Name != "in "+dir.Name {
+			t.Fatalf("%+v holds %+v", dir, inside)
+		}
+		if back := browse(*browse(inside.Directories[0].Path).Parent); back.Path != dir.Path {
+			t.Errorf("the folder above is %+v, want %+v", back, dir)
+		}
+		body, err := json.Marshal(SourceInput{Path: dir.Path})
+		if err != nil {
+			t.Fatal(err)
+		}
+		source := decode[Source](t, h.want(201, h.do("POST", path("sources"), string(body))))
+		if source.Path != dir.Path || source.ReadablePath != filepath.Join(h.music, dir.Name) || source.Name != dir.Name {
+			t.Errorf("got %+v, want %+v", source, dir)
+		}
+		body, err = json.Marshal(SourceInput{Path: source.Path, Name: "New " + dir.Name})
+		if err != nil {
+			t.Fatal(err)
+		}
+		h.want(200, h.do("PUT", path("sources/%s", source.ID), string(body)))
+		folders, err := h.store.MusicFolders(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := folders[len(folders)-1]; got.Path != filepath.Join(h.music, raw) || got.Name != "New "+dir.Name {
+			t.Errorf("saved %+v, want %q", got, raw)
+		}
+	}
+}
+
 func TestBrowseDirectories(t *testing.T) {
 	h := newLibraryHarness(t)
 	if err := os.MkdirAll(filepath.Join(h.music, "Jazz & Blues"), 0o750); err != nil {

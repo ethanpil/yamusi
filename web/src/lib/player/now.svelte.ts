@@ -1,4 +1,5 @@
 import { actions } from '../actions.svelte';
+import { facts } from '../format';
 import { detailOf, titleOf } from '../house.svelte';
 import { player } from '../player.svelte';
 import { selection } from '../selection.svelte';
@@ -30,7 +31,7 @@ class Now {
     // Some stations take many seconds, and some never answer.
     if (player.stream?.state === 'loading' && this.item?.kind === 'station') return 'Connecting…';
     if (this.item) return detailOf(this.item);
-    return player.streams.map((stream) => titleOf(stream.now)).join(' · ');
+    return facts(...player.streams.map((stream) => titleOf(stream.now)));
   });
 }
 

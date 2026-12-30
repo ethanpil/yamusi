@@ -98,8 +98,12 @@ Self-hosted MusicCast server and controller. Go server with an embedded Svelte a
   included, take commands as plain requests. Only people may enter an address at home (`media/guard.go`).
   Each run of FFmpeg has one `trail` for all its requests, or an HLS station could lead back home.
 - **`fold` is stored** in sort keys and the search index. After a change to it, old databases need a new scan.
+- **Delete databases from before raw tags and Hebrew prefixes were stored** (`raw_tags` in `0002_library.sql`), and scan
+  again. Nothing was released by then, so there is no migration.
 - **Some articles count when sorting** ("die", "i", "los", "las"), because they are also words or places in English.
 - **TagLib can't open names that aren't UTF-8**, so `tags` gives it a link with a plain name (`utf8Path`).
+- **Tags aren't repaired in the package `tags`**, although it reads them. One file can't tell what a short name means, and a
+  scan can read a single file. A repair must depend only on the directory's files, or one artist becomes two.
 - **Don't guess encodings more boldly in `charset`.** Italian and French tags must never change. Some short Hebrew
   tags stay broken for that. Test changes with word lists: "CAFÉ’S" and "Spaß…" are also valid UTF-8 when read as
   Windows text, and Russian in small letters uses the bytes of Hebrew.

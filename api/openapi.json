@@ -300,6 +300,7 @@
             "type": "string"
           },
           "path": {
+            "description": "Full path, to send back as it is",
             "type": "string"
           }
         },
@@ -318,6 +319,10 @@
             },
             "type": "array"
           },
+          "name": {
+            "description": "The directory's name to show. Empty at the top",
+            "type": "string"
+          },
           "parent": {
             "description": "Path of the directory above",
             "type": "string"
@@ -329,6 +334,7 @@
         },
         "required": [
           "path",
+          "name",
           "directories"
         ],
         "type": "object"
@@ -2156,11 +2162,15 @@
             "type": "string"
           },
           "path": {
-            "description": "Full path on the server",
+            "description": "Full path on the server. Each byte that isn't UTF-8 is U+FFFD and two hexadecimal digits",
             "type": "string"
           },
           "problem": {
             "description": "Why the folder can't be read, and what to do",
+            "type": "string"
+          },
+          "readablePath": {
+            "description": "The path to show, if it isn't UTF-8",
             "type": "string"
           },
           "trackCount": {
@@ -2206,7 +2216,7 @@
             "type": "string"
           },
           "path": {
-            "description": "Full path on the server",
+            "description": "Full path on the server, as typed by someone or as received from here",
             "maxLength": 4096,
             "minLength": 1,
             "type": "string"

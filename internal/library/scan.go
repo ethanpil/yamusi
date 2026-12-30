@@ -87,6 +87,9 @@ func (s *Service) scanFolders(ctx context.Context, req request) (problems []stri
 		if folders[i], err = s.followSpelling(ctx, folder); err != nil {
 			return nil, err
 		}
+		if want, _ := req.folder(folder.ID); folders[i].Path != folder.Path && !want.whole {
+			s.request(wholeFolder(folder.ID)) // Its watches are gone, and only this sets them again.
+		}
 	}
 	roots := s.realRoots(ctx, folders)
 	var plans []plan
@@ -136,12 +139,15 @@ func (s *Service) followSpelling(ctx context.Context, folder model.MusicFolder) 
 	if path == folder.Path || norm.NFC.String(path) != norm.NFC.String(folder.Path) {
 		return folder, nil
 	}
-	s.forget(folder)
 	updated, err := s.store.UpdateMusicFolder(ctx, folder.ID, path, folder.Name)
 	if errors.Is(err, store.ErrInvalid) {
 		return folder, nil // Another music folder is there.
 	}
-	return updated, err
+	if err != nil {
+		return folder, err
+	}
+	s.forget(folder)
+	return updated, nil
 }
 
 // look compares a music folder with the library. It updates what needs no reading, and returns the

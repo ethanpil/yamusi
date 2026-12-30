@@ -14,7 +14,15 @@ export function plain(text: string): string {
   return text.replace(/^\u2068([^\u2068\u2069]*)\u2069$/, '$1');
 }
 
-/** The same for a path, whose folders would otherwise change places. */
+/**
+ * What dir an element with this text needs. A name alone runs in its own direction. A sentence or a list of names, which
+ * has them isolated, always runs left to right, also if it starts with one in Hebrew.
+ */
+export function direction(text: string): 'auto' | undefined {
+  return text.includes('\u2068') ? undefined : 'auto';
+}
+
+/** The same as isolated for a path, whose folders would otherwise change places. */
 export function isolatedPath(path: string): string {
   return rightToLeft.test(path) ? path.split(/([/\\])/).map(isolated).join('') : path;
 }

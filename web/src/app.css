@@ -120,7 +120,7 @@ a {
   outline-offset: 2px;
 }
 
-/* Add dir="auto" for names, or those in Hebrew lose their start and not their end. */
+/* Add dir="auto" for a name alone, or one in Hebrew loses its start and not its end. See direction in lib/bidi.ts. */
 .clip {
   min-width: 0;
   overflow: hidden;

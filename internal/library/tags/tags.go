@@ -39,7 +39,8 @@ var (
 	errBusy  = errors.New("TagLib is still busy with this file")
 )
 
-// Info is what a file says about itself. Empty and zero values mean "not known".
+// Info is what a file says about itself. Empty and zero values mean "not known". Texts in old encodings can be
+// garbled, which the store repairs, because it takes all songs of a directory.
 type Info struct {
 	Title       string
 	Artist      string

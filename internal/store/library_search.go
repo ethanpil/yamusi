@@ -82,6 +82,8 @@ type wantedText struct {
 	terms []string
 	// prefix is what the sort keys of names begin with that begin with the text.
 	prefix string
+	// hidden is true if a term can be in names with a prefix, as in Hebrew.
+	hidden bool
 }
 
 // newSearch drops a leading article if there is more, because the name may be stored without it.
@@ -90,7 +92,8 @@ func newSearch(text string) wantedText {
 	if len(terms) > 1 && withoutArticle(terms[0]+" x") == "x" {
 		terms = terms[1:]
 	}
-	return wantedText{terms[:min(len(terms), maxSearchWords)], sortKey(text)}
+	terms = terms[:min(len(terms), maxSearchWords)]
+	return wantedText{terms, sortKey(text), slices.ContainsFunc(terms, canHavePrefix)}
 }
 
 // loadInOrder reads rows by ID and returns them in the order of ids.
@@ -111,24 +114,36 @@ type candidate struct {
 	id     int64
 	name   string
 	weight int
+	hidden bool // Found only by a word with a prefix.
 	score  int
 }
 
 // search returns the IDs of the best matches. It collects a limited number from the kinds of
 // matches that rank highest, and then ranks those.
 func search(ctx context.Context, q querier, t searchTable, wanted wantedText, limit int) ([]int64, error) {
-	seen := map[int64]bool{}
+	hidden := map[int64]bool{}
 	var ids []int64
-	for _, stage := range t.stages(wanted) {
-		found, err := queryAll(ctx, q, scanInt, stage.sql, stage.args...)
-		if err != nil {
-			return nil, err
-		}
-		for _, id := range found {
-			if !seen[id] {
-				seen[id] = true
-				ids = append(ids, id)
+	collect := func(stages []query, prefixed bool) error {
+		for _, stage := range stages {
+			found, err := queryAll(ctx, q, scanInt, stage.sql, stage.args...)
+			if err != nil {
+				return err
 			}
+			for _, id := range found {
+				if _, seen := hidden[id]; !seen {
+					hidden[id] = prefixed
+					ids = append(ids, id)
+				}
+			}
+		}
+		return nil
+	}
+	if err := collect(t.stages(wanted), false); err != nil {
+		return nil, err
+	}
+	if wanted.hidden {
+		if err := collect(t.hiddenStages(wanted), true); err != nil {
+			return nil, err
 		}
 	}
 	list, err := idList(ids)
@@ -139,6 +154,9 @@ func search(ctx context.Context, q querier, t searchTable, wanted wantedText, li
 		"SELECT i.id, i.%s, %s FROM json_each(?) AS j CROSS JOIN %s i ON i.id = j.value", t.name, t.weight, t.table), list)
 	if err != nil {
 		return nil, err
+	}
+	for i := range found {
+		found[i].hidden = hidden[found[i].id]
 	}
 	return best(found, wanted, limit), nil
 }
@@ -165,19 +183,54 @@ func (t searchTable) stages(wanted wantedText) []query {
 		quoted[i] = `"` + term + `"`
 	}
 	whole := strings.Join(quoted, " ")
-	match := fmt.Sprintf("SELECT i.id FROM %[1]s_fts f CROSS JOIN %[1]s i ON i.id = f.rowid WHERE %[1]s_fts MATCH ? AND i.%[2]s LIMIT ?",
-		t.table, t.live)
 	return []query{
 		byPrefix,
-		{match, []any{t.name + " : (" + whole + ")", maxCandidates}},
-		{match, []any{t.name + " : (" + whole + "*)", maxCandidates}},
-		{match, []any{whole + "*", maxCandidates}},
+		t.match(t.name + " : (" + whole + ")"),
+		t.match(t.name + " : (" + whole + "*)"),
+		t.match(whole + "*"),
+	}
+}
+
+// hiddenStages returns the queries for names that have some of the words only with a prefix: first those that surely do,
+// and then all, also with the last word unfinished.
+func (t searchTable) hiddenStages(wanted wantedText) []query {
+	sure, all := make([]string, len(wanted.terms)), make([]string, len(wanted.terms))
+	for i, term := range wanted.terms {
+		signs := []string{""}
+		if canHavePrefix(term) {
+			signs = append(signs, likelyWord, doubtfulWord)
+		}
+		end := ""
+		if i == len(wanted.terms)-1 {
+			end = "*"
+		}
+		sure[i] = `("` + strings.Join(signs[:min(len(signs), 2)], term+`" OR "`) + term + `")`
+		all[i] = `("` + strings.Join(signs, term+`"`+end+` OR "`) + term + `"` + end + `)`
+	}
+	return []query{
+		t.match(t.name + " : (" + strings.Join(sure, " AND ") + ")"),
+		t.match(strings.Join(all, " AND ")),
+	}
+}
+
+func (t searchTable) match(text string) query {
+	return query{
+		fmt.Sprintf("SELECT i.id FROM %[1]s_fts f CROSS JOIN %[1]s i ON i.id = f.rowid WHERE %[1]s_fts MATCH ? AND i.%[2]s LIMIT ?",
+			t.table, t.live),
+		[]any{text, maxCandidates},
 	}
 }
 
 func best(found []candidate, wanted wantedText, limit int) []int64 {
 	for i := range found {
-		found[i].score = wanted.score(found[i].name)
+		c := &found[i]
+		c.score = wanted.score(c.name)
+		if c.hidden && c.score == elsewhere {
+			c.score = hiddenElsewhere
+		}
+		if wanted.hidden && c.score < apart {
+			c.score = max(c.score, wanted.rateHidden(c.name))
+		}
 	}
 	slices.SortFunc(found, func(a, b candidate) int {
 		return cmp.Or(
@@ -194,20 +247,36 @@ func best(found []candidate, wanted wantedText, limit int) []int64 {
 	return ids
 }
 
+// Scores, from the worst match to the best. The hidden ones are words with a prefix.
+const (
+	hiddenElsewhere = iota - 2 // in another column
+	doubtful                   // Often, the first letters aren't a prefix.
+	elsewhere                  // in another column
+	hiddenUnfinished
+	scattered
+	unfinished
+	hidden
+	apart // All words without a prefix, but not side by side. Only names in Hebrew and Arabic get this instead of scattered.
+	contained
+	beginsUnfinished
+	begins
+	same
+)
+
 // score rates how well a name matches, from the same name down to a match somewhere else.
 func (w wantedText) score(name string) int {
 	terms := w.terms
 	if len(terms) == 0 {
 		if strings.HasPrefix(sortKey(name), w.prefix) {
-			return 1
+			return beginsUnfinished
 		}
-		return 0
+		return elsewhere
 	}
 	folded := fold(name)
 	joined := strings.Join(split(folded, ""), " ")
 	best := max(rate(joined, terms), rate(withoutArticle(joined), terms))
 	if strings.Contains(folded, "'") { // "estate" also means "L'estate".
-		best = max(best, rate(withoutArticle(strings.Join(split(folded, " "), " ")), terms))
+		best = max(best, rate(strings.Join(split(withoutArticle(trimPunctuation(folded)), " "), " "), terms))
 	}
 	return best
 }
@@ -218,20 +287,45 @@ func rate(words string, terms []string) int {
 	wanted := " " + strings.Join(terms, " ")
 	switch {
 	case text == wanted+" ":
-		return 6
+		return same
 	case strings.HasPrefix(text, wanted+" "):
-		return 5
+		return begins
 	case strings.HasPrefix(text, wanted):
-		return 4
+		return beginsUnfinished
 	case strings.Contains(text, wanted+" "):
-		return 3
+		return contained
 	case strings.Contains(text, wanted):
-		return 2
+		return unfinished
 	}
 	for _, term := range terms {
 		if !strings.Contains(text, " "+term) {
-			return 0
+			return elsewhere
 		}
 	}
-	return 1
+	return scattered
+}
+
+// rateHidden is score for names that have some of the words only with a prefix. The worst word counts.
+func (w wantedText) rateHidden(name string) int {
+	score := apart
+	for i, term := range w.terms {
+		fits := func(word string) bool { return word == term }
+		begins := func(word string) bool { return i == len(w.terms)-1 && strings.HasPrefix(word, term) }
+		best := hiddenElsewhere
+		for _, word := range words(name) {
+			likely, unsure := withoutPrefix(word)
+			switch {
+			case fits(word):
+				best = apart
+			case slices.ContainsFunc(likely, fits):
+				best = max(best, hidden)
+			case begins(word), slices.ContainsFunc(likely, begins):
+				best = max(best, hiddenUnfinished)
+			case slices.ContainsFunc(unsure, fits), slices.ContainsFunc(unsure, begins):
+				best = max(best, doubtful)
+			}
+		}
+		score = min(score, best)
+	}
+	return score
 }

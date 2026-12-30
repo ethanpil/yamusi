@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/text/unicode/norm"
+
 	"github.com/ethanpil/yamusi/internal/library/audiotest"
 )
 
@@ -178,4 +180,33 @@ func TestWatchLimitIsLoggedOnceWithAHint(t *testing.T) {
 	if n := strings.Count(log.String(), "only scans will find changes"); n != 1 {
 		t.Errorf("logged %d times: %s", n, log.String())
 	}
+}
+
+// Any scan notices the new spelling of a music folder, also one of another folder. The watches must follow.
+func TestWatchesFollowTheSpelling(t *testing.T) {
+	b := newBench(t)
+	b.tick = time.Hour // Only changes may request a scan.
+	first, disk := b.music, filepath.Join(filepath.Dir(b.music), "citt\u00e0")
+	root, apart := filepath.Join(disk, "Music"), filepath.Join(norm.NFD.String(disk), "Music")
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(apart); err == nil {
+		t.Skip("this file system doesn't tell them apart")
+	}
+	b.add()
+	b.music = root
+	b.add()
+	b.song("Album/one.wav", "One")
+	b.start()
+	b.eventually("One")
+	waitFor(t, func() bool { return !b.Progress().Running }, func() any { return b.Progress() })
+	rename(t, disk, norm.NFD.String(disk)) // Nothing tells that the folder inside has moved.
+	b.music = first
+	b.song("Album/two.wav", "Two")
+	b.eventually("One", "Two")
+	waitFor(t, func() bool { return b.watch.watches(apart) }, func() any { return b.watch.notify.WatchList() })
+	b.music = apart
+	b.song("Album/three.wav", "Three")
+	b.eventually("One", "Three", "Two")
 }

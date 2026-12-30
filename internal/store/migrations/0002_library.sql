@@ -91,6 +91,8 @@ CREATE TABLE tracks (
     channels        INTEGER NOT NULL,
     bitrate         INTEGER NOT NULL,           -- kbit/s
     has_art         INTEGER NOT NULL,
+    -- The texts as the file has them, in JSON, if they help to repair garbled ones in the directory. Else empty.
+    raw_tags        TEXT NOT NULL,
 
     artist_id       INTEGER REFERENCES artists (id),
     album_id        INTEGER REFERENCES albums (id),
@@ -108,6 +110,7 @@ CREATE TABLE tracks (
 ) STRICT;
 
 CREATE INDEX tracks_directory ON tracks (directory_id, missing, file_key);
+CREATE INDEX tracks_raw ON tracks (directory_id) WHERE raw_tags <> '';
 CREATE INDEX tracks_album ON tracks (album_id, missing, album_sort_key);
 CREATE INDEX tracks_artist ON tracks (artist_id, missing, appearance, album_sort_key);
 CREATE INDEX tracks_group ON tracks (group_dir, group_key) WHERE group_dir IS NOT NULL;

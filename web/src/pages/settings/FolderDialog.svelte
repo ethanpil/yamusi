@@ -23,6 +23,7 @@
 
   interface Listing {
     path: string;
+    name: string;
     parent?: string;
     directories: { name: string; path: string }[];
   }
@@ -122,7 +123,7 @@
   </form>
   {#snippet actions()}
     <Button variant="primary" type="submit" form={id} {busy} disabled={!path.trim()}>
-      <span class="action">{typed ? 'Open folder' : `Use ${isolated(nameOf(path)) || 'folder'}`}</span>
+      <span class="action">{typed ? 'Open folder' : `Use ${isolated(listing?.name || nameOf(path)) || 'folder'}`}</span>
     </Button>
     <Button variant="plain" onclick={onclose}>Cancel</Button>
   {/snippet}

@@ -35,17 +35,23 @@ Dependencies point downward only. `house` never imports `player`. Features never
 
 - **Paths stay as they are on the disk**, byte for byte, in the database and for FFmpeg. Names can be invalid UTF-8,
   or write "è" as one character or as two.
+- **Clients get paths from `library.PathText`** and send them back to `library.PathOf`, because JSON can't hold bytes that
+  aren't UTF-8. People see `store.ReadablePath`. Two different names can look the same to people.
 - **People see `store.ReadableName`**: one line, decoded from an old encoding if necessary, with accents in one piece.
 - **`fold` in `internal/store/library_text.go` decides what is the same** for albums, artists, search, and sorting. It drops
   case, accents, and Hebrew and Arabic vowel points, and treats final Hebrew letters as usual ones. Go code outside the
   store compares with `store.SameText`.
 - **Scripts without spaces** (Chinese, Japanese, Korean, Thai, and more) are indexed as single characters and searched as phrases.
+- **Hebrew and Arabic prefixes**, such as "the" and "in", are part of the next word. `withoutPrefix` finds them, and the
+  index has the rest of the word, too, behind a sign. So the exact word always comes first.
 - **Damaged tags** (Hebrew or Russian marked as Latin-1) are repaired by `charset.Repair`, only if no Western
-  reading makes sense.
+  reading makes sense. It judges all songs of a directory that share a word, such as a short artist. So `store/library_tags.go`
+  does it when songs are saved, and keeps the file's own texts in `raw_tags` for the next scan.
 - **A path can change between one-piece and separate accents**, part by part. Songs are recognized by their content, and
   directories by `respelledDirectory`, which also moves their subdirectories. `followSpelling` does it for music folders.
-- **In the app**, a name alone in an element gets `dir="auto"`, and joined facts go into `Line`. In a sentence, wrap the
-  name in `isolated` (`lib/bidi.ts`), or in `model.Isolated` on the server. In one line that can be cut off,
+- **In the app**, a name alone in an element gets `dir="auto"`, and joined facts go into `Line`. Sentences
+  and joined names never get it, or they run backward when a Hebrew name comes first. If a text can be either, use
+  `direction` (`lib/bidi.ts`). In a sentence, wrap the name in `isolated` (`lib/bidi.ts`), or in `model.Isolated` on the server. In one line that can be cut off,
   the name needs an element of its own even within a sentence, or Hebrew loses its start. Names stay at the left, like
   all others in a list.
 

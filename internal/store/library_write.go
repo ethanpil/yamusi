@@ -54,6 +54,10 @@ type AudioFile struct {
 	Channels   int
 	Bitrate    int // kbit/s
 	HasArt     bool
+
+	// Set by repairTags, before it changes the texts.
+	content []byte // the content key
+	rawTags string // the column of that name
 }
 
 // SaveResult counts what SaveTracks did.
@@ -80,12 +84,16 @@ func (s *Store) SaveTracks(ctx context.Context, musicFolderID string, files []Au
 		n := batchEnd(files)
 		var batch SaveResult
 		err := s.writeLibrary(ctx, func(b *libraryBatch) error {
-			for _, f := range files[:n] {
+			repaired, others, err := b.repairTags(ctx, folderID, files[:n])
+			if err != nil {
+				return fmt.Errorf("repair tags: %w", err)
+			}
+			for _, f := range repaired {
 				if err := b.saveFile(ctx, folderID, f, &batch); err != nil {
 					return fmt.Errorf("%s: %w", f.Path, err)
 				}
 			}
-			return nil
+			return b.saveAgain(ctx, folderID, others)
 		})
 		if err != nil {
 			return total, fmt.Errorf("save tracks: %w", err)
@@ -113,6 +121,7 @@ func batchEnd(files []AudioFile) int {
 func (s *Store) SetTracksMissing(ctx context.Context, trackIDs []string, missing bool) error {
 	for chunk := range slices.Chunk(trackIDs, batchSize) {
 		err := s.writeLibrary(ctx, func(b *libraryBatch) error {
+			var back []int64
 			for _, trackID := range chunk {
 				id, err := parseID(trackID)
 				if err != nil {
@@ -121,8 +130,12 @@ func (s *Store) SetTracksMissing(ctx context.Context, trackIDs []string, missing
 				if err := b.setMissing(ctx, id, missing); err != nil {
 					return err
 				}
+				back = append(back, id)
 			}
-			return nil
+			if missing {
+				return nil
+			}
+			return b.repairBack(ctx, back)
 		})
 		if err != nil {
 			return fmt.Errorf("mark missing tracks: %w", err)
@@ -274,7 +287,6 @@ func (b *libraryBatch) saveFile(ctx context.Context, folderID int64, f AudioFile
 	if !filepath.IsLocal(f.Path) || path.Clean(f.Path) != f.Path || f.Path == "." {
 		return fmt.Errorf("%w: not a path inside a music folder", ErrInvalid)
 	}
-	content := contentKey(f)
 	f = tidyTags(f)
 	dirPath := parentPath(f.Path)
 	dir, err := b.directory(ctx, directoryPath{folderID, dirPath})
@@ -289,9 +301,9 @@ func (b *libraryBatch) saveFile(ctx context.Context, folderID int64, f AudioFile
 	if err != nil {
 		return err
 	}
-	row := trackRow{f, folderID, dir.id, content, artistID, group}
+	row := trackRow{f, folderID, dir.id, artistID, group}
 
-	old, moved, err := b.findTrack(ctx, folderID, f, content)
+	old, moved, err := b.findTrack(ctx, folderID, f)
 	if err != nil {
 		return err
 	}
@@ -324,14 +336,14 @@ func (b *libraryBatch) saveFile(ctx context.Context, folderID int64, f AudioFile
 
 // findTrack returns the row that a file belongs to: the one at its path, or a missing track that
 // was moved there. The row's ID is 0 if the file is new.
-func (b *libraryBatch) findTrack(ctx context.Context, folderID int64, f AudioFile, content []byte) (t storedTrack, moved bool, err error) {
+func (b *libraryBatch) findTrack(ctx context.Context, folderID int64, f AudioFile) (t storedTrack, moved bool, err error) {
 	found, err := b.get(ctx, t.dest(), storedTrackColumns+"WHERE music_folder_id = ? AND path = ?", folderID, f.Path)
 	if err != nil || found {
 		return t, false, err
 	}
 	// Copies of one file are alike. The one with the same name is the likeliest.
 	found, err = b.get(ctx, t.dest(), storedTrackColumns+
-		"WHERE content_key = ? AND missing = 1 ORDER BY file_key = ? DESC, id LIMIT 1", content, fileKey(path.Base(f.Path)))
+		"WHERE content_key = ? AND missing = 1 ORDER BY file_key = ? DESC, id LIMIT 1", f.content, fileKey(path.Base(f.Path)))
 	return t, found, err
 }
 
@@ -340,7 +352,6 @@ type trackRow struct {
 	AudioFile
 	folderID    int64
 	directoryID int64
-	content     []byte
 	artistID    sql.NullInt64
 	group       albumGroup
 }
@@ -348,10 +359,10 @@ type trackRow struct {
 // trackColumns must match trackRow.values.
 const trackColumns = `music_folder_id, directory_id, path, size, mtime_ns, content_key,
 	title, artist, album_artist, album, genre, compilation, year, disc, number, duration,
-	format, sample_rate, bit_depth, channels, bitrate, has_art,
+	format, sample_rate, bit_depth, channels, bitrate, has_art, raw_tags,
 	artist_id, group_dir, group_key, sort_key, artist_sort_key, album_sort_key, file_key`
 
-const trackValues = "?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?"
+const trackValues = "?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?"
 
 func (r trackRow) values() []any {
 	grouped := r.group.dir != 0
@@ -360,7 +371,7 @@ func (r trackRow) values() []any {
 		r.folderID, r.directoryID, r.Path, r.Size, r.ModTime.UnixNano(), r.content,
 		r.Title, r.Artist, r.AlbumArtist, r.Album, strings.Join(r.Genres, "; "), r.Compilation,
 		r.Year, r.Disc, r.Number, r.Duration,
-		r.Format, r.SampleRate, r.BitDepth, r.Channels, r.Bitrate, r.HasArt,
+		r.Format, r.SampleRate, r.BitDepth, r.Channels, r.Bitrate, r.HasArt, r.rawTags,
 		r.artistID, sql.NullInt64{Int64: r.group.dir, Valid: grouped}, sql.NullString{String: r.group.title, Valid: grouped},
 		// The album part is replaced when the track gets its album. This is right for one without.
 		sortKey(r.Title), sortKey(r.Artist), last + sepPart + sortKey(r.Title), name,

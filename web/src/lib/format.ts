@@ -44,9 +44,19 @@ export function facts(...parts: (string | number | false | null | undefined)[]):
   return real.length > 1 ? real.map(isolated).join(separator) : (real[0] ?? '');
 }
 
-/** Takes apart what facts joined. Text without names that need care stays in one piece. */
-export function factsIn(text: string): string[] {
-  return text.includes('\u2068') ? text.split(separator).map(plain) : [text];
+/** Takes apart what facts joined, or names with another sign. Text without names that need care stays in one piece. */
+export function factsIn(text: string, between = separator): string[] {
+  if (!text.includes('\u2068')) return [text];
+  const parts = [''];
+  let depth = 0; // Within a name, the sign is a part of it.
+  for (const piece of text.split(/([\u2068\u2069])/)) {
+    if (piece === '\u2068') depth++;
+    if (piece === '\u2069') depth--;
+    const [first = '', ...more] = depth ? [piece] : piece.split(between);
+    parts[parts.length - 1] += first;
+    parts.push(...more);
+  }
+  return parts.map(plain);
 }
 
 /** What the file holds, such as "FLAC · 24 bit · 96 kHz" or "MP3 · 320 kbit/s". */

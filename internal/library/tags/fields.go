@@ -27,11 +27,6 @@ func fromTags(tags map[string][]string) Info {
 		Disc:        number(text(tags, taglib.DiscNumber)),
 		Number:      number(text(tags, taglib.TrackNumber)),
 	}
-	garbled := []*string{&info.Title, &info.Artist, &info.AlbumArtist, &info.Album}
-	for i := range info.Genres {
-		garbled = append(garbled, &info.Genres[i])
-	}
-	charset.Repair(garbled...)
 	return info
 }
 
@@ -46,7 +41,7 @@ func text(tags map[string][]string, names ...string) string {
 			}
 		}
 		if len(parts) > 0 {
-			return shorten(strings.Join(parts, ", "))
+			return shorten(charset.RepairText(strings.Join(parts, ", ")))
 		}
 	}
 	return ""
@@ -56,7 +51,7 @@ func genres(values []string) []string {
 	var out []string
 	for _, value := range values[:min(len(values), 20)] {
 		if value = strings.TrimSpace(value); value != "" {
-			out = append(out, shorten(value))
+			out = append(out, shorten(charset.RepairText(value)))
 		}
 	}
 	return out

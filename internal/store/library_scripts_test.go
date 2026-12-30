@@ -125,3 +125,80 @@ func TestOrderOfScripts(t *testing.T) {
 	}
 	equal(t, "letters", got.String(), want)
 }
+
+// searchTitles returns the titles that a search finds among the given songs, best first.
+func searchTitles(t *testing.T, text string, titles ...string) string {
+	t.Helper()
+	l := openLibrary(t)
+	for i, title := range titles {
+		l.save(file(fmt.Sprint(i), "Somebody", "Album", title, 1))
+	}
+	found, err := l.SearchLibrary(t.Context(), text, 20)
+	must(t, err)
+	var got []string
+	for _, track := range found.Tracks {
+		got = append(got, track.Title)
+	}
+	return strings.Join(got, ", ")
+}
+
+func TestSearchWithoutArticle(t *testing.T) {
+	const want = "Estate, L'estate, Estates, Quell'estate"
+	equal(t, "songs", searchTitles(t, "estate", "Estates", "Quell'estate", "L'estate", "Estate"), want)
+	equal(t, "in quotes", searchTitles(t, "estate", "Estates", "\u201cL\u2019estate\u201d"), "\u201cL\u2019estate\u201d, Estates")
+}
+
+// Hebrew writes "the", "in", "to", and more in one piece with the next word, and so does Arabic.
+func TestSearchFindsWordsWithPrefixes(t *testing.T) {
+	const (
+		home    = "\u05d1\u05d9\u05ea"             // בית
+		theHome = "\u05d4\u05d1\u05d9\u05ea"       // הבית
+		rome    = "\u05e8\u05d5\u05de\u05d0"       // רומא
+		toRome  = "\u05dc\u05e8\u05d5\u05de\u05d0" // לרומא
+	)
+	for _, c := range []struct {
+		text, want string
+		titles     []string
+	}{
+		{home, home + ", A " + home + ", " + theHome, []string{theHome, "A " + home, home}},
+		{rome, rome + ", " + toRome, []string{toRome, rome}},
+		{"\u05e8\u05d5\u05de", toRome, []string{toRome, home}},                                                                                                  // Not finished.
+		{theHome, "\u05d5" + theHome, []string{home, "\u05d5" + theHome}},                                                                                       // והבית
+		{home, "\u05d5" + theHome + ", \u05e9" + theHome, []string{"\u05d5" + theHome, "\u05e9" + theHome}},                                                     // והבית, שהבית
+		{"\u05d9\u05dd", "\u05de\u05d4\u05d9\u05dd", []string{"\u05de\u05d4\u05d9\u05dd", "\u05de\u05d9\u05dd"}},                                                // ים is in מהים, and not in מים.
+		{home + " " + rome, theHome + " " + toRome, []string{theHome + " " + toRome, theHome}},                                                                  // Both words.
+		{home + " " + rome, rome + " and many more " + home + ", " + theHome + " " + toRome, []string{theHome + " " + toRome, rome + " and many more " + home}}, // Not side by side.
+		{"\u05d5\u05e8\u05d3", "\u05d4\u05d5\u05e8\u05d3, \u05de\u05d5\u05e8\u05d3", []string{"\u05de\u05d5\u05e8\u05d3", "\u05d4\u05d5\u05e8\u05d3"}},          // ורד (rose) is in הורד, but מורד is a rebel.
+		{"\u05dc\u05d9", "", []string{"\u05e9\u05dc\u05d9"}},                                                                                                    // לי isn't in שלי.
+		{"\u0628\u064a\u062a", "\u0628\u064a\u062a, \u0627\u0644\u0628\u064a\u062a, \u0648\u0627\u0644\u0628\u064a\u062a", []string{"\u0648\u0627\u0644\u0628\u064a\u062a", "\u0627\u0644\u0628\u064a\u062a", "\u0628\u064a\u062a"}},
+		{"\ue000" + home, home + ", " + theHome, []string{theHome, home}}, // The sign in the index can't be typed.
+		{"ove", "", []string{"Love"}},
+	} {
+		equal(t, c.text, searchTitles(t, c.text, c.titles...), c.want)
+	}
+}
+
+// An exact word counts, however many names have it with a prefix or by accident.
+func TestSearchRanksPrefixesInLargeLibrary(t *testing.T) {
+	l := openLibrary(t)
+	var files []AudioFile
+	for i := range 600 {
+		word := "\u05de\u05d5\u05e8\u05d3" // מורד
+		if i >= 300 {
+			word = "\u05d4\u05d5\u05e8\u05d3" // הורד
+		}
+		files = append(files, file(fmt.Sprintf("%04d", i), "Somebody", "Album", fmt.Sprint(word, " ", i), 1))
+	}
+	files = append(files, file("z", "Somebody", "Album", "A \u05d5\u05e8\u05d3", 1))
+	l.save(files...)
+	found, err := l.SearchLibrary(t.Context(), "\u05d5\u05e8\u05d3", 20)
+	must(t, err)
+	if found.Tracks[0].Title != "A \u05d5\u05e8\u05d3" {
+		t.Errorf("got %q first", found.Tracks[0].Title)
+	}
+	for _, track := range found.Tracks[1:] {
+		if !strings.HasPrefix(track.Title, "\u05d4") {
+			t.Errorf("got %q too early", track.Title)
+		}
+	}
+}

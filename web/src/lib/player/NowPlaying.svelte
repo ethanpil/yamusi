@@ -1,5 +1,6 @@
 <script lang="ts">
   // The full player: everything about what the selected zones play.
+  import { direction } from '$lib/bidi';
   import { actions } from '$lib/actions.svelte';
   import { api, call } from '$lib/api/client';
   import type { Track } from '$lib/api/types';
@@ -18,6 +19,7 @@
   import { glyphs, solids } from '$lib/ui/glyphs';
   import Icon from '$lib/ui/Icon.svelte';
   import IconButton from '$lib/ui/IconButton.svelte';
+  import Line from '$lib/ui/Line.svelte';
   import Modal from '$lib/ui/Modal.svelte';
   import Sheet from '$lib/ui/Sheet.svelte';
   import Slider from '$lib/ui/Slider.svelte';
@@ -96,7 +98,7 @@
     {#if openZones}
       <button type="button" class="target clip" onclick={openZones}><ZonesLabel {selection} /></button>
     {:else}
-      <strong class="target clip" dir="auto">{selection.title}</strong>
+      <strong class="target clip"><Line text={selection.title} between=" + " /></strong>
     {/if}
   </header>
 
@@ -121,7 +123,7 @@
               </p>
             {/if}
           {:else if now.detail}
-            <p dir="auto">{now.detail}</p>
+            <p dir={direction(now.detail)}>{now.detail}</p>
           {/if}
           {#if track}<p class="quality">{quality(track)}</p>{/if}
           {#if stream?.tuner && !now.starting}
@@ -217,7 +219,7 @@
         {/if}
         <ul>
           {#each player.zones as zone (zone.id)}
-            <li><span class="clip" dir="auto">{house.name(zone.id)}</span><ZoneVolume {zone} /></li>
+            <li><span class="clip" dir={direction(house.name(zone.id))}>{house.name(zone.id)}</span><ZoneVolume {zone} /></li>
           {/each}
         </ul>
       </div>
@@ -263,6 +265,11 @@
     line-height: var(--tap);
     font-weight: var(--bold);
     text-align: center;
+  }
+
+  /* Several names are a row of their own, which text-align doesn't move. */
+  strong.target :global(.parts) {
+    justify-content: center;
   }
 
   button.target {

@@ -4,10 +4,16 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { fakeServer, json } from '../../test/fakes';
 import { household, receiver, stream, zone } from '../../test/house';
 import { house } from '../house.svelte';
+import QueueChoice from '../../pages/queue/QueueChoice.svelte';
+import { isolated } from '../bidi';
 import { router } from '../router.svelte';
 import { selection } from '../selection.svelte';
+import EntryRow from '../zones/EntryRow.svelte';
+import ZoneRow from '../zones/ZoneRow.svelte';
+import ZonesLabel from '../zones/ZonesLabel.svelte';
 import InputGrid from './InputGrid.svelte';
 import NowPlaying from './NowPlaying.svelte';
+import PlayerBar from './PlayerBar.svelte';
 import { playerView } from './view.svelte';
 
 beforeEach(() => {
@@ -86,4 +92,75 @@ it('says why there are no inputs', () => {
   house.update({ ...household(), receivers: [receiver('a', 'RX-A6A', [zone('a.main', 'Living room')])] });
   render(InputGrid);
   expect(screen.getByText('No inputs here')).toBeInTheDocument();
+});
+
+/** The texts whose first letter decides the direction, once each. */
+const running = (container: HTMLElement) =>
+  [...new Set([...container.querySelectorAll('[dir=auto]')].map((element) => element.textContent.trim()))].sort();
+
+it('lets only a name alone run right to left, and not a sentence that starts with one', () => {
+  const [salon, kitchen] = ['\u05e1\u05dc\u05d5\u05df', '\u05de\u05d8\u05d1\u05d7'];
+  const zones = [zone('a.main', salon), zone('a.zone2', kitchen)];
+  const now = { kind: 'track' as const, title: 'One', artist: salon };
+  const error = `${isolated(salon)} doesn't answer`;
+  const show = (more: object = {}, ids = ['a.main', 'a.zone2']) => {
+    const playing = stream('s1', ['a.main', 'a.zone2'], { now, ...more });
+    house.update(household({ groups: [], receivers: [receiver('a', 'RX', [...zones, zone('a.zone3', 'Den')])], streams: [playing] }));
+    selection.set(ids);
+    return playing;
+  };
+  const queue = show();
+  const bar = render(PlayerBar, { compact: false, openZones: vi.fn() });
+  expect(running(bar.container)).toEqual(['One', salon]);
+  const list = render(QueueChoice, { stream: queue });
+  expect(running(list.container)).toEqual(['One']);
+  const label = render(ZonesLabel, { selection });
+  expect(running(label.container)).toEqual([kitchen, salon]);
+  bar.unmount();
+
+  show({ error });
+  const broken = render(PlayerBar, { compact: false, openZones: vi.fn() });
+  expect(running(broken.container)).toEqual(['One']);
+  expect(broken.container).toHaveTextContent(error);
+  broken.unmount();
+
+  show({}, ['a.main']);
+  const one = render(PlayerBar, { compact: false, openZones: vi.fn() });
+  expect(one.container.querySelector('.target strong')).toHaveAttribute('dir', 'auto');
+});
+
+it('does the same for several streams, and for zones that share a name', () => {
+  const [salon, one, two] = ['\u05e1\u05dc\u05d5\u05df', '\u05d0\u05d7\u05d3', '\u05e9\u05ea\u05d9\u05d9\u05dd'];
+  const both = [zone('a.main', salon, { streamId: 's1' }), zone('b.main', salon, { streamId: 's2' })];
+  house.update(
+    household({
+      groups: [],
+      receivers: [
+        receiver('a', 'RX', [both[0]!, zone('a.zone2', 'Den', { streamId: 's1' })]),
+        receiver('b', 'TX', [both[1]!, zone('b.zone2', 'Attic', { streamId: 's1' })]),
+        receiver('c', 'Spare', [zone('c.main', 'Porch')]),
+      ],
+      streams: [
+        stream('s1', ['a.main', 'a.zone2', 'b.zone2'], { now: { kind: 'track', title: one } }),
+        stream('s2', ['b.main'], { now: { kind: 'track', title: two } }),
+      ],
+    }),
+  );
+  selection.set(['a.main', 'b.main']);
+
+  const bar = render(PlayerBar, { compact: false, openZones: vi.fn() });
+  expect(running(bar.container)).toEqual(['2 things playing', one, two]);
+  bar.unmount();
+
+  const player = render(NowPlaying, { onclose: vi.fn() });
+  expect(running(player.container)).toEqual(['2 things playing', one, two]);
+  expect(player.container).toHaveTextContent(`${isolated(one)} \u00b7 ${isolated(two)}`);
+  player.unmount();
+
+  const den = render(ZoneRow, { zone: house.zone('a.zone2')!, selection, volume: false });
+  expect(running(den.container)).toEqual(['Den', one]);
+  expect(den.container).toHaveTextContent(`${isolated(salon)} (RX)`);
+
+  const receiverRow = render(EntryRow, { entry: house.receiverEntries[0]!, selection });
+  expect(receiverRow.container).toHaveTextContent(`${isolated(salon)} + Den`);
 });

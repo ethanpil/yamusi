@@ -1,6 +1,7 @@
 <script lang="ts">
   // The bar at the bottom. It is highlighted while zones are selected, because it controls them.
   import { tick } from 'svelte';
+  import { direction } from '$lib/bidi';
   import { house } from '$lib/house.svelte';
   import { player } from '$lib/player.svelte';
   import { selection } from '$lib/selection.svelte';
@@ -8,6 +9,7 @@
   import Cover from '$lib/ui/Cover.svelte';
   import { glyphs } from '$lib/ui/glyphs';
   import Icon from '$lib/ui/Icon.svelte';
+  import Line from '$lib/ui/Line.svelte';
   import VolumeControl from '$lib/zones/VolumeControl.svelte';
   import ZonesLabel from '$lib/zones/ZonesLabel.svelte';
   import JoinButton from './JoinButton.svelte';
@@ -44,7 +46,7 @@
     {#if !compact}
       <div class="target">
         <span>Controlling{selection.listed ? ` ${selection.listed} zones` : ''}</span>
-        <strong dir="auto">{selection.title}</strong>
+        <strong dir={direction(selection.title)}>{selection.title}</strong>
       </div>
     {/if}
     <div class="now">
@@ -52,10 +54,11 @@
         <span class="art"><Cover src={now.item?.artUrl} name={now.item?.album || now.title} pixels={52} eager /></span>
         <span class="text">
           <strong class="clip" dir="auto">{now.title}</strong>
-          <span class="clip" dir="auto" title={now.problem || undefined}>
-            {#if now.problem}<Icon d={glyphs.warning} size={14} stroke={2.2} />{/if}
-            {now.detail}
-          </span>
+          {#if now.problem}
+            <span class="clip" title={now.problem}><Icon d={glyphs.warning} size={14} stroke={2.2} /> {now.problem}</span>
+          {:else}
+            <span class="detail"><Line text={now.detail} /></span>
+          {/if}
         </span>
         <span class="visually-hidden">, open player</span>
       </button>

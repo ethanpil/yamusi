@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { cut, isolated, isolatedPath } from './bidi';
+import { cut, direction, isolated, isolatedPath } from './bidi';
 import { facts, factsIn } from './format';
 
 const hebrew = '\u05d2\u05dc\u05d9\u05dd (\u05d7\u05d9)'; // גלים (חי)
@@ -30,4 +30,18 @@ test('cuts names between characters', () => {
   expect(cut('ab', 2)).toBe('ab');
   expect(cut('a\u05d5\u05b9x', 2)).toBe('a');
   expect(cut('a\u{1f469}\u200d\u{1f680}', 4)).toBe('a');
+});
+
+test('gives only a name alone its own direction', () => {
+  for (const name of [hebrew, `TV ${arabic}`, 'Caff\u00e8', facts(hebrew)]) expect(direction(name)).toBe('auto');
+  for (const text of [`${isolated(hebrew)} is offline`, facts(hebrew, arabic)]) {
+    expect(direction(text)).toBeUndefined();
+  }
+});
+
+test('takes names apart, but not in the middle of one', () => {
+  const name = `${arabic} + ${hebrew}`;
+  const twin = `${isolated(hebrew)} (${isolated(arabic)})`;
+  expect(factsIn([name, 'Den', twin].map(isolated).join(' + '), ' + ')).toEqual([name, 'Den', isolated(twin)]);
+  expect(factsIn(`${isolated(hebrew)} is offline`, ' + ')).toEqual([`${isolated(hebrew)} is offline`]);
 });

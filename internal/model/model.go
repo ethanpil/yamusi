@@ -290,7 +290,7 @@ type Folder struct {
 // MusicFolder is a directory with music that people added to the library.
 type MusicFolder struct {
 	ID         string `json:"id"`
-	Path       string `json:"path" doc:"Full path on the server"`
+	Path       string `json:"path" doc:"Full path on the server. Each byte that isn't UTF-8 is U+FFFD and two hexadecimal digits"`
 	Name       string `json:"name"`
 	Available  bool   `json:"available" doc:"False while the folder can't be read, such as on a share that is disconnected"`
 	TrackCount int    `json:"trackCount"`

@@ -25,7 +25,7 @@
     entry.kind === 'everywhere'
       ? count(entry.zoneIds.length, 'zone')
       : entry.kind === 'receiver'
-        ? entry.zoneIds.map((id) => house.zone(id)?.name).join(' + ')
+        ? entry.zoneIds.map((id) => isolated(house.zone(id)?.name ?? '')).join(' + ')
         : house.names(entry.zoneIds),
   );
   /** More names than this are a wall of text. */

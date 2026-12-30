@@ -28,7 +28,7 @@ var vocabulary = strings.Fields(`love night day river stone blue black light dar
 	home time dream dance rain storm summer winter city street little big old new last first good bad sweet bitter
 	golden silver broken silent burning falling rising wild free lonely crazy happy sad deep high low far near
 	the a in of on with without over under
-	notte città perché l'estate אהבה לילה ночь 東京 夜の街 사랑해`)
+	notte città perché l'estate אהבה לילה הלילה לרומא ночь 東京 夜の街 사랑해`)
 
 func phrase(r *rand.Rand, n int) string {
 	parts := make([]string, n)
@@ -167,7 +167,7 @@ func scaleQueries(t *testing.T, s *Store, folderID string, n int) []scaleQuery {
 	add("folder", func() error { return second(s.Folder(ctx, leaf)) })
 	add("known files in a directory", func() error { return second(s.KnownFiles(ctx, folderID, "Love Love 1")) })
 	for _, text := range []string{"l", "lo", "love", "the love", "love night", "love n", "rock", "various", "a",
-		"blue river stone", "genre", "zzz", "the", "1", "love night day river stone blue", "estate", "\u05d0\u05d4\u05d1", "夜", "夜の", "사"} {
+		"blue river stone", "genre", "zzz", "the", "1", "love night day river stone blue", "estate", "\u05d0\u05d4\u05d1", "\u05dc\u05d9\u05dc\u05d4", "\u05e8\u05d5\u05de\u05d0", "\u05dc\u05d9 \u05e8\u05d5\u05de", "夜", "夜の", "사"} {
 		add("search/"+text, func() error { return second(s.SearchLibrary(ctx, text, 20)) })
 	}
 	return out

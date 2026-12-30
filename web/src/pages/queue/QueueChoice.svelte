@@ -1,5 +1,6 @@
 <script lang="ts">
   // A queue to choose from. Tapping it selects its zones.
+  import { direction } from '$lib/bidi';
   import type { Stream } from '$lib/api/types';
   import { house, titleOf } from '$lib/house.svelte';
   import { selection } from '$lib/selection.svelte';
@@ -17,7 +18,7 @@
 <button type="button" onclick={() => selection.set(zoneIds)}>
   <Cover src={stream.now.artUrl} name={stream.now.album || stream.now.title || ''} pixels={52} />
   <span>
-    <strong dir="auto">{house.title(zoneIds)}</strong>
+    <strong dir={direction(house.title(zoneIds))}>{house.title(zoneIds)}</strong>
     <span class="clip" dir="auto">{titleOf(stream.now)}</span>
   </span>
 </button>

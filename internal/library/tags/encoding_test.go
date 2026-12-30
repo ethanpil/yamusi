@@ -6,11 +6,13 @@ import (
 	"image/color"
 	"log/slog"
 	"path/filepath"
+	"slices"
 	"testing"
 	"unicode/utf16"
 
 	"golang.org/x/text/encoding/charmap"
 
+	"github.com/ethanpil/yamusi/internal/charset"
 	"github.com/ethanpil/yamusi/internal/library/audiotest"
 )
 
@@ -115,8 +117,10 @@ func TestEncodingsOfTags(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got.Title != c.title || got.Artist != c.artist || got.Album != c.album {
-				t.Errorf("got %q by %q on %q, want %q by %q on %q", got.Title, got.Artist, got.Album, c.title, c.artist, c.album)
+			texts := []string{got.Title, got.Artist, got.Album}
+			charset.Repair([][]string{texts}) // As the store does.
+			if want := []string{c.title, c.artist, c.album}; !slices.Equal(texts, want) {
+				t.Errorf("got %q, want %q", texts, want)
 			}
 		})
 	}

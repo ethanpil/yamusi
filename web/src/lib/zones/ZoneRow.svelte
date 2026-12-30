@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { isolated } from '$lib/bidi';
+  import { direction, isolated } from '$lib/bidi';
   import type { Zone } from '$lib/api/types';
   import { house } from '$lib/house.svelte';
   import type { Selection } from '$lib/selection.svelte';
@@ -40,7 +40,7 @@
     >
       <strong dir="auto">{zone.name}</strong>
       <span class="says" title={says.map((part, i) => (i % 2 ? isolated(part) : part)).join('')}>
-        {#each says as part, i (i)}{#if i % 2}<span class="clip" dir="auto">{part}</span>{:else}{part}{/if}{/each}
+        {#each says as part, i (i)}{#if i % 2}<span class="clip" dir={direction(part)}>{part}</span>{:else}{part}{/if}{/each}
       </span>
     </button>
     {#if on && onsound && zone.soundVersion}

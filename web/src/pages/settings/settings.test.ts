@@ -8,6 +8,7 @@ import { fakeServer, json } from '../../test/fakes';
 import { household } from '../../test/house';
 import { ago } from './ago';
 import FolderDialog from './FolderDialog.svelte';
+import MusicFolders from './MusicFolders.svelte';
 import { nameOf, parentOf } from './paths';
 import { scanText } from './scan';
 import Settings from './Settings.svelte';
@@ -66,6 +67,23 @@ it('sends only the settings that changed, so that quick changes add up', async (
   screen.getByRole('switch', { name: 'Search radio stations' }).click();
   await vi.waitFor(() => expect(patch).toHaveBeenCalledTimes(2));
   expect(patch.mock.calls.map(([body]) => body)).toEqual([{ onlineArt: true }, { radioSearch: false }]);
+});
+
+it('keeps joined names in order, and shows old folder names as text', async () => {
+  const [salon, music] = ['\u05e1\u05dc\u05d5\u05df', '\u05e9\u05d9\u05e8\u05d9\u05dd'];
+  house.update(household({ groups: [salon, 'Cooking'].map((name) => ({ id: name, name, icon: 'Kitchen', zoneIds: [] })) }));
+  const source = {
+    id: '1', name: music, path: '/srv/\ufffdf9', readablePath: `/srv/${music}`, available: true, trackCount: 1,
+  };
+  fakeServer({
+    'GET /api/v1/tokens': () => json(200, { items: [{ id: '1', name: salon }, { id: '2', name: 'Lights' }] }),
+    'GET /api/v1/library/sources': () => json(200, { items: [source] }),
+  });
+  render(Settings);
+  expect(await screen.findByText(`\u2068${salon}\u2069, Cooking`)).toBeVisible();
+  expect(await screen.findByText(`\u2068${salon}\u2069, Lights`)).toBeVisible();
+  render(MusicFolders);
+  expect(await screen.findByText(new RegExp(`/srv/\u2068${music}`))).toBeVisible();
 });
 
 describe('the group form', () => {
@@ -132,7 +150,7 @@ describe('ZoneSettings', () => {
 
 describe('FolderDialog', () => {
   it('opens a typed path before it uses it', async () => {
-    const folders = vi.fn(() => json(200, { path: '/srv', parent: '/', directories: [] }));
+    const folders = vi.fn(() => json(200, { path: '/srv', name: 'srv', parent: '/', directories: [] }));
     fakeServer({ 'GET /api/v1/library/directories': folders });
     const onsave = vi.fn(async () => {});
     const onclose = vi.fn();
@@ -145,6 +163,21 @@ describe('FolderDialog', () => {
     await press('Use srv');
     expect(onsave).toHaveBeenCalledWith('/srv');
     await vi.waitFor(() => expect(onclose).toHaveBeenCalled());
+  });
+
+  it('uses the right one of two folders whose names look alike', async () => {
+    const paths = ['/srv/\ufffde9', '/srv/\ufffde8'];
+    const answers = [
+      { path: '/srv', name: 'srv', parent: '/', directories: paths.map((path) => ({ name: '\u00e9', path })) },
+      { path: paths[1], name: '\u00e9', parent: '/srv', directories: [] },
+    ];
+    const asked = fakeServer({ 'GET /api/v1/library/directories': () => json(200, answers.shift()) });
+    const onsave = vi.fn(async () => {});
+    render(FolderDialog, { title: 'Add folder', onsave, onclose() {} });
+    await userEvent.click((await screen.findAllByRole('button', { name: '\u00e9' }))[1]!);
+    await press('Use \u00e9');
+    expect(new URL(asked.mock.lastCall![0].url).searchParams.get('path')).toBe(paths[1]);
+    expect(onsave).toHaveBeenCalledWith(paths[1]);
   });
 
   it('uses a folder whose name ends with a space', async () => {

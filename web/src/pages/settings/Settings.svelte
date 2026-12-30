@@ -62,7 +62,7 @@
     href="/settings/groups"
     icon={drawings.groups}
     title="Groups"
-    detail={house.groups.map((group) => group.name).join(', ')}
+    detail={house.groups.map((group) => isolated(group.name)).join(', ')}
   />
   <Row
     href="/settings/folders"
@@ -81,7 +81,7 @@
     href="/settings/tokens"
     icon={drawings.key}
     title="API tokens"
-    detail={tokens.data?.items.map((token) => token.name).join(', ')}
+    detail={tokens.data?.items.map((token) => isolated(token.name)).join(', ')}
   />
 </Section>
 

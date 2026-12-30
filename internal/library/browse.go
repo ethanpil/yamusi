@@ -8,10 +8,13 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"golang.org/x/text/unicode/norm"
 
@@ -31,12 +34,13 @@ var errOffLimits = fmt.Errorf("%w: this folder can't hold music. Choose another 
 // Directory is a directory on the server.
 type Directory struct {
 	Name string `json:"name"`
-	Path string `json:"path"`
+	Path string `json:"path" doc:"Full path, to send back as it is"`
 }
 
 // DirectoryList is what someone who picks a folder sees.
 type DirectoryList struct {
 	Path string `json:"path" doc:"Full path, or empty for the list of drives on Windows"`
+	Name string `json:"name" doc:"The directory's name to show. Empty at the top"`
 	// Parent is missing at the top.
 	Parent      *string     `json:"parent,omitempty" doc:"Path of the directory above"`
 	Directories []Directory `json:"directories"`
@@ -66,12 +70,46 @@ func (s *Service) Browse(ctx context.Context, path string) (DirectoryList, error
 	default:
 		return DirectoryList{}, fmt.Errorf("%w: %w", store.ErrInvalid, folderProblem(path, err))
 	}
-	return DirectoryList{Path: path, Parent: parentOf(path), Directories: dirs}, nil
+	list := DirectoryList{Path: path, Parent: parentOf(path), Directories: dirs}
+	if filepath.Dir(path) != path {
+		list.Name = store.ReadableName(filepath.Base(path))
+	}
+	return list, nil
 }
 
-// onDisk returns a path as the disk has it. People can type accents in another way than the disk, and
-// names that aren't UTF-8 come back from clients with U+FFFD in them, because JSON can't hold them. A path
-// that isn't there stays as it is.
+// PathText returns a path as clients get it. JSON has only UTF-8, so each other byte becomes U+FFFD and
+// two hexadecimal digits. Different paths stay different, and PathOf turns them back.
+func PathText(path string) string {
+	if utf8.ValidString(path) && !strings.ContainsRune(path, utf8.RuneError) {
+		return path
+	}
+	var b strings.Builder
+	for i, r := range path {
+		if r != utf8.RuneError {
+			b.WriteRune(r)
+			continue
+		}
+		// One byte, or the three of a real U+FFFD, or PathOf could mistake that for a sign of its own.
+		_, size := utf8.DecodeRuneInString(path[i:])
+		for _, c := range []byte(path[i : i+size]) {
+			fmt.Fprintf(&b, "%c%02x", utf8.RuneError, c)
+		}
+	}
+	return b.String()
+}
+
+var pathByte = regexp.MustCompile("\uFFFD[89a-f][0-9a-f]")
+
+// PathOf returns the path that a client means.
+func PathOf(text string) string {
+	return pathByte.ReplaceAllStringFunc(text, func(sign string) string {
+		c, _ := strconv.ParseUint(sign[len(sign)-2:], 16, 8) // The pattern allows only such digits.
+		return string([]byte{byte(c)})
+	})
+}
+
+// onDisk returns a path as the disk has it, because people can type accents in another way. A path that
+// isn't there stays as it is.
 func (s *Service) onDisk(ctx context.Context, path string) string {
 	found, err := deadline.Do(ctx, rootLimit, func() (string, error) { return spelledAsOnDisk(path), nil })
 	if err != nil {
@@ -98,14 +136,12 @@ func spelledAsOnDisk(path string) string {
 		if entry.Name() == name {
 			return filepath.Join(dir, name)
 		}
-		if found == name && asInJSON(entry.Name()) == asInJSON(name) {
+		if found == name && norm.NFC.String(entry.Name()) == norm.NFC.String(name) {
 			found = entry.Name()
 		}
 	}
 	return filepath.Join(dir, found)
 }
-
-func asInJSON(name string) string { return norm.NFC.String(string([]rune(name))) }
 
 func parentOf(path string) *string {
 	parent := filepath.Dir(path)
