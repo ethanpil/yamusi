@@ -58,7 +58,7 @@ newest() {
   [[ $last == "v$version" ]]
 }
 
-# A fix for an old version must not take over the tags of newer ones.
+# A lower version than the last must not take over the tags of newer ones.
 tags() {
   local version=$1
   echo "$version"
@@ -131,6 +131,7 @@ taglib_source() {
   [[ -d $module ]] || fail "can't find the source code of go-taglib"
   cp -R "$module" "$work/$name"
   chmod -R u+w "$work/$name"
+  chmod +x "$work/$name"/build/*.sh # Go stores modules without this, and people run them.
   mkdir -p "$work/$name/taglib"
   tar --extract --file="$work/taglib.tar.gz" --directory="$work/$name/taglib" --strip-components=1
   pack "$name" tar.gz

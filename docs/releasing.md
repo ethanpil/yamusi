@@ -56,8 +56,8 @@ the workflow again from the start.
 | `SHA256SUMS` | Release |
 | Docker image for linux/amd64, linux/arm64, and linux/arm/v7, with provenance | `ghcr.io/ethanpil/yamusi` |
 
-The image gets the tags `0.0.1`, `0.0`, and `latest`. A fix for an older version leaves the tags of
-newer versions alone.
+The image gets the tags `0.0.1`, `0.0`, and `latest`. Releases come only from
+the default branch, so fixes go into the next version, and not into an older one.
 
 ## After changing dependencies
 
