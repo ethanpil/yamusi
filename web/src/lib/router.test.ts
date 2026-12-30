@@ -73,6 +73,16 @@ describe('Router', () => {
     await expect.poll(() => router.path).toBe('/one');
   });
 
+  it('counts when someone goes somewhere, also to the page on the screen', async () => {
+    router.go('/one');
+    router.go('/one');
+    expect(router.visits).toBe(2);
+    router.go('/one?q=a', { replace: true }); // Only the page changed its address.
+    expect(router.visits).toBe(2);
+    history.back();
+    await expect.poll(() => router.visits).toBe(3);
+  });
+
   it('adds nothing to the history for the page on the screen', () => {
     router.go('/one?q=a');
     const { length } = history;

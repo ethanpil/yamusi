@@ -1,7 +1,6 @@
 <script lang="ts">
   import { api, call } from '$lib/api/client';
   import type { Station } from '$lib/api/types';
-  import { questions } from '$lib/questions.svelte';
   import { resource } from '$lib/resource.svelte';
   import { router } from '$lib/router.svelte';
   import { deleteStation } from '$lib/stations';
@@ -18,15 +17,6 @@
   /** What the dialog changes, or "new". */
   let editing = $state.raw<Station | 'new' | null>(null);
   let sorting = $state(false);
-
-  async function remove(station: Station) {
-    const answer = await questions.ask({
-      title: `Delete ${station.name}?`,
-      body: "This can't be undone.",
-      options: [{ id: 'delete', label: 'Delete station' }],
-    });
-    if (answer) await deleteStation(station.id);
-  }
 </script>
 
 {#snippet add()}
@@ -63,7 +53,7 @@
                 {station}
                 items={[
                   { label: 'Edit', run: () => (editing = station) },
-                  { label: 'Delete station', run: () => void remove(station), danger: true },
+                  { label: 'Delete station', run: () => void deleteStation(station), danger: true },
                 ]}
               />
             </li>

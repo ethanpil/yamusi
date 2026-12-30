@@ -58,6 +58,54 @@ describe('the search', () => {
     expect(finder.items).toHaveLength(1);
   });
 
+  describe('while a new text waits for its answer', () => {
+    /** Finds "ja" with a next page, and then answers only when the test says so. Aborts work as in browsers. */
+    async function setUp() {
+      fakeServer({ 'GET /api/v1/stations/search': () => json(200, { items: [found('1')], more: true }) });
+      const finder = new StationFinder();
+      finder.find({ ...wanted, q: 'ja' });
+      await vi.waitFor(() => expect(finder.items).toHaveLength(1));
+      const asked: string[] = [];
+      vi.stubGlobal(
+        'fetch',
+        (request: Request) =>
+          new Promise((_, reject) => {
+            const query = new URL(request.url).searchParams;
+            asked.push(`${query.get('q')} ${query.get('offset')}`);
+            request.signal.addEventListener('abort', () => reject(new DOMException('', 'AbortError')));
+          }),
+      );
+      return { finder, asked };
+    }
+
+    it('says so, also when it ended another request', async () => {
+      const { finder, asked } = await setUp();
+      finder.find({ ...wanted, q: 'jaz' });
+      await vi.waitFor(() => expect(asked).toEqual(['jaz 0']));
+      finder.find({ ...wanted, q: 'jazz' });
+      await vi.waitFor(() => expect(finder.slow).toBe(true), 2000);
+      // Still true after the next text, because the stations are even older then.
+      finder.find({ ...wanted, q: 'jazzy' });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(finder.slow).toBe(true);
+      finder.leave();
+    });
+
+    it("doesn't add its next page to the old stations", async () => {
+      const { finder, asked } = await setUp();
+      void finder.add();
+      await vi.waitFor(() => expect(asked).toEqual(['ja 50']));
+      expect(finder.adding).toBe(true);
+      finder.find({ ...wanted, q: 'jazz' });
+      expect(finder.adding).toBe(false);
+      void finder.add();
+      await vi.waitFor(() => expect(asked).toHaveLength(2));
+      expect(asked).toEqual(['ja 50', 'jazz 0']);
+      expect(finder.adding).toBe(false);
+      finder.leave();
+    });
+  });
+
   it('ignores the answer to an older text', async () => {
     const answers: ((response: Response) => void)[] = [];
     vi.stubGlobal('fetch', () => new Promise((resolve) => answers.push(resolve)));

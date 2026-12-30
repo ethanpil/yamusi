@@ -27,6 +27,8 @@ export class StationFinder {
   adding = $state(false);
 
   #wanted: Wanted | null = null;
+  /** The items don't belong to what is wanted now, so the next page of it doesn't fit. */
+  #outdated = true;
   /** How many the server went through. It leaves out broken entries, so items can be fewer. */
   #offset = 0;
   #timer: ReturnType<typeof setTimeout> | undefined;
@@ -39,6 +41,7 @@ export class StationFinder {
     if (old && old.q === q && old.country === wanted.country && old.tag === wanted.tag) return;
     const typed = !!old && old.q !== q;
     this.#wanted = { ...wanted, q };
+    this.#outdated = true;
     this.leave();
     this.#timer = setTimeout(this.load, typed ? pauseMs : 0);
     this.#patience = setTimeout(() => (this.slow = true), patienceMs);
@@ -48,16 +51,19 @@ export class StationFinder {
     clearTimeout(this.#timer);
     clearTimeout(this.#patience);
     this.#request?.abort();
+    this.adding = false;
   }
 
   load = async (): Promise<void> => {
     this.#offset = 0;
-    await this.#ask((items) => (this.items = items));
+    await this.#ask((items) => {
+      this.items = items;
+      this.#outdated = false;
+    });
   };
 
   add = async (): Promise<void> => {
-    if (this.adding || !this.more) return;
-    this.adding = true;
+    if (this.adding || this.#outdated || !this.more) return;
     await this.#ask((items) => {
       const known = new Set(this.items?.map((station) => station.id));
       this.items = [...(this.items ?? []), ...items.filter((station) => !known.has(station.id))];
@@ -68,6 +74,7 @@ export class StationFinder {
     if (!this.#wanted) return;
     this.#request?.abort();
     const { signal } = (this.#request = new AbortController());
+    this.adding = adding;
     const { q, country, tag } = this.#wanted;
     const query = {
       q: q || undefined,
@@ -91,7 +98,8 @@ export class StationFinder {
       if (adding) toasts.error(error);
       else this.problem = (error as Error).message;
     } finally {
-      if (this.#request?.signal === signal) {
+      // What aborted it goes on, with a patience of its own.
+      if (!signal.aborted) {
         this.adding = false;
         clearTimeout(this.#patience);
         this.slow = false;

@@ -5,8 +5,36 @@ import { fakeServer, json } from '../../test/fakes';
 import { household, stream } from '../../test/house';
 import { house } from '$lib/house.svelte';
 import { selection } from '$lib/selection.svelte';
-import { QueueList } from './queueList.svelte';
+import { QueueList, queueOf as queueList } from './queueList.svelte';
 import QueueView from './QueueView.svelte';
+
+/** A server with a queue of 300 songs, named after their places. */
+function longQueue(streamId: string) {
+  const queue = {
+    ids: Array.from({ length: 300 }, (_, i) => `${i}`),
+    version: 1,
+    move(from: number, to: number) {
+      this.ids.splice(to, 0, ...this.ids.splice(from, 1));
+      this.version++;
+    },
+  };
+  const sent: { entryId: string; before?: string }[] = [];
+  vi.stubGlobal('fetch', async (request: Request) => {
+    const { pathname, searchParams: query } = new URL(request.url);
+    if (pathname === `/api/v1/streams/${streamId}/queue/move`) {
+      sent.push(await request.json());
+      return new Response(null, { status: 204 });
+    }
+    const offset = Number(query.get('offset'));
+    const items = queue.ids.slice(offset, offset + Number(query.get('limit')));
+    return json(200, {
+      items: items.map((id) => ({ id, track: { id, title: id, artist: '' } })),
+      total: queue.ids.length,
+      info: { version: queue.version },
+    });
+  });
+  return Object.assign(queue, { sent });
+}
 
 describe('QueueList', () => {
   /** A server with the queue "abcde", and a list that has loaded it. */
@@ -44,6 +72,51 @@ describe('QueueList', () => {
     answer(true);
     await sent;
     expect(shown()).toBe('bcade');
+  });
+
+  describe('with some of its pages', () => {
+    /** A queue of 300 songs, named after their places, with the pages 0 and 2 loaded. */
+    async function setUp() {
+      const queue = longQueue('long');
+      const list = new QueueList('long');
+      list.need(0, 0);
+      await vi.waitFor(() => expect(list.total).toBe(300));
+      list.need(200, 299);
+      await vi.waitFor(() => expect(list.at(250)?.id).toBe('250'));
+      return { queue, list };
+    }
+
+    it('finds the place for a song that moves up to a page that is not loaded', async () => {
+      const { list } = await setUp();
+      let before: string | undefined;
+      await list.move({ from: 250, to: 150 }, 1, async () => {
+        before = await list.idAt(150);
+        return true;
+      });
+      expect(list.at(150)?.id).toBe('250');
+      expect(before).toBe('150');
+    });
+
+    it('shows no wrong song when only one page has a move', async () => {
+      const { queue, list } = await setUp();
+      const move = (from: number, to: number) =>
+        list.move({ from, to }, queue.version, async () => {
+          queue.move(from, to);
+          list.reload();
+          list.need(200, 299);
+          await vi.waitFor(() => expect(list.at(299)?.version).toBe(queue.version));
+          return true;
+        });
+      await move(250, 150);
+      expect(list.at(250)?.id).toBe('249');
+      expect(list.at(150)?.id).toBe('250');
+      await move(50, 260);
+      expect(list.at(260)?.id).toBe('50');
+      expect(list.at(149)?.id).toBe('250');
+      expect(list.at(199)).toBeUndefined(); // It was at 200, but that page has the move already.
+      list.need(100, 299);
+      await vi.waitFor(() => expect(list.at(199)?.id).toBe('199'));
+    });
   });
 
   it('sends moves one after another', async () => {
@@ -154,5 +227,23 @@ describe('QueueView', () => {
     await fireEvent.click(screen.getByRole('menuitem', { name: 'Move down' }));
     await vi.waitFor(() => expect(move).toHaveBeenCalled());
     expect(move.mock.calls[0]?.[0]).toMatchObject({ entryId: 'b', before: 'a' });
+  });
+
+  it('asks the server for a place off the screen, because others may have changed it', async () => {
+    const queue = longQueue('far');
+    const music = (index: number, version: number) =>
+      stream('far', ['a.main'], { queue: { ...queueOf(version), length: 300, index } });
+    const { rerender } = render(QueueView, { stream: music(150, 1) });
+    await screen.findByRole('button', { name: 'Move 2' });
+    const list = queueList(music(150, 1));
+    list.need(0, 199);
+    await vi.waitFor(() => expect(list.at(151)?.id).toBe('151'));
+    queue.move(5, 299);
+    await rerender({ stream: music(149, queue.version) });
+    await vi.waitFor(() => expect(list.at(0)?.version).toBe(queue.version));
+    await fireEvent.click(screen.getByRole('button', { name: 'More for 2' }));
+    await fireEvent.click(screen.getByRole('menuitem', { name: 'Play next' }));
+    await vi.waitFor(() => expect(queue.sent).toHaveLength(1));
+    expect(queue.sent[0]).toMatchObject({ entryId: '2', before: '151' });
   });
 });

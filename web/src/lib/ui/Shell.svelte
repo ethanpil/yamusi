@@ -43,14 +43,15 @@
 
   // Keep in step with the media queries below and in app.css.
   const wide = new MediaQuery('min-width: 1000px');
-  let sheetOpen = $state(false);
+  /** When the zones were opened. Going to a page closes them, because they would cover it. */
+  let sheetVisit = $state<number | null>(null);
   let main = $state<HTMLElement>();
 
   const links = $derived(nav.filter((item) => wide.current || !item.more));
   const more = $derived(nav.filter((item) => !wide.current && item.more));
 
   // The layout can grow while the sheet is open, such as when a tablet turns.
-  const showSheet = $derived(sheetOpen && !wide.current);
+  const showSheet = $derived(sheetVisit === router.visits && !wide.current);
 
   // A new page starts at the top, and Back returns to where the person was. Keyboards and screen
   // readers continue from there.
@@ -59,7 +60,6 @@
     if (shownPath && shownPath !== path && main) {
       scrollTo(main, router.scrolled);
       main.focus({ preventScroll: true });
-      sheetOpen = false; // It would cover the new page.
     } else if (!shownPath && main && router.scrolled) {
       scrollTo(main, router.scrolled); // After a reload or a new sign-in.
     }
@@ -123,13 +123,13 @@
   <ToastList {toasts} />
   {#if player}
     <section class="player" aria-label="Player">
-      {@render player({ compact: !wide.current, openZones: () => (sheetOpen = true) })}
+      {@render player({ compact: !wide.current, openZones: () => (sheetVisit = router.visits) })}
     </section>
   {/if}
 </div>
 
 {#if zones}
-  <Sheet open={showSheet} title="Zones" tall {hint} onclose={() => (sheetOpen = false)}>
+  <Sheet open={showSheet} title="Zones" tall {hint} onclose={() => (sheetVisit = null)}>
     {@render zones()}
   </Sheet>
 {/if}

@@ -3,6 +3,7 @@ import { actions } from './actions.svelte';
 import { api, call } from './api/client';
 import type { Stream } from './api/types';
 import { player } from './player.svelte';
+import { questions } from './questions.svelte';
 import { toasts } from './toasts.svelte';
 
 /** A saved station or a search result. */
@@ -37,7 +38,14 @@ export function saveStation(foundId: string): Promise<boolean> {
   return send(call(api.POST('/api/v1/stations', { body: { foundId } })));
 }
 
-export function deleteStation(id: string): Promise<boolean> {
+/** Asks first, because the name and the place that people gave it are lost. */
+export async function deleteStation({ id, name }: { id: string; name: string }): Promise<boolean> {
+  const answer = await questions.ask({
+    title: `Delete ${name}?`,
+    body: "This can't be undone.",
+    options: [{ id: 'delete', label: 'Delete station' }],
+  });
+  if (!answer) return false;
   return send(call(api.DELETE('/api/v1/stations/{id}', { params: { path: { id } } })));
 }
 

@@ -1,10 +1,11 @@
 import { render, screen, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { createRawSnippet } from 'svelte';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { viewport } from '../../test/setup';
 import { html } from '../../test/snippets';
 import { Toasts } from '../toasts.svelte';
+import { router } from '../router.svelte';
 import Shell, { type PlayerSlot } from './Shell.svelte';
 
 const player = createRawSnippet<[PlayerSlot]>((slot) => ({
@@ -44,6 +45,15 @@ describe('Shell', () => {
     expect(within(sheet).getByText('Kitchen')).toBeVisible();
     await userEvent.click(within(sheet).getByRole('button', { name: 'Done' }));
     expect(screen.queryByText('Kitchen')).toBeNull();
+  });
+
+  it('closes the zones when something in them leads to a page, also to the one behind them', async () => {
+    viewport.width = 390;
+    router.go('/settings/receivers');
+    show('/settings/receivers');
+    await userEvent.click(screen.getByText('Choose zones'));
+    router.go('/settings/receivers');
+    await vi.waitFor(() => expect(screen.queryByRole('dialog', { name: 'Zones' })).toBeNull());
   });
 
   it('marks the current page, including the pages below it', () => {

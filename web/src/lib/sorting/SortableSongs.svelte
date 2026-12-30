@@ -111,7 +111,8 @@
     const row = list.at(from);
     if (!row || row.id !== id || from === to || to < 0 || to >= (list.total ?? 0)) return;
     const next = to > from ? to + 1 : to;
-    const before = list.at(next)?.id;
+    // Pages that aren't on the screen don't follow what others change, so the server knows better.
+    const before = list.isNear(next) ? list.at(next)?.id : undefined;
     said = `${row.track.title}: ${to + 1} of ${list.total}`;
     await list.move({ from, to }, version, async () => {
       try {

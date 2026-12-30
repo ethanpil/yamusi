@@ -11,7 +11,7 @@
   import { inputIcon } from './inputs';
   import { playedBy, sameBand, type ReceiverPreset, type TunerPreset } from './presets';
   import { tunedTo } from './tuner';
-  import StorePreset from './StorePreset.svelte';
+  import StorePreset, { type Source } from './StorePreset.svelte';
   import Tile from './Tile.svelte';
   import Tiles from './Tiles.svelte';
 
@@ -42,7 +42,6 @@
 
   const radio = $derived(hasTuner ? playedBy(id, 'tuner') : undefined);
   const other = $derived(hasNetwork ? playedBy(id, 'network') : undefined);
-  let saving = $state<'tuner' | 'network' | null>(null);
 
   const stations = $derived(tuned.data?.presets ?? []);
   const items = $derived(stored.data?.items ?? []);
@@ -52,6 +51,40 @@
     return !!now && !now.searching && !!(now.frequency || now.tuned) && !!tuned.data?.presetCount;
   });
   const canSaveOther = $derived(!!other && !!stored.data?.count);
+
+  /** What could be saved. The tuner and the network can play at the same time, in different zones. */
+  const sources = $derived.by(() => {
+    const found: (Source & { stream: Stream; ready: boolean })[] = [];
+    if (radio?.tuner && tuned.data) {
+      const { band } = radio.tuner;
+      found.push({
+        id: 'tuner',
+        title: radio.now.title,
+        count: tuned.data.presetCount,
+        taken: stations.filter((preset) => sameBand(preset, band)),
+        stream: radio,
+        ready: canSaveRadio,
+      });
+    }
+    if (other && stored.data) {
+      const { title } = other.now;
+      found.push({ id: 'network', title, count: stored.data.count, taken: items, stream: other, ready: canSaveOther });
+    }
+    return found;
+  });
+  /** What the selected zones hear. If they hear neither, everything that plays. */
+  const offered = $derived.by(() => {
+    const isMine = (stream?: Stream) => !!stream?.zoneIds.some((id) => selection.has(id));
+    const any = isMine(radio) || isMine(other);
+    return sources.filter(({ stream, ready }) => ready && (!any || isMine(stream)));
+  });
+  /** The IDs of the sources in the dialog. They stay the same while it's open. */
+  let saving = $state.raw<string[]>([]);
+  const chosen = $derived(sources.filter(({ id }) => saving.includes(id)));
+  // One of them stopped. The dialog must not come back by itself when it plays again.
+  $effect(() => {
+    if (chosen.length < saving.length) saving = [];
+  });
 
   function heard(stream: Stream | undefined): stream is Stream {
     return !!stream && selection.ids.length > 0 && selection.ids.every((id) => stream.zoneIds.includes(id));
@@ -79,8 +112,8 @@
       {#if tuner && network}
         <Button onclick={() => router.go(`/radio/tuner?receiver=${encodeURIComponent(id)}`)}>Open tuner</Button>
       {/if}
-      {#if canSaveRadio || canSaveOther}
-        <Button onclick={() => (saving = canSaveRadio ? 'tuner' : 'network')}>Save preset</Button>
+      {#if offered.length}
+        <Button onclick={() => (saving = offered.map(({ id }) => id))}>Save preset</Button>
       {/if}
     </div>
   </header>
@@ -110,25 +143,8 @@
   </Tiles>
 {/if}
 
-{#if saving === 'tuner' && radio?.tuner && tuned.data}
-  {const { band } = $derived(radio.tuner)}
-  <StorePreset
-    {receiverId}
-    source="tuner"
-    title={radio.now.title}
-    count={tuned.data.presetCount}
-    taken={stations.filter((preset) => sameBand(preset, band))}
-    onclose={() => (saving = null)}
-  />
-{:else if saving === 'network' && other && stored.data}
-  <StorePreset
-    {receiverId}
-    source="network"
-    title={other.now.title}
-    count={stored.data.count}
-    taken={items}
-    onclose={() => (saving = null)}
-  />
+{#if saving.length && chosen.length === saving.length}
+  <StorePreset {receiverId} sources={chosen} onclose={() => (saving = [])} />
 {/if}
 
 <style>

@@ -22,6 +22,8 @@ const nearby = 1000;
 
 interface Move extends Shift {
   number: number;
+  /** What moves, if it was loaded. */
+  row: MovableRow | undefined;
   /** The version that the list gets by this move, if nobody else changes it. */
   version: number;
 }
@@ -49,14 +51,23 @@ export class MovableList extends Paged<MovableRow> {
     this.#loadRows = load;
   }
 
+  /**
+   * Pages load one by one, so some have a move already and others don't. A page only tells what is at a
+   * place if it has exactly the moves that the place is counted with. So this goes back move by move
+   * until one fits. Undefined if none does.
+   */
   override at(index: number): MovableRow | undefined {
-    const row = super.at(index);
     let from = index;
+    let undone: Move | undefined;
     for (const move of this.#moves.toReversed()) {
-      const included = row && (row.settled >= move.number || row.version >= move.version);
-      if (!included) from = origin(from, move);
+      const row = super.at(from);
+      if (row && has(row, move) && !(undone && has(row, undone))) return row;
+      if (from === move.to && move.row) return move.row;
+      from = origin(from, move);
+      undone = move;
     }
-    return super.at(from);
+    const row = super.at(from);
+    return row && undone && has(row, undone) ? undefined : row;
   }
 
   /** Where a row is now, looking around the place where it was. -1 if it's gone. */
@@ -68,10 +79,12 @@ export class MovableList extends Paged<MovableRow> {
     return -1;
   }
 
-  /** The ID of the entry at a place, also if that page isn't loaded, such as below the screen. */
+  /**
+   * The ID of the entry at a place on the server. While a move is sent, the server has all moves before
+   * it, but at() shows it already, so the moved row itself can be at that place there.
+   */
   async idAt(index: number): Promise<string | undefined> {
-    const known = this.at(index)?.id;
-    return known ?? (await this.#loadRows({ offset: index, limit: 1 })).items[0]?.id;
+    return (await this.#loadRows({ offset: index, limit: 1 })).items[0]?.id;
   }
 
   /** Where a row is after our moves that this version doesn't have yet. */
@@ -91,7 +104,8 @@ export class MovableList extends Paged<MovableRow> {
     const number = ++this.#sent;
     const last = Math.max(version, this.version);
     // Old moves stay for a while, because pages can be older than what the live state says.
-    this.#moves = [...this.#moves, { ...shift, number, version: last + 1 }].slice(-maxMoves);
+    const move = { ...shift, number, row: this.at(shift.from), version: last + 1 };
+    this.#moves = [...this.#moves, move].slice(-maxMoves);
     const done = this.#sending.then(send);
     this.#sending = done;
     if (!(await done)) this.#undo(number);
@@ -104,4 +118,9 @@ export class MovableList extends Paged<MovableRow> {
       .filter((move) => move.number > number)
       .map((move) => ({ ...move, version: move.version - 1 }));
   }
+}
+
+/** Whether the page of this row has the move already, and so all moves before it. */
+function has(row: MovableRow, move: Move): boolean {
+  return row.settled >= move.number || row.version >= move.version;
 }

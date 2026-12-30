@@ -8,6 +8,7 @@ import { router } from '../router.svelte';
 import { selection } from '../selection.svelte';
 import InputGrid from './InputGrid.svelte';
 import NowPlaying from './NowPlaying.svelte';
+import { playerView } from './view.svelte';
 
 beforeEach(() => {
   const now = { kind: 'track' as const, title: 'One', artist: 'Ann', album: 'X', albumId: '5', trackId: '1' };
@@ -25,13 +26,29 @@ it.each([
   const stop = router.start();
   router.go(path);
   const { length } = history;
-  const onclose = vi.fn();
-  render(NowPlaying, { onclose });
+  playerView.open = true;
+  render(NowPlaying, { onclose: vi.fn() });
   await userEvent.click(await screen.findByRole(role, { name }));
-  expect(onclose).toHaveBeenCalledOnce();
+  expect(playerView.open).toBe(false);
   expect(router.path).toBe(path);
   expect(history.length).toBe(length);
   stop();
+});
+
+it('closes with Open tuner in the inputs, also on that page', async () => {
+  const inputs = [{ id: 'tuner', name: 'Tuner', network: false, linkable: false }, { id: 'net_radio', name: 'Net Radio', network: true, linkable: true }];
+  const main = zone('a.main', 'Living room', { inputs });
+  house.update(household({ receivers: [receiver('a', 'RX-A6A', [main])], streams: [] }));
+  fakeServer({
+    'GET /api/v1/receivers/a/tuner': () => json(200, { bands: [], presets: [], presetCount: 40 }),
+    'GET /api/v1/receivers/a/presets': () => json(200, { items: [], count: 40 }),
+  });
+  router.go('/radio/tuner?receiver=a');
+  playerView.open = true;
+  render(NowPlaying, { onclose: vi.fn() });
+  await userEvent.click(screen.getByRole('button', { name: 'Inputs' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Open tuner' }));
+  expect(playerView.open).toBe(false);
 });
 
 it('sends shuffle and repeat to receivers that play by themselves', async () => {

@@ -46,6 +46,12 @@ export class Paged<T> {
     return this.#pages.get(Math.floor(index / pageSize))?.items[index % pageSize];
   }
 
+  /** Whether this position is on the screen or near it. Pages elsewhere can be out of date. */
+  isNear(index: number): boolean {
+    const page = Math.floor(index / pageSize);
+    return page >= this.#needed.first && page <= this.#needed.end;
+  }
+
   /** Loads what is missing between two positions, both included. */
   need(from: number, to: number): void {
     const last = Math.max(0, (this.total ?? 1) - 1);

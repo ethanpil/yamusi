@@ -8,6 +8,11 @@ export type Params = Record<string, string>;
 export class Router {
   path = $state(location.pathname);
   search = $state(location.search);
+  /**
+   * Goes up when someone goes somewhere, also to the page that is on the screen already. What covers
+   * the page is open only as long as this stays the same.
+   */
+  visits = $state(0);
 
   /** How far each visited page was scrolled, by the ID of its history entry. */
   #scrolled = new Map<string, number>(savedScroll());
@@ -20,11 +25,11 @@ export class Router {
 
   /** Follows history and plain clicks on links to this site. Returns a function to stop. */
   start(): () => void {
-    window.addEventListener('popstate', this.#sync);
+    window.addEventListener('popstate', this.#back);
     document.addEventListener('click', this.#click);
     window.addEventListener('pagehide', this.#save);
     return () => {
-      window.removeEventListener('popstate', this.#sync);
+      window.removeEventListener('popstate', this.#back);
       document.removeEventListener('click', this.#click);
       window.removeEventListener('pagehide', this.#save);
     };
@@ -35,6 +40,7 @@ export class Router {
    * Back should skip.
    */
   go(to: string, { replace = false } = {}): void {
+    if (!replace) this.visits++;
     if (to === location.pathname + location.search) return;
     if (replace) history.replaceState({ entry: this.#entry }, '', to);
     else history.pushState({ entry: newId() }, '', to);
@@ -58,6 +64,12 @@ export class Router {
     } catch {
       // Without storage, a reload starts at the top.
     }
+  };
+
+  /** Back or Forward. */
+  #back = (): void => {
+    this.visits++;
+    this.#sync();
   };
 
   #sync = (): void => {

@@ -1,7 +1,20 @@
+<script lang="ts" module>
+  /** Something that plays, and the numbers where it can go. */
+  export interface Source {
+    id: 'tuner' | 'network';
+    /** What plays. */
+    title: string;
+    /** How many numbers there are. */
+    count: number;
+    taken: { number: number; name: string }[];
+  }
+</script>
+
 <script lang="ts">
   // Stores what a receiver plays now under one of its numbers.
   import { untrack } from 'svelte';
   import { api, call } from '$lib/api/client';
+  import { facts } from '$lib/format';
   import { toasts } from '$lib/toasts.svelte';
   import Button from '$lib/ui/Button.svelte';
   import Dialog from '$lib/ui/Dialog.svelte';
@@ -9,22 +22,29 @@
 
   interface Props {
     receiverId: string;
-    source: 'tuner' | 'network';
-    /** What plays. */
-    title: string;
-    /** How many numbers there are. */
-    count: number;
-    taken: { number: number; name: string }[];
+    /** At least one. With more, people choose. */
+    sources: Source[];
     onclose: () => void;
   }
 
-  let { receiverId, source, title, count, taken, onclose }: Props = $props();
+  let { receiverId, sources, onclose }: Props = $props();
 
-  const names = $derived(new Map(taken.map((preset) => [preset.number, preset.name])));
-  const slots = $derived(Array.from({ length: count }, (_, i) => i + 1));
-  let number = $state(untrack(() => slots.find((slot) => !names.has(slot)) ?? 1));
+  let id = $state(untrack(() => sources[0]?.id));
+  const source = $derived(sources.find((source) => source.id === id));
+  const names = $derived(new Map(source?.taken.map((preset) => [preset.number, preset.name])));
+  const slots = $derived(Array.from({ length: source?.count ?? 0 }, (_, i) => i + 1));
+  let number = $state(untrack(firstFree));
   let problem = $state('');
   let busy = $state(false);
+
+  function firstFree(): number {
+    return slots.find((slot) => !names.has(slot)) ?? 1;
+  }
+
+  function choose(next: Source['id']) {
+    id = next;
+    number = firstFree();
+  }
 
   async function save() {
     busy = true;
@@ -32,7 +52,7 @@
     const params = { path: { id: receiverId, number } };
     try {
       await call(
-        source === 'tuner'
+        id === 'tuner'
           ? api.PUT('/api/v1/receivers/{id}/tuner/presets/{number}', { params })
           : api.PUT('/api/v1/receivers/{id}/presets/{number}', { params }),
       );
@@ -47,13 +67,27 @@
 </script>
 
 <Dialog open title="Save preset" {onclose}>
-  <p>{title}</p>
-  <Select
-    label="Number"
-    value={String(number)}
-    options={slots.map((slot) => ({ value: String(slot), label: `${slot} · ${names.get(slot) ?? 'Empty'}` }))}
-    onchange={(value) => (number = Number(value))}
-  />
+  <div>
+    {#if sources.length > 1}
+      <Select
+        label="Station"
+        value={id ?? ''}
+        options={sources.map(({ id, title }) => ({
+          value: id,
+          label: facts(title, id === 'tuner' && 'Tuner'), // Both can play the same station.
+        }))}
+        onchange={(value) => choose(value as Source['id'])}
+      />
+    {:else}
+      <p>{source?.title}</p>
+    {/if}
+    <Select
+      label="Number"
+      value={String(number)}
+      options={slots.map((slot) => ({ value: String(slot), label: `${slot} · ${names.get(slot) ?? 'Empty'}` }))}
+      onchange={(value) => (number = Number(value))}
+    />
+  </div>
   <p class="problem" role="alert">{problem}</p>
   {#snippet actions()}
     <Button variant="primary" {busy} onclick={save}>
@@ -64,8 +98,23 @@
 </Dialog>
 
 <style>
+  div {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  /* Names can be long. */
+  div :global(label > div) {
+    min-width: 0;
+  }
+
+  div :global(select) {
+    width: 100%;
+    text-overflow: ellipsis;
+  }
+
   p {
-    margin-bottom: 10px;
     overflow-wrap: anywhere;
   }
 

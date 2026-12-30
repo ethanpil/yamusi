@@ -142,6 +142,7 @@ Everything is in `web/src`. Pages only use what `lib` offers:
 - **Songs that people put in order** (`lib/sorting`) are in the queue and in playlists. A move shows before the
   server confirms it. `MovableList` applies its own moves to pages that don't have them yet, so rows never jump
   back. The queue goes by its version. Playlists have none, so `EntryList` loads again only after its moves are done.
+  Only the pages on the screen follow the server, so a place elsewhere is looked up there before a move is sent.
 - **`playlists` puts songs into playlists.** Menus only call `playlists.add`. `PickerDialog` asks for the rest.
 - **Stations** (`lib/stations.ts`) are saved ones or found ones. Both play through `actions.play`.
 - **The tuner** plays through `POST /receivers/{id}/tuner/tune` and not `/play`, because zones that hear it already
@@ -159,6 +160,8 @@ Everything is in `web/src`. Pages only use what `lib` offers:
 - **Pages** are registered in `pages/index.ts`, with the navigation.
 - **Page frame:** every page starts with `PageHeader`, which also names the browser tab. `Loaded`, `EmptyState`,
   and `Waiting` show single things, nothing, and slow answers.
+- **What covers the page**, such as the player, closes when `router.visits` changes. It counts each time that someone goes
+  somewhere, also to the page that is behind it already.
 - **Colors** are the tokens in `app.css`. `.light` makes a light card, such as a question, in both themes.
 
 ## Pictures
