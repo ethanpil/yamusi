@@ -36,16 +36,16 @@ import (
 // services are the packages behind the API's features. In the zero value they are all nil, which
 // is enough to describe the API.
 type services struct {
-	library api.LibraryServices
-	house   api.HouseServices
-	groups  api.GroupServices
-	player  *player.Player
-	radio   *radio.Service
-	// playlists are the same that library searches.
+	library   api.LibraryServices
+	house     api.HouseServices
+	groups    api.GroupServices
+	player    *player.Player
+	radio     *radio.Service
 	playlists *playlist.Service
 	scenes    *scene.Service
 	schedules *schedule.Service
 	backup    *backup.Service
+	search    api.SearchServices
 
 	announcements *announce.Service
 }
@@ -58,6 +58,7 @@ func (s services) features() []api.Feature {
 		api.Tuner(s.house.House, s.player), api.Presets(s.house.House), api.Groups(s.groups),
 		api.Playback(s.player), api.Stations(s.radio), api.Playlists(s.playlists),
 		api.Scenes(s.scenes), api.Schedules(s.schedules), api.Backup(s.backup), api.Announcements(s.announcements),
+		api.Search(s.search),
 	}
 }
 
@@ -113,8 +114,7 @@ func newApp(ctx context.Context, cfg *config.Config, log *slog.Logger) (_ *app, 
 		Store: db, Pictures: songs.Artwork, Log: log, Version: version,
 		OnChange: func() { hub.Changed(model.TopicStations) },
 	})
-	songs.Stations = stations
-	songs.Playlists = playlist.New(playlist.Options{
+	playlists := playlist.New(playlist.Options{
 		Store: db, Pictures: songs.Artwork,
 		Queue:    func(streamID string) ([]string, error) { return state.player.TrackIDs(streamID) },
 		OnChange: func() { hub.Changed(model.TopicPlaylists) },
@@ -135,7 +135,7 @@ func newApp(ctx context.Context, cfg *config.Config, log *slog.Logger) (_ *app, 
 	state.player, err = player.New(ctx, player.Options{
 		Store: db, House: state.house, Media: mediaServer, Log: log,
 		LinkTracks: songs.Artwork.LinkTracks, SourceArt: api.SourceArtURL, OnChange: hub.StateChanged,
-		Resolvers: map[string]player.Resolver{"station": stations, "playlist": songs.Playlists, "announcement": announce.Resolver(db, mediaServer)},
+		Resolvers: map[string]player.Resolver{"station": stations, "playlist": playlists, "announcement": announce.Resolver(db, mediaServer)},
 	})
 	if err != nil {
 		return nil, err
@@ -169,13 +169,18 @@ func newApp(ctx context.Context, cfg *config.Config, log *slog.Logger) (_ *app, 
 			player:  state.player,
 			radio:   stations,
 
-			playlists: songs.Playlists,
+			playlists: playlists,
 			scenes:    scenes,
 			schedules: schedules,
 
 			announcements: announcements,
+			search: api.SearchServices{
+				Store: db, Artwork: songs.Artwork, Playlists: playlists.Search, Stations: stations.SearchStations,
+				Inputs: state.house.SearchInputs, Scenes: scenes.Search, Schedules: schedules.Search, Announcements: announcements.Search,
+				Now: schedules.Now,
+			},
 			backup: newBackup(ctx, cfg, log, backupSources{
-				store: db, hub: hub, house: state.house, library: songs, stations: stations, scenes: scenes, schedules: schedules,
+				store: db, hub: hub, house: state.house, library: songs, playlists: playlists, stations: stations, scenes: scenes, schedules: schedules,
 				announcements: announcements,
 			}),
 		}.features(),

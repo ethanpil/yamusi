@@ -1,7 +1,6 @@
 package store
 
 import (
-	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -11,6 +10,8 @@ import (
 	"time"
 
 	"github.com/ethanpil/yamusi/internal/charset"
+
+	"github.com/ethanpil/yamusi/internal/model"
 )
 
 // Station is a radio station.
@@ -149,24 +150,10 @@ func (s *Store) MoveStation(ctx context.Context, id, before string) error {
 	return nil
 }
 
-// SearchStations returns the saved stations whose names have every word, the best matches first. The last word may be
-// unfinished. There are never so many that an index would help.
-func (s *Store) SearchStations(ctx context.Context, text string, limit int) ([]Station, error) {
-	wanted := newSearch(text)
-	if wanted.prefix == last {
-		return []Station{}, nil
-	}
+// SearchStations returns the saved stations whose names match, as Named does.
+func (s *Store) SearchStations(ctx context.Context, text string, limit int) (model.Page[Station], error) {
 	list, err := s.Stations(ctx)
-	if err != nil {
-		return nil, err
-	}
-	scores := make(map[string]int, len(list))
-	list = slices.DeleteFunc(list, func(st Station) bool {
-		scores[st.ID] = wanted.score(st.Name)
-		return scores[st.ID] == 0
-	})
-	slices.SortStableFunc(list, func(a, b Station) int { return cmp.Compare(scores[b.ID], scores[a.ID]) })
-	return list[:min(len(list), limit)], nil
+	return Named(list, text, limit, func(st Station) string { return st.Name }), err
 }
 
 // HeardStation returns a station from Radio Browser that played before, and when Radio Browser last confirmed what is

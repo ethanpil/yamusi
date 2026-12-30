@@ -31,6 +31,35 @@ func (s *Store) Scenes(ctx context.Context) ([]model.Scene, error) {
 	return scenes, nil
 }
 
+// SearchScenes returns the scenes whose names match, as Named does.
+func (s *Store) SearchScenes(ctx context.Context, text string, limit int) (model.Page[model.Scene], error) {
+	page := model.Page[model.Scene]{Items: []model.Scene{}}
+	err := s.readTx(ctx, func(tx *sql.Tx) error {
+		// Loading a scene takes a query for its zones, so that comes after the search.
+		names, err := queryAll(ctx, tx, func(row scanner) (scene model.Scene, err error) {
+			err = row.Scan(&scene.ID, &scene.Name)
+			return scene, err
+		}, "SELECT id, name FROM scenes ORDER BY created_at, rowid")
+		if err != nil {
+			return err
+		}
+		found := Named(names, text, limit, func(scene model.Scene) string { return scene.Name })
+		page.Total = found.Total
+		for _, scene := range found.Items {
+			whole, err := loadScenes(ctx, tx, "WHERE id = ?", scene.ID)
+			if err != nil {
+				return err
+			}
+			page.Items = append(page.Items, whole...)
+		}
+		return nil
+	})
+	if err != nil {
+		return model.Page[model.Scene]{}, fmt.Errorf("search scenes: %w", err)
+	}
+	return page, nil
+}
+
 // Scene returns a scene, or ErrNotFound.
 func (s *Store) Scene(ctx context.Context, id string) (model.Scene, error) {
 	var scenes []model.Scene

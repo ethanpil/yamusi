@@ -339,8 +339,7 @@ const steps = {
   'finds, plays, and collects songs with Hebrew and Italian names': async () => {
     const [, peace, station7] = hebrew.songs;
     const find = async (text) => {
-      await page.getByRole('link', { name: 'Search' }).first().click();
-      const field = page.getByRole('textbox', { name: /search/i });
+      const field = page.getByRole('textbox', { name: 'Search' });
       await field.fill(text);
       return field;
     };
@@ -388,7 +387,7 @@ const steps = {
     const { items } = await request('GET', '/playlists');
     const { id } = items.find((playlist) => playlist.name === name);
     await request('POST', `/playlists/${id}/tracks`, {
-      items: (await request('GET', '/library/search?q=perche')).tracks.map((t) => ({ kind: 'track', id: t.id })),
+      items: (await request('GET', '/search?q=perche')).tracks.map((t) => ({ kind: 'track', id: t.id })),
     });
     await page.getByRole('link', { name: 'Playlists' }).first().click();
     await page.getByRole('link', { name }).click();
@@ -418,6 +417,60 @@ const steps = {
     const zoneIds = [(await zone('Living room')).id, (await zone('Kitchen')).id];
     await request('POST', '/play', { item: { kind: 'album', id: first }, zoneIds });
     await until(async () => (await hears('Kitchen'))?.now.album === album.title, 'the album');
+  },
+
+  'searches from the page that is open, and online only when asked': async () => {
+    const field = page.getByRole('textbox', { name: 'Search' });
+    const where = page.getByRole('button', { name: /^Search in/ });
+    const online = [];
+    // Never the real Radio Browser, which volunteers run.
+    await page.route(/\/api\/v1\/stations\/(search|countries|tags)/, (route) => {
+      online.push(route.request().url());
+      const station = { id: 'rb-1', name: 'Lighthouse FM', url: 'http://radio.example/', tags: [], countryCode: 'IT' };
+      const items = route.request().url().includes('/search') ? [station] : [];
+      return route.fulfill({ json: { items, more: false } });
+    });
+
+    await page.getByRole('link', { name: 'Playlists' }).first().click();
+    await page.getByRole('heading', { name: 'Playlists', level: 1 }).waitFor();
+    await page.keyboard.press('/');
+    await page.keyboard.type(album.title, { delay: 20 });
+    await page.getByText('No matches in Playlists.').waitFor();
+    await page.getByRole('link', { name: album.title }).waitFor();
+    assert.equal(await page.locator('nav [aria-current]').count(), 0);
+    assert.equal(await field.evaluate((node) => node === document.activeElement), true);
+    await page.keyboard.press('Escape');
+    await page.getByRole('heading', { name: 'Playlists', level: 1 }).waitFor();
+
+    await field.fill('evening');
+    await page.getByRole('link', { name: 'Evening' }).waitFor();
+    await where.click();
+    await page.getByRole('menuitemradio', { name: 'Inputs' }).click();
+    await field.fill('hdmi 1');
+    const inputs = page.getByRole('list', { name: 'Inputs' });
+    await inputs.getByRole('button', { name: /RX-A6A/ }).waitFor();
+    await inputs.getByRole('button', { name: /RX-S602/ }).waitFor();
+    await page.reload();
+    await inputs.getByRole('button', { name: /RX-A6A/ }).waitFor();
+    assert.equal(await field.inputValue(), 'hdmi 1');
+    assert.equal(await where.textContent(), 'Inputs');
+
+    await page.getByRole('link', { name: 'Radio' }).click();
+    await field.fill('lighthouse');
+    await button('Find stations online').waitFor();
+    assert.deepEqual(online, []);
+    await button('Find stations online').click();
+    await page.getByText('Lighthouse FM').waitFor();
+    assert.equal(await where.textContent(), 'Online stations');
+    assert.equal(await field.inputValue(), 'lighthouse');
+    await page.getByRole('link', { name: 'My stations' }).click();
+    await page.getByRole('heading', { name: 'Radio', level: 1 }).waitFor();
+    const before = online.length;
+    assert.equal(await where.textContent(), 'Radio');
+    await field.fill('light');
+    await page.getByText('No matches').waitFor();
+    assert.equal(online.length, before);
+    await page.unroute(/\/api\/v1\/stations\/(search|countries|tags)/);
   },
 
   'asks before it changes other zones': async () => {
@@ -487,6 +540,7 @@ const steps = {
     await page.getByRole('link', { name: 'Radio' }).click();
     await page.getByRole('link', { name: 'Find stations' }).click();
     await page.getByText('Station search is off').waitFor();
+    assert.equal(await page.getByRole('button', { name: /^Search in/ }).textContent(), 'Radio');
     if (!station) {
       console.log('      Skipped the stations: this computer has no address besides loopback.');
       return;
@@ -743,6 +797,19 @@ const steps = {
     await button('Close').tap();
     await button('Queue').tap();
     await page.getByRole('heading', { name: 'Queue', level: 1 }).waitFor();
+    await page.getByRole('link', { name: 'Library' }).tap();
+    await page.getByRole('heading', { name: 'Library', level: 1 }).waitFor();
+    const magnifier = page.getByRole('link', { name: 'Search' });
+    await magnifier.tap();
+    const field = page.getByRole('textbox', { name: 'Search' });
+    await field.fill(album.title);
+    await button('Search in: Library').waitFor();
+    await page.getByRole('link', { name: album.title }).tap();
+    await page.getByRole('heading', { name: album.title }).waitFor();
+    await page.goBack();
+    await page.getByRole('link', { name: album.title }).waitFor();
+    await magnifier.tap();
+    assert.equal(await field.inputValue(), album.title);
     await button('More pages').tap();
     await page.getByRole('menuitem', { name: 'Settings' }).tap();
     await page.getByRole('heading', { name: 'Settings', level: 1 }).waitFor();

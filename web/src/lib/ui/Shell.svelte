@@ -6,6 +6,10 @@
     also?: string[];
     /** On phones, it's in the More menu, because there is room for few. */
     more?: boolean;
+    /** Only phones have it. */
+    phone?: boolean;
+    /** Shown instead of the label, where there is little room. */
+    icon?: string;
   }
 
   /** What the player bar needs to know about the layout. */
@@ -23,6 +27,7 @@
   import type { Toasts } from '$lib/toasts.svelte';
   import { router } from '$lib/router.svelte';
   import ConnectionBanner from './ConnectionBanner.svelte';
+  import Icon from './Icon.svelte';
   import Menu from './Menu.svelte';
   import Sheet from './Sheet.svelte';
   import ToastList from './ToastList.svelte';
@@ -36,18 +41,21 @@
     zones?: Snippet;
     /** A line above the zones. */
     hint?: string;
+    /** The search field above the page. Phones have a page for it. */
+    search?: Snippet;
     player?: Snippet<[PlayerSlot]>;
   }
 
-  let { nav, path, connection, toasts, children, zones, hint, player }: Props = $props();
+  let { nav, path, connection, toasts, children, zones, hint, search, player }: Props = $props();
 
   // Keep in step with the media queries below and in app.css.
   const wide = new MediaQuery('min-width: 1000px');
   /** When the zones were opened. Going to a page closes them, because they would cover it. */
   let sheetVisit = $state<number | null>(null);
   let main = $state<HTMLElement>();
+  let top = $state<HTMLElement>();
 
-  const links = $derived(nav.filter((item) => wide.current || !item.more));
+  const links = $derived(nav.filter((item) => !(wide.current ? item.phone : item.more)));
   const more = $derived(nav.filter((item) => !wide.current && item.more));
 
   // The layout can grow while the sheet is open, such as when a tablet turns.
@@ -59,7 +67,8 @@
   $effect(() => {
     if (shownPath && shownPath !== path && main) {
       scrollTo(main, router.scrolled);
-      main.focus({ preventScroll: true });
+      // Results come and go while people type.
+      if (!top?.contains(document.activeElement)) main.focus({ preventScroll: true });
     } else if (!shownPath && main && router.scrolled) {
       scrollTo(main, router.scrolled); // After a reload or a new sign-in.
     }
@@ -82,6 +91,14 @@
     attempt();
   }
 
+  /** The page on the screen stays as it is, such as with the words of a search, and goes to its top. */
+  function goTo(event: MouseEvent, { href }: NavItem) {
+    if (href !== path || !main || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    router.go(location.pathname + location.search); // Closes what covers the page.
+    scrollTo(main, 0);
+  }
+
   function isCurrent({ href, also = [] }: NavItem): boolean {
     if (href === '/') return path === '/';
     return [href, ...also].some((start) => path === start || path.startsWith(`${start}/`));
@@ -94,7 +111,14 @@
     <nav aria-label="Main">
       <p class="brand">yamusi</p>
       {#each links as item (item.href)}
-        <a href={item.href} aria-current={isCurrent(item) ? 'page' : undefined}>{item.label}</a>
+        <a
+          href={item.href}
+          class={{ drawn: item.icon }}
+          aria-label={item.icon && item.label}
+          aria-current={isCurrent(item) ? 'page' : undefined}
+          onclick={(event) => goTo(event, item)}
+          >{#if item.icon}<Icon d={item.icon} size={22} stroke={2.2} />{:else}{item.label}{/if}</a
+        >
       {/each}
       {#if more.length}
         <span class={['more', { current: more.some(isCurrent) }]}>
@@ -105,13 +129,16 @@
         </span>
       {/if}
     </nav>
-    <main
-      bind:this={main}
-      tabindex="-1"
-      onscroll={(event) => (router.scrolled = event.currentTarget.scrollTop)}
-      onwheel={() => cancelAnimationFrame(trying)}
-      ontouchmove={() => cancelAnimationFrame(trying)}
-    >{@render children()}</main>
+    <div class="middle">
+      {#if search && wide.current}<header bind:this={top}>{@render search()}</header>{/if}
+      <main
+        bind:this={main}
+        tabindex="-1"
+        onscroll={(event) => (router.scrolled = event.currentTarget.scrollTop)}
+        onwheel={() => cancelAnimationFrame(trying)}
+        ontouchmove={() => cancelAnimationFrame(trying)}
+      >{@render children()}</main>
+    </div>
     {#if zones && wide.current}
       <aside aria-label="Zones">
         <h2>Zones</h2>
@@ -185,9 +212,30 @@
     background: var(--raised);
   }
 
+  .middle {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    background: var(--panel);
+  }
+
+  /* In line with the name of the app. */
+  header {
+    flex: none;
+    padding: 14px 24px 8px; /* With room for the focus ring. */
+    --field-gap: 0;
+  }
+
+  header + main {
+    padding-top: 16px;
+  }
+
   main {
     flex: 1;
     min-width: 0;
+    min-height: 0;
     padding: 24px 24px 32px;
     overflow-y: auto;
     background: var(--panel);
@@ -244,7 +292,14 @@
       font-size: 15px;
     }
 
+    nav .drawn {
+      flex: none;
+      width: var(--tap);
+      padding: 0;
+    }
+
     .more {
+      flex: none;
       display: flex;
       border-radius: 50%;
     }
@@ -255,6 +310,13 @@
 
     main {
       padding: 20px 16px;
+    }
+  }
+
+  /* Otherwise, the menu at the end is cut off. */
+  @media (max-width: 379px) {
+    nav a {
+      padding: 0 5px;
     }
   }
 </style>

@@ -58,7 +58,7 @@ func TestStations(t *testing.T) {
 	for text, want := range map[string]string{"jazz": "Night Jazz, Café Jazz", "cafe": "Café Jazz", "jazz ni": "Night Jazz", "x": "", " ": ""} {
 		list, err := s.SearchStations(ctx, text, 10)
 		must(t, err)
-		if got := stationNames(list); got != want {
+		if got := stationNames(list.Items); got != want || list.Total != len(list.Items) {
 			t.Errorf("search for %q = %s, want %s", text, got, want)
 		}
 	}

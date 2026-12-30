@@ -2,6 +2,10 @@
   export interface MenuItem {
     label: string;
     run: () => void;
+    /** Makes it one of several to choose from, with a check mark for the current one. */
+    checked?: boolean;
+    /** A short fact at the end, such as a number. */
+    detail?: string;
     disabled?: boolean;
     danger?: boolean;
   }
@@ -10,6 +14,7 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import { glyphs } from './glyphs';
+  import Icon from './Icon.svelte';
   import IconButton from './IconButton.svelte';
 
   interface Props {
@@ -21,9 +26,11 @@
      */
     items: MenuItem[];
     icon?: string;
+    /** Shows this and an arrow instead of the icon. */
+    text?: string;
   }
 
-  let { label, items, icon = glyphs.more }: Props = $props();
+  let { label, items, icon = glyphs.more, text }: Props = $props();
 
   const gap = 4;
   let opened = $state.raw<{ label: string; items: MenuItem[] } | null>(null);
@@ -38,7 +45,9 @@
     await tick();
     layer?.showPopover?.(); // Browsers without it show it anyway.
     place();
-    options().at(focus === 'first' ? 0 : -1)?.focus();
+    const all = options();
+    const checked = all.find((option) => option.ariaChecked === 'true');
+    (checked ?? all.at(focus === 'first' ? 0 : -1))?.focus();
   }
 
   function hide() {
@@ -52,15 +61,16 @@
     if (!button || !list) return;
     const at = button.getBoundingClientRect();
     const { offsetWidth: width, offsetHeight: height } = list;
+    const edge = button.parentElement?.clientLeft ?? 0; // The border of the field around a text button.
     const below = at.bottom + gap;
     const top = below + height <= innerHeight ? below : at.top - gap - height;
-    const left = Math.min(at.right - width, innerWidth - width - gap);
+    const left = Math.min(text ? at.left - edge : at.right - width, innerWidth - width - gap);
     list.style.top = `${Math.max(gap, top)}px`;
     list.style.left = `${Math.max(gap, left)}px`;
   }
 
   function options(): HTMLButtonElement[] {
-    return [...(list?.querySelectorAll<HTMLButtonElement>('[role=menuitem]:enabled') ?? [])];
+    return [...(list?.querySelectorAll<HTMLButtonElement>('button:enabled') ?? [])];
   }
 
   function buttonKey(event: KeyboardEvent) {
@@ -107,16 +117,30 @@
   onresize={open ? hide : undefined}
 />
 
-<IconButton
-  {label}
-  {icon}
-  bind:element={button}
-  aria-haspopup="menu"
-  aria-expanded={open}
-  aria-controls={open ? id : undefined}
-  onclick={() => (open ? hide() : show())}
-  onkeydown={buttonKey}
-/>
+{#if text}
+  <button
+    type="button"
+    class="named"
+    aria-label={`${label}: ${text}`}
+    bind:this={button}
+    aria-haspopup="menu"
+    aria-expanded={open}
+    aria-controls={open ? id : undefined}
+    onclick={() => (open ? hide() : show())}
+    onkeydown={buttonKey}>{text}<Icon d={glyphs.down} size={16} stroke={2.4} /></button
+  >
+{:else}
+  <IconButton
+    {label}
+    {icon}
+    bind:element={button}
+    aria-haspopup="menu"
+    aria-expanded={open}
+    aria-controls={open ? id : undefined}
+    onclick={() => (open ? hide() : show())}
+    onkeydown={buttonKey}
+  />
+{/if}
 {#if opened}
   <!-- The layer catches presses outside the menu, so that they don't press what is behind it. -->
   <div
@@ -130,11 +154,16 @@
       {#each opened.items as item (item.label)}
         <button
           type="button"
-          role="menuitem"
+          role={item.checked === undefined ? 'menuitem' : 'menuitemradio'}
+          aria-checked={item.checked}
           tabindex="-1"
           class={{ danger: item.danger }}
           disabled={item.disabled}
-          onclick={() => choose(item)}>{item.label}</button
+          onclick={() => choose(item)}
+          >{#if item.checked !== undefined}<span class="mark"
+              >{#if item.checked}<Icon d={glyphs.check} size={18} stroke={2.4} />{/if}</span
+            >{/if}<span class="label">{item.label}</span>{#if item.detail}<span class="detail">{item.detail}</span
+            >{/if}</button
         >
       {/each}
     </div>
@@ -142,6 +171,45 @@
 {/if}
 
 <style>
+  .named {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    align-self: stretch;
+    padding: 0 14px 0 18px;
+    border: 0;
+    border-radius: 26px 0 0 26px;
+    background: var(--raised);
+    font-size: 15px;
+    font-weight: var(--bold);
+  }
+
+  /* As wide as for its longest text, so that what follows doesn't move when the text changes. */
+  @media (min-width: 1000px) {
+    .named {
+      justify-content: space-between;
+      min-width: 170px;
+    }
+  }
+
+  .mark {
+    flex: none;
+    display: flex;
+    width: 18px;
+  }
+
+  .label {
+    flex: 1;
+  }
+
+  .detail {
+    margin-left: 16px;
+    color: var(--muted);
+    font-size: var(--size-s);
+    font-variant-numeric: tabular-nums;
+  }
+
   .layer {
     position: fixed;
     inset: 0;
@@ -173,6 +241,9 @@
 
   .menu button {
     flex: none;
+    display: flex;
+    align-items: center;
+    gap: 10px;
     min-height: var(--tap);
     padding: 0 12px;
     border: 0;

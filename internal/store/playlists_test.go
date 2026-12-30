@@ -321,7 +321,7 @@ func TestSearchPlaylists(t *testing.T) {
 		list, err := l.SearchPlaylists(t.Context(), text, 5)
 		must(t, err)
 		var names []string
-		for _, p := range list {
+		for _, p := range list.Items {
 			names = append(names, p.Name)
 		}
 		if got := strings.Join(names, ", "); got != want {

@@ -56,9 +56,11 @@ func (s *Service) List(ctx context.Context) ([]model.Playlist, error) {
 	return s.describeAll(s.Store.Playlists(ctx))
 }
 
-// Search returns the playlists whose names match, best first.
-func (s *Service) Search(ctx context.Context, text string, limit int) ([]model.Playlist, error) {
-	return s.describeAll(s.Store.SearchPlaylists(ctx, text, limit))
+// Search returns the playlists whose names match a text, the best first and up to limit, and how many match.
+func (s *Service) Search(ctx context.Context, text string, limit int) (model.Page[model.Playlist], error) {
+	found, err := s.Store.SearchPlaylists(ctx, text, limit)
+	list, err := s.describeAll(found.Items, err)
+	return model.Page[model.Playlist]{Items: list, Total: found.Total}, err
 }
 
 func (s *Service) describeAll(found []store.Playlist, err error) ([]model.Playlist, error) {

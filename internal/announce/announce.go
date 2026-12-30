@@ -177,6 +177,12 @@ func (s *Service) List(ctx context.Context) ([]model.Announcement, error) {
 	return list, nil
 }
 
+// Search returns the saved announcements whose names match a text, the best first and up to limit, and how many match.
+func (s *Service) Search(ctx context.Context, text string, limit int) (model.Page[model.Announcement], error) {
+	list, err := s.List(ctx)
+	return store.Named(list, text, limit, func(a model.Announcement) string { return a.Name }), err
+}
+
 func view(a store.Announcement) model.Announcement {
 	return model.Announcement{
 		ID: a.ID, Name: a.Name, Saved: a.Name != "", Duration: a.Duration.Seconds(), CreatedAt: a.CreatedAt,

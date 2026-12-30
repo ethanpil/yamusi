@@ -45,6 +45,10 @@ Dependencies point downward only. `house` never imports `player`. Features never
 - **Scripts without spaces** (Chinese, Japanese, Korean, Thai, and more) are indexed as single characters and searched as phrases.
 - **Hebrew and Arabic prefixes**, such as "the" and "in", are part of the next word. `withoutPrefix` finds them, and the
   index has the rest of the word, too, behind a sign. So the exact word always comes first.
+- **`GET /search` finds everything that has a name.** Songs, albums, and artists have an index. For short lists, such as
+  playlists, inputs, and scenes, `store.Named` compares each name by the same rules, and a test compares both. To add a kind,
+  give `api.SearchServices` a function for it. Nothing in there may contact the internet.
+- **Counts of a search end at 1000** (`model.Count`), because counting all matches takes longer than finding the best.
 - **Damaged tags** (Hebrew or Russian marked as Latin-1) are repaired by `charset.Repair`, only if no Western
   reading makes sense. It judges all songs of a directory that share a word, such as a short artist. So `store/library_tags.go`
   does it when songs are saved, and keeps the file's own texts in `raw_tags` for the next scan.
@@ -274,6 +278,11 @@ Everything is in `web/src`. Pages only use what `lib` offers:
   knows only the pages that it loaded.
 - **Pages** are registered in `pages/index.ts`, with the navigation. The queue isn't in it: `QueueButton` in the player bar
   opens it, and goes back with `router.back`, which never leaves the app.
+- **One search field** (`pages/search`) is above every page. Phones have a page for it. `searching` reads the words and the
+  scope from the address, `/search?q=…&in=playlists`, and `scopeOf` takes the first scope from the page. The answer holds
+  every scope, so another one needs no request. To add a scope, add it to `scopes.ts` and `Results`.
+- **A page with a search of its own takes over the field** with `searching.take`, as Find stations does for Radio Browser.
+  No other page may send words there, and people get there only with a button that says "online".
 - **Page frame:** every page starts with `PageHeader`, which also names the browser tab. `Loaded`, `EmptyState`,
   and `Waiting` show single things, nothing, and slow answers.
 - **What covers the page**, such as the player, closes when `router.visits` changes. It counts each time that someone goes

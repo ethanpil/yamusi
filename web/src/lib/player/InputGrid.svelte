@@ -6,7 +6,7 @@
   import { house } from '$lib/house.svelte';
   import { selection } from '$lib/selection.svelte';
   import EmptyState from '$lib/ui/EmptyState.svelte';
-  import { inputIcon } from './inputs';
+  import { inputIcon, isOn } from './inputs';
   import Presets from './Presets.svelte';
   import Tile from './Tile.svelte';
   import Tiles from './Tiles.svelte';
@@ -44,12 +44,6 @@
       for (const input of zone.inputs) if (input.id !== own) found.set(input.id, input);
     }
     return [...found.values()].sort((a, b) => Number(a.network) - Number(b.network));
-  }
-
-  /** Whether all selected zones of the receiver play it now. */
-  function isOn(receiver: Receiver, input: Input): boolean {
-    const zones = receiver.zones.filter((zone) => selection.has(zone.id));
-    return zones.length > 0 && zones.every((zone) => zone.power && zone.input === input.id);
   }
 
   function play(receiver: Receiver, input: Input) {

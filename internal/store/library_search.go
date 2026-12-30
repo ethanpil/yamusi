@@ -18,6 +18,9 @@ const maxCandidates = 200
 // maxSearchWords keeps a pasted text from becoming a huge query.
 const maxSearchWords = 12
 
+// maxCount is where the search stops counting. Counting all of 60,000 matches takes longer than finding the best.
+const maxCount = 1000
+
 // searchTable describes where one kind of item is searched. The names are constants of this file.
 type searchTable struct {
 	table string
@@ -40,7 +43,7 @@ var (
 	}
 )
 
-// SearchLibrary returns the best matches among artists, albums, and tracks, up to limit of each.
+// SearchLibrary returns the best matches among artists, albums, and tracks, up to limit of each, and how many there are.
 // Every word must match, the last one also as the beginning of a word. Words can come from the
 // title, the artist, and a track's album together.
 func (s *Store) SearchLibrary(ctx context.Context, text string, limit int) (model.SearchResult, error) {
@@ -50,6 +53,15 @@ func (s *Store) SearchLibrary(ctx context.Context, text string, limit int) (mode
 		return result, nil
 	}
 	err := s.readTx(ctx, func(tx *sql.Tx) error {
+		counts := &result.Counts
+		for t, count := range map[*searchTable]*model.Count{
+			&searchArtists: &counts.Artists, &searchAlbums: &counts.Albums, &searchTracks: &counts.Tracks,
+		} {
+			var err error
+			if *count, err = t.count(ctx, tx, wanted); err != nil {
+				return err
+			}
+		}
 		ids, err := search(ctx, tx, searchArtists, wanted, limit)
 		if err != nil {
 			return err
@@ -84,6 +96,59 @@ type wantedText struct {
 	prefix string
 	// hidden is true if a term can be in names with a prefix, as in Hebrew.
 	hidden bool
+}
+
+// matches reports whether a name has every word, by the same rules as the search index. hidden is true if some
+// words are there only with a prefix.
+func (w wantedText) matches(name string) (ok, hidden bool) {
+	if strings.HasPrefix(sortKey(name), w.prefix) {
+		return true, false
+	}
+	if len(w.terms) == 0 {
+		return false, false
+	}
+	text := " " + searchText(name) + " "
+	has := func(signs ...string) bool {
+		for i, term := range w.terms {
+			end := " "
+			if i == len(w.terms)-1 {
+				end = ""
+			}
+			if !slices.ContainsFunc(signs, func(sign string) bool { return strings.Contains(text, " "+sign+term+end) }) {
+				return false
+			}
+		}
+		return true
+	}
+	if has("") {
+		return true, false
+	}
+	hidden = w.hidden && has("", likelyWord, doubtfulWord)
+	return hidden, hidden
+}
+
+// Named returns the items whose names match a text, the best first and up to limit, and how many match. The rules are
+// those of SearchLibrary. It suits lists that are too short for an index. Equal matches keep their order.
+func Named[T any](items []T, text string, limit int, name func(T) string) model.Page[T] {
+	type match struct {
+		item  T
+		score int
+	}
+	wanted := newSearch(text)
+	var found []match
+	if wanted.prefix != last {
+		for _, item := range items {
+			if ok, hidden := wanted.matches(name(item)); ok {
+				found = append(found, match{item, wanted.rank(name(item), hidden)})
+			}
+		}
+	}
+	slices.SortStableFunc(found, func(a, b match) int { return cmp.Compare(b.score, a.score) })
+	page := model.Page[T]{Items: make([]T, 0, min(limit, len(found))), Total: len(found)}
+	for _, m := range found[:min(limit, len(found))] {
+		page.Items = append(page.Items, m.item)
+	}
+	return page
 }
 
 // newSearch drops a leading article if there is more, because the name may be stored without it.
@@ -213,6 +278,30 @@ func (t searchTable) hiddenStages(wanted wantedText) []query {
 	}
 }
 
+// count returns how many items the stages find together, if nothing limits them.
+func (t searchTable) count(ctx context.Context, q querier, wanted wantedText) (model.Count, error) {
+	stages := t.stages(wanted)
+	if wanted.hidden {
+		stages = append(stages, t.hiddenStages(wanted)...)
+	}
+	// The last stage finds everything that those before it do, except for the first, which goes by the sort key.
+	parts := []query{stages[0]}
+	if len(stages) > 1 {
+		parts = append(parts, stages[len(stages)-1])
+	}
+	var (
+		each []string
+		args []any
+		n    int
+	)
+	for _, part := range parts {
+		each = append(each, "SELECT id FROM ("+part.sql+")")
+		args = append(append(args, part.args[:len(part.args)-1]...), maxCount+1)
+	}
+	err := q.QueryRowContext(ctx, "SELECT count(*) FROM ("+strings.Join(each, " UNION ")+")", args...).Scan(&n)
+	return model.Count{Total: min(n, maxCount), More: n > maxCount}, err
+}
+
 func (t searchTable) match(text string) query {
 	return query{
 		fmt.Sprintf("SELECT i.id FROM %[1]s_fts f CROSS JOIN %[1]s i ON i.id = f.rowid WHERE %[1]s_fts MATCH ? AND i.%[2]s LIMIT ?",
@@ -224,13 +313,7 @@ func (t searchTable) match(text string) query {
 func best(found []candidate, wanted wantedText, limit int) []int64 {
 	for i := range found {
 		c := &found[i]
-		c.score = wanted.score(c.name)
-		if c.hidden && c.score == elsewhere {
-			c.score = hiddenElsewhere
-		}
-		if wanted.hidden && c.score < apart {
-			c.score = max(c.score, wanted.rateHidden(c.name))
-		}
+		c.score = wanted.rank(c.name, c.hidden)
 	}
 	slices.SortFunc(found, func(a, b candidate) int {
 		return cmp.Or(
@@ -262,6 +345,18 @@ const (
 	begins
 	same
 )
+
+// rank rates an item that matches. hidden says that some words are there only with a prefix.
+func (w wantedText) rank(name string, hidden bool) int {
+	score := w.score(name)
+	if hidden && score == elsewhere {
+		score = hiddenElsewhere
+	}
+	if w.hidden && score < apart {
+		score = max(score, w.rateHidden(name))
+	}
+	return score
+}
 
 // score rates how well a name matches, from the same name down to a match somewhere else.
 func (w wantedText) score(name string) int {

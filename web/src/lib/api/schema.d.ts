@@ -599,23 +599,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/library/search": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Search artists, albums, songs, playlists, and saved stations */
-        get: operations["search-library"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/library/sources": {
         parameters: {
             query?: never;
@@ -1389,6 +1372,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search the library, playlists, saved stations, inputs, scenes, schedules, and announcements
+         * @description Case, accents, and vowel points don't matter. Yamusi doesn't contact the internet for this.
+         */
+        get: operations["search"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/session": {
         parameters: {
             query?: never;
@@ -2151,6 +2154,12 @@ export interface components {
         CopyList: {
             items: components["schemas"]["BackupCopy"][];
         };
+        Count: {
+            /** @description True if there are more than total, so show it as 1000+ */
+            more: boolean;
+            /** Format: int64 */
+            total: number;
+        };
         CountryList: {
             items: components["schemas"]["StationCountry"][];
         };
@@ -2236,6 +2245,16 @@ export interface components {
             folder: components["schemas"]["Folder"];
             /** @description The folders that contain it, from the top */
             parents: components["schemas"]["Folder"][];
+        };
+        FoundInput: {
+            id: string;
+            /** @description True when it can be sent to other receivers */
+            linkable: boolean;
+            name: string;
+            /** @description True when it uses the receiver's one network player */
+            network: boolean;
+            receiverId: string;
+            receiverName: string;
         };
         FoundStation: {
             artUrl?: string;
@@ -2797,6 +2816,17 @@ export interface components {
             /** @description Not for scenes, which have their own */
             zoneIds?: string[];
         };
+        SearchCounts: {
+            albums: components["schemas"]["Count"];
+            announcements: components["schemas"]["Count"];
+            artists: components["schemas"]["Count"];
+            inputs: components["schemas"]["Count"];
+            playlists: components["schemas"]["Count"];
+            scenes: components["schemas"]["Count"];
+            schedules: components["schemas"]["Count"];
+            stations: components["schemas"]["Count"];
+            tracks: components["schemas"]["Count"];
+        };
         SearchReport: {
             /** @description The IDs of those that are new */
             added: string[];
@@ -2805,8 +2835,21 @@ export interface components {
         };
         SearchResult: {
             albums: components["schemas"]["Album"][];
+            /** @description Saved announcements */
+            announcements: components["schemas"]["Announcement"][];
             artists: components["schemas"]["Artist"][];
+            /** @description How many there are of each kind, also beyond the lists */
+            counts: components["schemas"]["SearchCounts"];
+            /** @description Inputs of all receivers that can be reached now, once per receiver */
+            inputs: components["schemas"]["FoundInput"][];
+            /**
+             * Format: date-time
+             * @description The server's time in the time zone of the schedules
+             */
+            now: string;
             playlists: components["schemas"]["Playlist"][];
+            scenes: components["schemas"]["Scene"][];
+            schedules: components["schemas"]["Schedule"][];
             /** @description Saved stations */
             stations: components["schemas"]["Station"][];
             tracks: components["schemas"]["Track"][];
@@ -4563,40 +4606,6 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ErrorModel"];
-                };
-            };
-        };
-    };
-    "search-library": {
-        parameters: {
-            query: {
-                /** @description Words to find. The last one may be unfinished */
-                q: string;
-                /** @description The most results of each kind */
-                limit?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SearchResult"];
-                };
             };
             /** @description Error */
             default: {
@@ -6502,6 +6511,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Schedule"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    search: {
+        parameters: {
+            query: {
+                /** @description Words to find. The last one may be unfinished */
+                q: string;
+                /** @description The most results of each kind */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SearchResult"];
                 };
             };
             /** @description Error */

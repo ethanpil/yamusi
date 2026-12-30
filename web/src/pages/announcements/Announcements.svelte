@@ -1,22 +1,18 @@
 <script lang="ts">
-  import { actions } from '$lib/actions.svelte';
   import { announcer } from '$lib/announce/announcer.svelte';
   import { preview } from '$lib/announce/preview.svelte';
-  import PreviewButton from '$lib/announce/PreviewButton.svelte';
   import { api, call } from '$lib/api/client';
   import type { Announcement } from '$lib/api/types';
   import { isolated } from '$lib/bidi';
-  import { clockTime } from '$lib/format';
   import { questions } from '$lib/questions.svelte';
   import { resource } from '$lib/resource.svelte';
   import { toasts } from '$lib/toasts.svelte';
   import Button from '$lib/ui/Button.svelte';
   import EmptyState from '$lib/ui/EmptyState.svelte';
-  import { solids } from '$lib/ui/glyphs';
-  import Icon from '$lib/ui/Icon.svelte';
   import Loaded from '$lib/ui/Loaded.svelte';
   import Menu from '$lib/ui/Menu.svelte';
   import PageHeader from '$lib/ui/PageHeader.svelte';
+  import AnnouncementRow from './AnnouncementRow.svelte';
   import FileButton from './FileButton.svelte';
   import NameDialog from './NameDialog.svelte';
   import VolumeDialog from './VolumeDialog.svelte';
@@ -64,24 +60,16 @@
       <ul aria-label="Announcements">
         {#each items as item (item.id)}
           <li>
-            <button type="button" class="main" onclick={() => actions.announce(item)}>
-              <span class="play"><Icon d={solids.play} size={20} solid /></span>
-              <span class="text">
-                <!-- Not part of the name, or it would decide the direction. -->
-                <span class="visually-hidden">Play</span>
-                <strong dir="auto">{item.name}</strong>
-                <span class="muted">{clockTime(item.duration)}</span>
-              </span>
-            </button>
-            <PreviewButton announcement={item} />
-            <Menu
-              label={`More for ${isolated(item.name ?? '')}`}
-              items={[
-                { label: 'Choose volume', run: () => (louder = item) },
-                { label: 'Rename', run: () => (renaming = item) },
-                { label: 'Delete announcement', run: () => void remove(item), danger: true },
-              ]}
-            />
+            <AnnouncementRow announcement={item}>
+              <Menu
+                label={`More for ${isolated(item.name ?? '')}`}
+                items={[
+                  { label: 'Choose volume', run: () => (louder = item) },
+                  { label: 'Rename', run: () => (renaming = item) },
+                  { label: 'Delete announcement', run: () => void remove(item), danger: true },
+                ]}
+              />
+            </AnnouncementRow>
           </li>
         {/each}
       </ul>
@@ -113,55 +101,5 @@
     margin: 0;
     padding: 0;
     list-style: none;
-  }
-
-  li {
-    display: flex;
-    align-items: center;
-    padding-right: 8px;
-    border-radius: var(--radius);
-    background: var(--card);
-  }
-
-  .main {
-    flex: 1;
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    min-width: 0;
-    min-height: 60px;
-    padding: 8px 14px;
-    border: 0;
-    border-radius: var(--radius);
-    background: none;
-    text-align: left;
-  }
-
-  @media (hover: hover) {
-    .main:hover {
-      background: var(--raised);
-    }
-  }
-
-  .play {
-    flex: none;
-    display: flex;
-  }
-
-  .text {
-    flex: 1;
-    min-width: 0;
-    line-height: 1.3;
-  }
-
-  strong {
-    display: block;
-    font-size: 17px;
-    overflow-wrap: anywhere;
-  }
-
-  .muted {
-    font-size: var(--size-s);
-    font-variant-numeric: tabular-nums;
   }
 </style>

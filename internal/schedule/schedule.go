@@ -181,10 +181,25 @@ func (s *Service) others(id string) []store.Schedule {
 
 // List returns the schedules by the time of day at which they start.
 func (s *Service) List(ctx context.Context) ([]model.Schedule, error) {
+	return s.describeAll(ctx, s.byStart())
+}
+
+// Search returns the schedules whose names match a text, the best first and up to limit, and how many match.
+func (s *Service) Search(ctx context.Context, text string, limit int) (model.Page[model.Schedule], error) {
+	found := store.Named(s.byStart(), text, limit, func(one store.Schedule) string { return one.Plan.Name })
+	list, err := s.describeAll(ctx, found.Items)
+	return model.Page[model.Schedule]{Items: list, Total: found.Total}, err
+}
+
+func (s *Service) byStart() []store.Schedule {
 	items := s.others("")
 	slices.SortStableFunc(items, func(a, b store.Schedule) int {
 		return cmp.Or(strings.Compare(a.Plan.Start, b.Plan.Start), strings.Compare(a.Plan.Name, b.Plan.Name))
 	})
+	return items
+}
+
+func (s *Service) describeAll(ctx context.Context, items []store.Schedule) ([]model.Schedule, error) {
 	list := make([]model.Schedule, len(items))
 	for i, one := range items {
 		var err error

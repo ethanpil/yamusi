@@ -43,7 +43,10 @@ func newLibraryHarness(t *testing.T) *libraryHarness {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return []Feature{Library(LibraryServices{Store: h.store, Library: scanner, Artwork: pictures, Hub: h.hub})}
+		return []Feature{
+			Library(LibraryServices{Store: h.store, Library: scanner, Artwork: pictures, Hub: h.hub}),
+			Search(SearchServices{Store: h.store, Artwork: pictures}),
+		}
 	})
 	h := &libraryHarness{base, t.TempDir()}
 	done := make(chan struct{})
@@ -165,11 +168,11 @@ func TestBrowseLibrary(t *testing.T) {
 		t.Errorf("genre songs = %+v", got)
 	}
 
-	found := fetch[model.SearchResult](h, path("search?q=ember"))
+	found := fetch[model.SearchResult](h, "/api/v1/search?q=ember")
 	if len(found.Artists) != 0 || albums(found.Albums) != "Embers" || len(found.Tracks) != 2 || found.Tracks[0].ArtURL == "" {
 		t.Errorf("search = %+v", found)
 	}
-	h.want(422, h.do("GET", path("search"), ""))
+	h.want(422, h.do("GET", "/api/v1/search", ""))
 	h.want(422, h.do("GET", path("albums?sort=loudness"), ""))
 	h.want(422, h.do("GET", path("albums?limit=5000"), ""))
 	h.want(404, h.do("GET", path("albums/999"), ""))

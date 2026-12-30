@@ -1,7 +1,6 @@
 package store
 
 import (
-	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -129,14 +128,12 @@ func (s *Store) Playlist(ctx context.Context, id string) (Playlist, error) {
 	return p, nil
 }
 
-// SearchPlaylists returns the playlists whose names have every word, the best matches first. The last word may be
-// unfinished. There are never so many that an index would help.
-func (s *Store) SearchPlaylists(ctx context.Context, text string, limit int) ([]Playlist, error) {
-	list := []Playlist{}
-	wanted := newSearch(text)
-	if wanted.prefix == last {
-		return list, nil
-	}
+// SearchPlaylists returns the playlists whose names match, as Named does.
+func (s *Store) SearchPlaylists(ctx context.Context, text string, limit int) (model.Page[Playlist], error) {
+	var (
+		list []Playlist
+		page model.Page[Playlist]
+	)
 	for _, a := range automaticPlaylists {
 		list = append(list, a.describe())
 	}
@@ -145,15 +142,13 @@ func (s *Store) SearchPlaylists(ctx context.Context, text string, limit int) ([]
 		if err != nil {
 			return err
 		}
-		list = slices.DeleteFunc(append(list, own...), func(p Playlist) bool { return wanted.score(p.Name) == 0 })
-		slices.SortStableFunc(list, func(a, b Playlist) int { return cmp.Compare(wanted.score(b.Name), wanted.score(a.Name)) })
-		list = list[:min(len(list), limit)]
-		return measureAll(ctx, tx, list)
+		page = Named(append(list, own...), text, limit, func(p Playlist) string { return p.Name })
+		return measureAll(ctx, tx, page.Items)
 	})
 	if err != nil {
-		return nil, fmt.Errorf("search playlists: %w", err)
+		return model.Page[Playlist]{}, fmt.Errorf("search playlists: %w", err)
 	}
-	return list, nil
+	return page, nil
 }
 
 func (a automaticPlaylist) describe() Playlist {

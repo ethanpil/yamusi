@@ -18,6 +18,7 @@ import (
 
 	"github.com/ethanpil/yamusi/internal/announce"
 	"github.com/ethanpil/yamusi/internal/house"
+	"github.com/ethanpil/yamusi/internal/library/artwork"
 	"github.com/ethanpil/yamusi/internal/model"
 	"github.com/ethanpil/yamusi/internal/musiccast/events"
 	"github.com/ethanpil/yamusi/internal/musiccast/sim"
@@ -116,6 +117,11 @@ func newEmptyHouse(t *testing.T, speed float64) *houseHarness {
 			Sound(h.house), Tuner(h.house, h.player), Presets(h.house),
 			Groups(GroupServices{Store: base.store, House: h.house, Hub: base.hub}),
 			Scenes(h.scenes), Schedules(h.schedules), Announcements(h.announcements),
+			Search(SearchServices{
+				Store: base.store, Artwork: artwork.New(artwork.Options{Store: base.store, Dir: t.TempDir()}),
+				Inputs: h.house.SearchInputs, Scenes: h.scenes.Search, Schedules: h.schedules.Search, Announcements: h.announcements.Search,
+				Now: h.schedules.Now,
+			}),
 		}
 	})
 	ctx, stop := context.WithCancel(context.Background())

@@ -1,4 +1,5 @@
-import type { Input } from '../api/types';
+import type { Input, Receiver } from '../api/types';
+import { selection } from '../selection.svelte';
 import { glyphs } from '../ui/glyphs';
 
 const tv = 'M3 5h18v12H3zM8 21h8M12 17v4';
@@ -18,4 +19,10 @@ const drawings: [RegExp, string][] = [
 export function inputIcon({ id, network }: Pick<Input, 'id' | 'network'>): string {
   const found = drawings.find(([pattern]) => pattern.test(id));
   return found?.[1] ?? (network ? cloud : glyphs.inputs);
+}
+
+/** Whether all selected zones of the receiver play it now. */
+export function isOn(receiver: Receiver, input: Pick<Input, 'id'>): boolean {
+  const zones = receiver.zones.filter((zone) => selection.has(zone.id));
+  return zones.length > 0 && zones.every((zone) => zone.power && zone.input === input.id);
 }

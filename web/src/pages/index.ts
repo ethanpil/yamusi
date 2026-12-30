@@ -1,5 +1,6 @@
 import type { Component } from 'svelte';
 import { match, type Params } from '$lib/router.svelte';
+import { glyphs } from '$lib/ui/glyphs';
 import type { NavItem } from '$lib/ui/Shell.svelte';
 import Announcements from './announcements/Announcements.svelte';
 import Home from './home/Home.svelte';
@@ -83,8 +84,9 @@ export const redirects: Record<string, string> = {
 };
 
 /**
- * The navigation. Favorites is one of the playlists. The queue opens from the player bar. Phones have room for five pages. The others are in the
- * menu, each by its name, because a page that holds several would need a name that explains nothing.
+ * The navigation. Favorites is one of the playlists. The queue opens from the player bar, and the search has its
+ * field above every page, except on phones. Those have room for five pages. The others are in the menu, each by its
+ * name, because a page that holds several would need a name that explains nothing.
  */
 export const nav: NavItem[] = [
   { label: 'Home', href: '/' },
@@ -92,7 +94,7 @@ export const nav: NavItem[] = [
   { label: 'Playlists', href: '/playlists' },
   { label: 'Radio', href: '/radio' },
   { label: 'Inputs', href: '/inputs', more: true },
-  { label: 'Search', href: '/search' },
+  { label: 'Search', href: '/search', phone: true, icon: glyphs.search },
   { label: 'Scenes', href: '/scenes', more: true },
   { label: 'Schedules', href: '/schedules', more: true },
   { label: 'Announcements', href: '/announcements', more: true },

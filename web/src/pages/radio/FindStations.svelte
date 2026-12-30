@@ -1,6 +1,8 @@
 <script lang="ts">
-  // Searches Radio Browser. The address holds the search, so that Back returns to it.
+  // Searches Radio Browser with the words in the field above every page. Phones have none, so the page has one there.
+  // The address holds the search, so that Back returns to it.
   import { onMount } from 'svelte';
+  import { MediaQuery } from 'svelte/reactivity';
   import { api, call } from '$lib/api/client';
   import { resource } from '$lib/resource.svelte';
   import { router } from '$lib/router.svelte';
@@ -9,11 +11,14 @@
   import SearchField from '$lib/ui/SearchField.svelte';
   import Select from '$lib/ui/Select.svelte';
   import Waiting from '$lib/ui/Waiting.svelte';
+  import { searching } from '../search/searching.svelte';
   import { countryName } from './countries';
   import { StationFinder } from './finder.svelte';
   import FoundRow from './FoundRow.svelte';
   import RadioTabs from './RadioTabs.svelte';
 
+  // Keep in step with Shell, which has the field above the page.
+  const wide = new MediaQuery('min-width: 1000px');
   const finder = new StationFinder();
   const settings = resource(() => call(api.GET('/api/v1/settings')), ['settings']);
   const saved = resource(() => call(api.GET('/api/v1/stations')), ['stations']);
@@ -42,6 +47,15 @@
     if (on) finder.find({ q, country, tag });
   });
   onMount(() => () => finder.leave());
+
+  const own = {
+    name: 'Online stations',
+    get words() {
+      return q;
+    },
+    type: (words: string) => search({ q: words }),
+  };
+  $effect(() => (off ? undefined : searching.take(own)));
 
   /** What a search result is saved as. The list of saved stations is newer than the result. */
   const savedAs = $derived.by(() => {
@@ -85,7 +99,9 @@
     <Button onclick={settings.load}>Try again</Button>
   </EmptyState>
 {:else}
-  <SearchField label="Station name" value={q} onchange={(text) => search({ q: text })} />
+  {#if !wide.current}
+    <SearchField label="Search online stations" placeholder="Search online stations" value={q} onchange={own.type} />
+  {/if}
   <div class="filters">
     <Select
       label="Country"
@@ -110,10 +126,14 @@
         <EmptyState text={finder.problem}><Button onclick={retry}>Try again</Button></EmptyState>
       {:else if finder.items?.length === 0}
         <EmptyState text="No matches" />
+      {:else if finder.items}
+        <p class="visually-hidden">
+          {finder.items.length}{finder.more ? '+' : ''} {finder.items.length === 1 ? 'station' : 'stations'}
+        </p>
       {/if}
     </div>
     {#if finder.items?.length && !finder.problem}
-      <ul aria-label="Stations">
+      <ul id="found" aria-label="Stations">
         {#each finder.items as station (station.id)}
           <li><FoundRow {station} savedId={savedAs(station)} /></li>
         {/each}

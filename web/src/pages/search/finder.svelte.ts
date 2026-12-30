@@ -3,36 +3,34 @@ import type { SearchResult } from '$lib/api/types';
 
 /** Shorter than the pause between two keys of most people, so that it feels instant. */
 const pauseMs = 90;
-const limit = 30;
+/** How many of each kind come first, and at most. */
+const few = 30;
+export const most = 100;
 
 /** Searches while people type. Only the answer to the latest text counts. */
 export class Finder {
   /** The latest answer. It stays until the next one is here, so that nothing flickers. */
   result = $state.raw<SearchResult | null>(null);
+  /** The words that the answer belongs to. */
+  words = $state('');
   problem = $state('');
+  /** The words for which people asked to see more than the first matches. Back shows as many again. */
+  expanded = $state('');
 
   /** Null after leave, so that find asks again. */
   #text: string | null = '';
   #timer: ReturnType<typeof setTimeout> | undefined;
   #request: AbortController | undefined;
-
-  /** Whether the answer has nothing in it. */
-  get empty(): boolean {
-    const { result } = this;
-    return (
-      !!result &&
-      !result.artists.length &&
-      !result.albums.length &&
-      !result.tracks.length &&
-      !result.playlists.length &&
-      !result.stations.length
-    );
-  }
+  #limit = few;
 
   find(text: string): void {
     const wanted = text.trim();
     if (wanted === this.#text) return;
+    // The answer from an earlier visit says nothing about other words.
+    if (this.#text === null && wanted !== this.words) this.result = null;
     this.#text = wanted;
+    if (wanted !== this.expanded) this.expanded = '';
+    this.#limit = this.expanded ? most : few;
     clearTimeout(this.#timer);
     this.#request?.abort();
     if (!wanted) {
@@ -49,6 +47,14 @@ export class Finder {
     this.#text = null;
   }
 
+  /** Loads as much as the server allows for the same words. */
+  async more(): Promise<void> {
+    const words = this.#text;
+    this.#limit = most;
+    await this.load();
+    if (words && words === this.#text) this.expanded = words;
+  }
+
   /** Searches again, such as after the library changed. */
   load = async (): Promise<void> => {
     const q = this.#text;
@@ -56,10 +62,11 @@ export class Finder {
     this.#request?.abort();
     const { signal } = (this.#request = new AbortController());
     try {
-      const params = { query: { q, limit } };
-      const result = await call(api.GET('/api/v1/library/search', { params, signal }));
+      const params = { query: { q, limit: this.#limit } };
+      const result = await call(api.GET('/api/v1/search', { params, signal }));
       if (signal.aborted) return;
       this.result = result;
+      this.words = q;
       this.problem = '';
     } catch (error) {
       if (signal.aborted) return;

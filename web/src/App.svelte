@@ -25,12 +25,16 @@
   import Login from './pages/Login.svelte';
   import PickerDialog from './pages/playlists/PickerDialog.svelte';
   import RestoreDialog from './pages/settings/RestoreDialog.svelte';
+  import SearchBar from './pages/search/SearchBar.svelte';
+  import { searching } from './pages/search/searching.svelte';
   import NotFound from './pages/NotFound.svelte';
   import Unreachable from './pages/Unreachable.svelte';
 
   /** Only one zone, or none, leaves nothing to add. */
   const hint = $derived(house.zones.length > 1 ? 'Use + to add zones' : undefined);
   const found = $derived(findPage(router.path));
+
+  $effect(() => searching.watch());
 
   onMount(() => {
     void session.refresh();
@@ -71,6 +75,7 @@
     {:else if !goal}
       <NotFound />
     {/if}
+    {#snippet search()}<SearchBar above />{/snippet}
     {#snippet zones()}<ZoneList />{/snippet}
     {#snippet player({ compact, openZones })}
       <PlayerBar {compact} {openZones} />

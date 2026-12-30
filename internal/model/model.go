@@ -316,11 +316,43 @@ type FolderDetail struct {
 
 // SearchResult holds the best matches of each kind, best first.
 type SearchResult struct {
-	Artists   []Artist   `json:"artists"`
-	Albums    []Album    `json:"albums"`
-	Tracks    []Track    `json:"tracks"`
-	Playlists []Playlist `json:"playlists"`
-	Stations  []Station  `json:"stations" doc:"Saved stations"`
+	Artists       []Artist       `json:"artists"`
+	Albums        []Album        `json:"albums"`
+	Tracks        []Track        `json:"tracks"`
+	Playlists     []Playlist     `json:"playlists"`
+	Stations      []Station      `json:"stations" doc:"Saved stations"`
+	Inputs        []FoundInput   `json:"inputs" doc:"Inputs of all receivers that can be reached now, once per receiver"`
+	Scenes        []Scene        `json:"scenes"`
+	Schedules     []Schedule     `json:"schedules"`
+	Announcements []Announcement `json:"announcements" doc:"Saved announcements"`
+	Counts        SearchCounts   `json:"counts" doc:"How many there are of each kind, also beyond the lists"`
+	Now           time.Time      `json:"now" doc:"The server's time in the time zone of the schedules"`
+}
+
+// SearchCounts says how many matches of each kind there are.
+type SearchCounts struct {
+	Artists       Count `json:"artists"`
+	Albums        Count `json:"albums"`
+	Tracks        Count `json:"tracks"`
+	Playlists     Count `json:"playlists"`
+	Stations      Count `json:"stations"`
+	Inputs        Count `json:"inputs"`
+	Scenes        Count `json:"scenes"`
+	Schedules     Count `json:"schedules"`
+	Announcements Count `json:"announcements"`
+}
+
+// Count is a number of matches. Counting ends early, because it would hold up the search in a large library.
+type Count struct {
+	Total int  `json:"total"`
+	More  bool `json:"more" doc:"True if there are more than total, so show it as 1000+"`
+}
+
+// FoundInput is an input that a search found, with its receiver.
+type FoundInput struct {
+	Input
+	ReceiverID   string `json:"receiverId"`
+	ReceiverName string `json:"receiverName"`
 }
 
 // Page is one page of a list.

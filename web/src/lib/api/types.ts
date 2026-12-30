@@ -39,6 +39,7 @@ export type SceneZone = Schemas['SceneZone'];
 export type Schedule = Schemas['Schedule'];
 export type SchedulePlan = Schemas['SchedulePlan'];
 export type SearchResult = Schemas['SearchResult'];
+export type FoundInput = Schemas['FoundInput'];
 export type Settings = Schemas['Settings'];
 /** A music folder. */
 export type Source = Schemas['Source'];

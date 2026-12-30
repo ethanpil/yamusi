@@ -11,6 +11,7 @@ import (
 	"github.com/ethanpil/yamusi/internal/config"
 	"github.com/ethanpil/yamusi/internal/house"
 	"github.com/ethanpil/yamusi/internal/model"
+	"github.com/ethanpil/yamusi/internal/playlist"
 	"github.com/ethanpil/yamusi/internal/radio"
 	"github.com/ethanpil/yamusi/internal/scene"
 	"github.com/ethanpil/yamusi/internal/schedule"
@@ -23,6 +24,7 @@ type backupSources struct {
 	hub       *api.Hub
 	house     *house.House
 	library   api.LibraryServices
+	playlists *playlist.Service
 	stations  *radio.Service
 	scenes    *scene.Service
 	schedules *schedule.Service
@@ -35,7 +37,7 @@ func newBackup(ctx context.Context, cfg *config.Config, log *slog.Logger, from b
 	background := context.WithoutCancel(ctx)
 	service := backup.New(backup.Options{
 		Store: from.store, Dir: filepath.Join(cfg.DataDir, "backups"), Version: version, Log: log,
-		FindSongs: from.library.Playlists.FindSongs,
+		FindSongs: from.playlists.FindSongs,
 		Parts: []backup.Part{
 			backup.Settings(from.store, func() { from.hub.Changed(model.TopicSettings) }),
 			backup.Folders(from.store, func(ctx context.Context, path, name string) error {

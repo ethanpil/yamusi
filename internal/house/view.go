@@ -2,7 +2,9 @@ package house
 
 import (
 	"cmp"
+	"context"
 	"math"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -39,6 +41,37 @@ func (h *House) Receivers() []model.Receiver {
 		list = append(list, h.receiverView(d, w))
 	}
 	return list
+}
+
+// SearchInputs returns the inputs whose names match a text, the best first and up to limit, and how many match. Each
+// receiver has its own. Those that can't be reached are left out, and so is yamusi's own music.
+func (h *House) SearchInputs(_ context.Context, text string, limit int) (model.Page[model.FoundInput], error) {
+	var list []model.FoundInput
+	for _, r := range h.Receivers() {
+		seen := map[string]bool{yxc.InputServer: true}
+		for _, zone := range r.Zones {
+			if !r.Online || !zone.Music {
+				continue
+			}
+			for _, input := range zone.Inputs {
+				if !seen[input.ID] {
+					seen[input.ID] = true
+					list = append(list, model.FoundInput{Input: input, ReceiverID: r.ID, ReceiverName: r.Name})
+				}
+			}
+		}
+	}
+	return store.Named(list, text, limit, func(input model.FoundInput) string { return bothSpellings(input.Name) }), nil
+}
+
+var numbered = regexp.MustCompile(`(\pL) ?(\pN)`)
+
+// bothSpellings lets people find "HDMI1" as "HDMI 1", and the other way around.
+func bothSpellings(name string) string {
+	if !numbered.MatchString(name) {
+		return name
+	}
+	return numbered.ReplaceAllString(name, "$1$2") + " " + numbered.ReplaceAllString(name, "$1 $2")
 }
 
 // Receiver returns one receiver, or store.ErrNotFound.

@@ -18,7 +18,7 @@
     quiet?: boolean;
     onclick: () => void;
     /** Buttons at the end. */
-    end: Snippet;
+    end?: Snippet;
   }
 
   let { icon, title, lines, news, problem, quiet = false, onclick, end }: Props = $props();
@@ -43,7 +43,7 @@
       {/if}
     </span>
   </button>
-  <div class="end">{@render end()}</div>
+  {#if end}<div class="end">{@render end()}</div>{/if}
 </div>
 
 <style>

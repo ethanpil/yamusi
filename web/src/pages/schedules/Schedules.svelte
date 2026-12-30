@@ -6,10 +6,9 @@
   import { isolated } from '$lib/bidi';
   import { clock } from '$lib/clock.svelte';
   import { facts } from '$lib/format';
-  import { house } from '$lib/house.svelte';
   import { questions } from '$lib/questions.svelte';
   import { resource } from '$lib/resource.svelte';
-  import { addMinutes, clockAt, dateText, daysText, momentText, offsetOf, rangeText, timeText } from '$lib/times';
+  import { clockAt, dateText, momentText, offsetOf, timeText } from '$lib/times';
   import { toasts } from '$lib/toasts.svelte';
   import Button from '$lib/ui/Button.svelte';
   import EmptyState from '$lib/ui/EmptyState.svelte';
@@ -21,7 +20,7 @@
   import { contentTopics, iconOf } from '../automation/kinds';
   import List from '../automation/List.svelte';
   import { contentOf } from '../automation/plan';
-  import { inOrder, planned } from './order';
+  import { inOrder, planned, whatText, whenText } from './order';
 
   const schedules = resource(() => call(api.GET('/api/v1/schedules')), ['schedules', ...contentTopics]);
 
@@ -30,16 +29,6 @@
   const now = $derived(clockAt(clock.now, offset));
   const elsewhere = $derived(!!schedules.data && offset !== -new Date(clock.now).getTimezoneOffset());
   const items = $derived(inOrder(schedules.data?.items ?? [], now));
-
-  function when({ date, weekdays = [], start, length, ...one }: Schedule): string {
-    const end = one.end ?? (length && addMinutes(start, length));
-    const times = end ? rangeText(start, end) : timeText(start);
-    return facts(date ? dateText(date, now) : daysText(weekdays), times);
-  }
-
-  function what({ name, itemName, sceneId, zoneIds = [] }: Schedule): string {
-    return facts(itemName !== name && itemName, sceneId ? 'Scene' : isolated(house.title(zoneIds)));
-  }
 
   /** In the middle of a line, "Today" isn't a name like "Fri". */
   const inLine = (day: string) => day.replace(/^To/, 'to');
@@ -120,7 +109,7 @@
             <Entry
               icon={iconOf(contentOf(one))}
               title={one.name}
-              lines={ending(one) ? [when(one), what(one)] : [when(one), what(one), next(one)]}
+              lines={ending(one) ? [whenText(one, now), whatText(one)] : [whenText(one, now), whatText(one), next(one)]}
               news={news(one)}
               problem={one.missing ? 'What it plays was deleted' : undefined}
               quiet={!one.enabled && !one.running}

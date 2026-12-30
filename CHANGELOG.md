@@ -25,7 +25,8 @@ All notable changes to this project are documented in this file. The format is b
 - API for playback: play, transport buttons, queues, resume, and undo.
 - Radio: saved stations, Radio Browser search, pictures, and live titles, under `/stations`.
 - Playlists, automatic ones, and M3U import and export, under `/playlists`.
-- Library searches also find playlists and saved stations.
+- Search under `/search`: the library, playlists, saved stations, inputs of all receivers, scenes, schedules, and
+  announcements, with the number of matches.
 - Sound settings of zones, under `/zones/{id}/sound`.
 - Tuner and receiver presets, under `/receivers/{id}/tuner` and `/receivers/{id}/presets`.
 - Shuffle and repeat for what receivers play by themselves.
@@ -34,7 +35,8 @@ All notable changes to this project are documented in this file. The format is b
 - Web app: queue with drag to reorder, and settings for receivers, zones, groups, music folders, password,
   and API tokens.
 - Web app: a button in the player bar opens the queue, on every page and without a selected zone.
-- Web app: start page, library with letters to jump to, folders, instant search, and favorites.
+- Web app: start page, library with letters to jump to, folders, and favorites.
+- Web app: one search field above every page. It starts with what the page shows, and also says what was found elsewhere.
 - Web app: playlists that people make, order, import, and export, and "Add to playlist" in every menu.
 - Web app: radio with saved stations, search, and adding by address, a page for the tuner, receiver presets
   among the inputs, and sound settings for each zone.

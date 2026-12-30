@@ -45,7 +45,7 @@ func newPlaylistHarness(t *testing.T) *playlistHarness {
 		})
 		return []Feature{
 			Playlists(h.service),
-			Library(LibraryServices{Store: base.store, Artwork: pictures, Hub: base.hub, Playlists: h.service}),
+			Search(SearchServices{Store: base.store, Artwork: pictures, Playlists: h.service.Search}),
 		}
 	})
 	folder, err := h.store.AddMusicFolder(t.Context(), "/music", "")
@@ -153,7 +153,7 @@ func TestPlaylists(t *testing.T) {
 		t.Errorf("copy = %+v", copied)
 	}
 
-	found := decode[model.SearchResult](t, h.want(200, h.do("GET", "/api/v1/library/search?q=night", "")))
+	found := decode[model.SearchResult](t, h.want(200, h.do("GET", "/api/v1/search?q=night", "")))
 	if len(found.Playlists) != 3 || found.Playlists[0].ID != made.ID || len(found.Playlists[0].ArtURLs) != 2 || found.Stations == nil {
 		t.Errorf("found = %+v", found)
 	}

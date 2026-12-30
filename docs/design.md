@@ -75,7 +75,8 @@ announcements turn off only the zones they turned on.
 - Several read-only music folders, on local disk or a mounted share. Designed for 200,000
   tracks. Yamusi never writes to them.
 - Browse by artist, album, song, genre, and folder (the real directory layout). Search covers
-  the library, playlists, and saved stations.
+  the library, playlists, saved stations, inputs, scenes, schedules, and announcements. The field above every
+  page starts with what the page shows, and people can widen it.
 - Local changes are noticed right away. A full check runs hourly, daily (default, overnight),
   weekly, monthly, or only by hand, plus **Scan now**. A check compares file sizes and dates
   and opens only new or changed files.

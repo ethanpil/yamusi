@@ -31,7 +31,7 @@ func TestStations(t *testing.T) {
 			Store: h.store, Pictures: pictures, Version: "test", OnChange: func() { h.hub.Changed(model.TopicStations) },
 		})
 		s.SetMedia(silentMedia{})
-		return []Feature{Stations(s), Library(LibraryServices{Store: h.store, Artwork: pictures, Hub: h.hub, Stations: s})}
+		return []Feature{Stations(s), Search(SearchServices{Store: h.store, Artwork: pictures, Stations: s.SearchStations})}
 	})
 	const base = "/api/v1/stations"
 	first := decode[model.Station](t, h.want(201, h.do("POST", base, `{"url":"radio.example/live"}`)))
@@ -56,8 +56,8 @@ func TestStations(t *testing.T) {
 	if got := list(); got != "Quiet, Port FM" {
 		t.Errorf("stations = %s", got)
 	}
-	found := decode[model.SearchResult](t, h.want(200, h.do("GET", "/api/v1/library/search?q=port", "")))
-	if len(found.Stations) != 1 || found.Stations[0].ID != first.ID {
+	found := decode[model.SearchResult](t, h.want(200, h.do("GET", "/api/v1/search?q=port", "")))
+	if len(found.Stations) != 1 || found.Stations[0].ID != first.ID || found.Counts.Stations.Total != 1 {
 		t.Errorf("found %+v", found.Stations)
 	}
 	h.want(404, h.do("GET", base+"/"+first.ID+"/art?size=160", ""))

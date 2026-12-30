@@ -1,40 +1,88 @@
 <script lang="ts">
-  import { onMount, tick } from 'svelte';
-  import { facts } from '$lib/format';
+  // The results fill the page while people type. The field is above every page, and on phones on this one.
+  import { onMount, tick, untrack } from 'svelte';
+  import { MediaQuery } from 'svelte/reactivity';
+  import { api, call } from '$lib/api/client';
+  import { house } from '$lib/house.svelte';
   import { live } from '$lib/live.svelte';
+  import { resource } from '$lib/resource.svelte';
   import { router } from '$lib/router.svelte';
   import Button from '$lib/ui/Button.svelte';
   import EmptyState from '$lib/ui/EmptyState.svelte';
-  import PageHeader from '$lib/ui/PageHeader.svelte';
-  import SearchField from '$lib/ui/SearchField.svelte';
-  import SongRow from '$lib/ui/SongRow.svelte';
-  import AlbumCard from '../library/AlbumCard.svelte';
-  import ArtistCard from '../library/ArtistCard.svelte';
-  import Shelf from '../library/Shelf.svelte';
-  import PlaylistCard from '../playlists/PlaylistCard.svelte';
-  import StationCard from '../radio/StationCard.svelte';
+  import Waiting from '$lib/ui/Waiting.svelte';
+  import { contentTopics } from '../automation/kinds';
   import { finder } from './finder.svelte';
+  import Results from './Results.svelte';
+  import { countIn, scopeNames, scopes } from './scopes';
+  import SearchBar from './SearchBar.svelte';
+  import { searching } from './searching.svelte';
 
-  /** As long as the server allows. An address can hold more. */
-  const maxLength = 200;
-  const text = $derived((router.query.get('q') ?? '').slice(0, maxLength));
-  const result = $derived(finder.result);
-  /** Few songs come first, so that artists and albums are on the screen of a phone, too. */
-  const few = 4;
-  let allOf = $state('');
-  const all = $derived(allOf !== '' && allOf === text);
+  // Keep in step with Shell, which has the field above the page.
+  const wide = new MediaQuery('min-width: 1000px');
+  const { text, scope } = $derived(searching);
+  const { result, words, problem } = $derived(finder);
+  const settings = resource(() => call(api.GET('/api/v1/settings')), ['settings']);
 
-  let field = $state<HTMLInputElement>();
+  const filled = $derived(result ? scopes.filter((one) => countIn(result, one)) : []);
+  /** Letters that were added to words without a match don't find more. For others, the answer isn't here yet. */
+  const nothing = $derived(!!result && !filled.length && text.trim().startsWith(words));
+  /** The scope has nothing, but others do. Then those are on the screen at once. */
+  const elsewhere = $derived(filled.length > 0 && scope !== 'everything' && !filled.includes(scope));
+  const shown = $derived(scope === 'everything' || elsewhere ? filled : [scope]);
+  const others = $derived(filled.filter((one) => !shown.includes(one)));
+  const online = $derived(settings.data?.radioSearch === true && (scope === 'radio' || nothing));
+
+  /** For screen readers, which don't see that the page changed. */
+  const matches = $derived(result && filled.length ? countIn(result, ...shown) : '');
+  const all = $derived(!!finder.expanded && finder.expanded === text.trim());
+  let loading = $state(false);
   let results = $state<HTMLElement>();
+  let status = $state<HTMLElement>();
 
   $effect(() => finder.find(text));
-  $effect(() => live.onChanged(['library', 'favorites', 'playlists', 'stations'], () => void finder.load()));
+  $effect(() => live.onChanged(['favorites', 'schedules', ...contentTopics], () => void finder.load()));
+
+  /** The server doesn't announce a change of these, but they are in the state. */
+  const inputs = $derived(
+    JSON.stringify(
+      house.receivers.map(({ name, online, zones }) => [name, online, zones.map((zone) => [zone.music, zone.inputs])]),
+    ),
+  );
+  let known = '';
+  $effect(() => {
+    if (!house.loaded || inputs === known) return;
+    if (known) void finder.load();
+    known = inputs;
+  });
+
+  // Other results start at the top. Those that people come back to stay where they were.
+  const wanted = $derived(`${scope} ${text}`);
+  let before = untrack(() => wanted);
+  $effect(() => {
+    const page = results?.closest('main');
+    if (page && wanted !== before) page.scrollTop = 0;
+    before = wanted;
+  });
+
+  // What has the focus can be gone with the next answer. Then keyboards go on from the page.
+  let focused = false;
+  const watched = () => [result, problem, scope];
+  $effect.pre(() => {
+    watched();
+    focused = !!status?.closest('main')?.contains(document.activeElement);
+  });
+  $effect(() => {
+    watched();
+    if (focused && document.activeElement === document.body) {
+      status?.closest('main')?.focus({ preventScroll: true });
+    }
+  });
 
   onMount(() => {
     // After the frame has moved the focus to the new page. Back shows the results instead, which
     // the keyboard of a phone would hide.
     const frame = requestAnimationFrame(() => {
-      if (!text) field?.focus();
+      if (!untrack(() => text)) searching.field?.focus();
     });
     return () => {
       cancelAnimationFrame(frame);
@@ -42,15 +90,16 @@
     };
   });
 
-  function search(words: string) {
-    router.go(words ? `/search?q=${encodeURIComponent(words)}` : '/search', { replace: true });
-  }
-
-  /** Shows every song that was found, and goes on with the first new one. */
-  async function showAll() {
-    allOf = text;
+  /** Shows more, and goes on with the first new one. */
+  async function expand() {
+    const old = new Set(hits());
+    const wanted = text;
+    loading = true;
+    await finder.more();
+    loading = false;
+    if (wanted !== text) return;
     await tick();
-    hits()[few]?.focus();
+    hits().find((hit) => !old.has(hit))?.focus();
   }
 
   /** The main button or link of each result. */
@@ -59,102 +108,113 @@
     return [...items].flatMap((li) => li.querySelector<HTMLElement>('a, button:enabled') ?? []);
   }
 
-  function fieldKey(event: KeyboardEvent) {
-    if (event.key === 'ArrowDown' || event.key === 'Enter') {
-      event.preventDefault();
-      const first = hits()[0];
-      if (first) first.focus();
-      else if (event.key === 'Enter') field?.blur(); // Hides the keyboard of a phone.
-    }
-  }
+  const steps: Record<string, number> = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 };
 
   function resultKey(event: KeyboardEvent) {
-    const from = event.target as HTMLElement;
     if (event.defaultPrevented) return; // A menu used the key.
-    const steps: Record<string, number> = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 };
     const step = steps[event.key];
     if (event.key === 'Escape') {
       event.preventDefault();
-      field?.focus();
+      searching.field?.focus();
     } else if (step) {
       const all = hits();
-      const at = all.findIndex((hit) => hit.closest('li')?.contains(from));
+      const at = all.findIndex((hit) => hit.closest('li')?.contains(event.target as Node));
       if (at < 0) return;
       event.preventDefault();
-      if (at + step < 0) field?.focus();
+      if (at + step < 0) searching.field?.focus();
       else all[at + step]?.focus();
     }
   }
 </script>
 
-<PageHeader title="Search" />
-<SearchField
-  label="Search"
-  value={text}
-  maxlength={maxLength}
-  onchange={search}
-  onkeydown={fieldKey}
-  bind:element={field}
-/>
+<svelte:head><title>Search · Yamusi</title></svelte:head>
+<h1 class="visually-hidden">Search</h1>
+{#if !wide.current}<SearchBar />{/if}
 
-<div role="status">
-  {#if finder.problem}
-    <EmptyState text={finder.problem}><Button onclick={finder.load}>Try again</Button></EmptyState>
-  {:else if finder.empty}
-    <EmptyState text="No matches" />
+{#snippet findOnline()}
+  <Button onclick={() => router.go(`/radio/search?q=${encodeURIComponent(text)}`)}>Find stations online</Button>
+{/snippet}
+
+<div role="status" bind:this={status}>
+  {#if problem}
+    <EmptyState text={problem}><Button onclick={finder.load}>Try again</Button></EmptyState>
+  {:else if nothing}
+    <EmptyState text="No matches">{#if online}{@render findOnline()}{/if}</EmptyState>
+  {:else if elsewhere}
+    <div class="instead">
+      <p><strong>No matches in {scopeNames[scope]}.</strong> Found elsewhere:</p>
+      {#if online}{@render findOnline()}{/if}
+    </div>
+  {:else if matches}
+    <p class="visually-hidden">{matches} {matches === '1' ? 'match' : 'matches'}</p>
   {/if}
 </div>
-{#if result && !finder.empty}
+{#if !result && !problem && text.trim()}<Waiting />{/if}
+
+{#if result && filled.length}
   <!-- svelte-ignore a11y_no_static_element_interactions (only moves between the links in it) -->
-  <div bind:this={results} onkeydown={resultKey}>
-    {#if result.tracks.length}
-      <section>
-        <h2>Songs</h2>
-        <ul aria-label="Songs">
-          {#each all ? result.tracks : result.tracks.slice(0, few) as track (track.id)}
-            <li><SongRow {track} detail={facts(track.artist, track.album)} /></li>
-          {/each}
-        </ul>
-        {#if !all && result.tracks.length > few}
-          <Button onclick={showAll}>Show all</Button>
-        {/if}
-      </section>
-    {/if}
-    {#if result.playlists.length}
-      <Shelf title="Playlists">
-        {#each result.playlists as playlist (playlist.id)}<li><PlaylistCard {playlist} /></li>{/each}
-      </Shelf>
-    {/if}
-    {#if result.stations.length}
-      <Shelf title="Stations">
-        {#each result.stations as station (station.id)}<li><StationCard {station} /></li>{/each}
-      </Shelf>
-    {/if}
-    {#if result.artists.length}
-      <Shelf title="Artists">
-        {#each result.artists as artist (artist.id)}<li><ArtistCard {artist} /></li>{/each}
-      </Shelf>
-    {/if}
-    {#if result.albums.length}
-      <Shelf title="Albums">
-        {#each result.albums as album (album.id)}<li><AlbumCard {album} /></li>{/each}
-      </Shelf>
+  <div id="found" bind:this={results} onkeydown={resultKey}>
+    <Results {result} {shown} {elsewhere} {all} {loading} onexpand={expand} />
+    {#if scope === 'radio' && online && !elsewhere}<p class="online">{@render findOnline()}</p>{/if}
+    {#if others.length}
+      <h2 id="more">More results</h2>
+      <ul class="others" aria-labelledby="more">
+        {#each others as one (one)}
+          <li>
+            <Button onclick={() => searching.choose(one)}
+              >{scopeNames[one]} <span class="count">{countIn(result, one)}</span></Button
+            >
+          </li>
+        {/each}
+        <li><Button variant="outline" onclick={() => searching.choose('everything')}>Search everything</Button></li>
+      </ul>
     {/if}
   </div>
 {/if}
 
 <style>
-  section {
-    margin-bottom: 16px;
+  .instead {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 16px;
+    min-height: var(--tap);
+    margin-bottom: 8px;
+  }
+
+  .instead p {
+    color: var(--muted);
+  }
+
+  .instead strong {
+    color: var(--text);
+    font-weight: var(--bold);
+  }
+
+  .online {
+    margin: 20px 0 14px;
   }
 
   h2 {
+    display: flex;
+    align-items: center;
+    min-height: var(--tap);
     margin-bottom: 6px;
   }
 
-  ul {
-    margin: 0 0 8px;
+  .others {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 0;
     padding: 0;
     list-style: none;
+  }
+
+  .count {
+    margin-left: 4px;
+    font-weight: 400;
+    font-variant-numeric: tabular-nums;
   }
 </style>

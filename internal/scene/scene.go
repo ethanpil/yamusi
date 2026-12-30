@@ -56,6 +56,17 @@ func (s *Service) List(ctx context.Context) ([]model.Scene, error) {
 	return scenes, err
 }
 
+// Search returns the scenes whose names match a text, the best first and up to limit, and how many match.
+func (s *Service) Search(ctx context.Context, text string, limit int) (model.Page[model.Scene], error) {
+	page, err := s.Store.SearchScenes(ctx, text, limit)
+	for i := range page.Items {
+		if err := s.describe(ctx, &page.Items[i]); err != nil {
+			return model.Page[model.Scene]{}, err
+		}
+	}
+	return page, err
+}
+
 // Get returns a scene.
 func (s *Service) Get(ctx context.Context, id string) (model.Scene, error) {
 	scene, err := s.Store.Scene(ctx, id)

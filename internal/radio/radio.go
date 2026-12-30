@@ -126,9 +126,12 @@ func (s *Service) Stations(ctx context.Context) ([]model.Station, error) {
 	return describeAll(s.store.Stations(ctx))
 }
 
-// SearchStations returns the saved stations whose names match a text, the best matches first.
-func (s *Service) SearchStations(ctx context.Context, text string, limit int) ([]model.Station, error) {
-	return describeAll(s.store.SearchStations(ctx, text, limit))
+// SearchStations returns the saved stations whose names match a text, the best first and up to limit, and how many
+// match. It asks nobody on the internet, unlike Search.
+func (s *Service) SearchStations(ctx context.Context, text string, limit int) (model.Page[model.Station], error) {
+	found, err := s.store.SearchStations(ctx, text, limit)
+	list, err := describeAll(found.Items, err)
+	return model.Page[model.Station]{Items: list, Total: found.Total}, err
 }
 
 func describeAll(list []store.Station, err error) ([]model.Station, error) {
