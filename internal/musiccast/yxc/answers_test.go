@@ -154,6 +154,23 @@ func TestOddStatus(t *testing.T) {
 	}
 }
 
+// Receivers cut texts without regard for characters, also between the two halves of an escaped emoji.
+func TestHalfAnEscapedCharacter(t *testing.T) {
+	r := newReceiver(t, `{"response_code":0,"input":"server","track":"Party \ud83c","artist":"\udf89 Band",`+
+		`"album":"\ud83c\udf89","unknown \ud83c":["\ud83c"],"play_time":7}`)
+	info, err := r.GetPlayInfo(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Track != "Party \uFFFD" || info.Artist != "\uFFFD Band" || info.Album != "\U0001F389" || info.PlayTime != 7 {
+		t.Errorf("play info = %+v", info)
+	}
+	event, err := ParseEvent([]byte(`{"device_id":"00A0DE0000A6","netusb":{"play_message":"\ud83c","play_time":7}}`))
+	if err != nil || event.NetUSB.PlayMessage != "\uFFFD" || *event.NetUSB.PlayTime != 7 {
+		t.Errorf("event = %+v, %v", event, err)
+	}
+}
+
 func TestZoneAnswers(t *testing.T) {
 	r := newReceiver(t, `{"response_code":0,"audio":{"error":0,"format":"FLAC","fs":"192 kHz","bit":"24 bit"},
 		"sound_program_list":["munich","straight"]}`)

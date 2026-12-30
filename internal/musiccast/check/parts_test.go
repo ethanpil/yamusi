@@ -122,21 +122,65 @@ func TestMusicServerRefusals(t *testing.T) {
 	}
 }
 
+// typist answers each question as soon as it shows up, and leaves after the last answer.
+type typist struct {
+	keyboard  *io.PipeWriter
+	answers   []string
+	questions int
+}
+
+func (p *typist) Write(text []byte) (int, error) {
+	if bytes.Contains(text, []byte("[y/n]")) {
+		p.questions++
+		if len(p.answers) == 0 {
+			_ = p.keyboard.Close()
+			return len(text), nil
+		}
+		_, _ = io.WriteString(p.keyboard, p.answers[0]+"\n")
+		p.answers = p.answers[1:]
+	}
+	return len(text), nil
+}
+
 func TestConsole(t *testing.T) {
-	var out bytes.Buffer
-	c := newConsole(strings.NewReader("maybe\n YES \nn\n"), &out)
-	for _, want := range []answer{yes, no, unanswered} {
+	in, keyboard := io.Pipe()
+	person := &typist{keyboard: keyboard, answers: []string{"maybe", " YES ", "n"}}
+	c := newConsole(in, person)
+	for _, want := range []answer{yes, no, unanswered, unanswered} {
 		if got, err := c.ask(t.Context(), "Well?"); got != want || err != nil {
 			t.Errorf("got %v, %v; want %v", got, err, want)
 		}
 	}
-	if n := strings.Count(out.String(), "Well? [y/n]"); n != 4 {
-		t.Errorf("asked %d times, want 4", n)
+	if person.questions != 5 {
+		t.Errorf("asked %d times, want 5", person.questions)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	in, _ := io.Pipe()
+	in, _ = io.Pipe()
 	if _, err := newConsole(in, io.Discard).ask(ctx, "Well?"); !errors.Is(err, context.Canceled) {
 		t.Errorf("got %v after the end", err)
+	}
+}
+
+func TestConsoleIgnoresWhatWasTypedEarlier(t *testing.T) {
+	in, keyboard := io.Pipe()
+	person := &typist{keyboard: keyboard, answers: []string{"n", "n"}}
+	c := newConsole(in, person)
+	for range 2 {
+		typed := make(chan struct{})
+		go func() {
+			defer close(typed)
+			_, _ = io.WriteString(keyboard, "y\ny\n")
+			// Somebody reads this only after the lines before it.
+			_, _ = io.WriteString(keyboard, " ")
+		}()
+		select {
+		case <-typed:
+		case <-time.After(time.Second):
+			t.Error("nobody reads what is typed before a question")
+		}
+		if got, err := c.ask(t.Context(), "Well?"); got != no || err != nil {
+			t.Errorf("got %v, %v; want the answer to this question", got, err)
+		}
 	}
 }

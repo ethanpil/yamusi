@@ -83,6 +83,10 @@ type Quirks struct {
 	DropEvents bool
 	// RefusePause refuses to pause pushed music.
 	RefusePause bool
+	// RestartOnResume starts pushed music from the beginning when it should go on after a pause.
+	RestartOnResume bool
+	// IgnoreSeek accepts requests to seek, but goes on where it is.
+	IgnoreSeek bool
 	// DropNext forgets the next item at the end of this many tracks and stops instead.
 	DropNext int
 	// FailLinks makes this many attempts to link receivers fail after they were accepted.

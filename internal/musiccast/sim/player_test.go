@@ -359,6 +359,33 @@ func TestDurationFromElsewhere(t *testing.T) {
 	}
 }
 
+// The data can end while the music is paused. What was loaded is still to be heard.
+func TestPausedMusicOfUnknownLengthDoesntFinish(t *testing.T) {
+	end := make(chan struct{})
+	url := serve(t, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write(append([]byte("ID3\x04"), make([]byte, 10_000)...))
+		_ = http.NewResponseController(w).Flush()
+		<-end
+	})
+	r, c := start(t, Options{Fixture: RXS602})
+	onServer(t, r, c, yxc.ZoneMain)
+	push(t, r, url, "")
+	mustSOAP(t, r, "SetNextAVTransportURI", "NextURI", serveMedia(t)+"/90s", "NextURIMetaData", "")
+	eventually(t, "it plays", func() bool { return r.State().Player.Transport == "PLAYING" })
+	mustSOAP(t, r, "Pause")
+	close(end)
+	eventually(t, "the data ends", func() bool { return r.MediaRequests()[0].Done })
+	time.Sleep(20 * time.Millisecond)
+	if s := r.State().Player; s.Transport != "PAUSED_PLAYBACK" || s.URL != url {
+		t.Errorf("paused: %+v", s)
+	}
+	mustSOAP(t, r, "Play", "Speed", "1")
+	eventually(t, "the next item plays", func() bool {
+		s := r.State().Player
+		return s.Transport == "PLAYING" && s.URL != url
+	})
+}
+
 func TestLiveStreamKeepsPlaying(t *testing.T) {
 	url := serve(t, func(w http.ResponseWriter, req *http.Request) {
 		_, _ = w.Write([]byte{0xFF, 0xFB, 0x90, 0})

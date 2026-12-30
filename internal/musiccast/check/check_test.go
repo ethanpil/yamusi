@@ -57,7 +57,7 @@ func home(t *testing.T) (a6a, s602 *sim.Receiver) {
 func checkerFor(t *testing.T, receivers ...*sim.Receiver) (*checker, *bytes.Buffer) {
 	t.Helper()
 	var out bytes.Buffer
-	options := Options{Listen: "127.0.0.1:0", Volume: DefaultVolume, Version: "test", Out: &out, Log: slog.New(slog.DiscardHandler)}
+	options := Options{Listen: "127.0.0.1:0", Volume: DefaultVolume, Version: "test", In: strings.NewReader(""), Out: &out, Log: slog.New(slog.DiscardHandler)}
 	for _, r := range receivers {
 		options.Hosts = append(options.Hosts, r.Addr())
 	}

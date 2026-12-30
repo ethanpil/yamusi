@@ -13,13 +13,22 @@ func (c *checker) testParty(ctx context.Context, d *device) {
 		return
 	}
 	name := zoneName(zone)
+	// asked is true once the receiver may be in party mode, whatever becomes of the test.
+	asked := false
 	following := c.test(ctx, d.label, name+" follows Main (party mode)", func(ctx context.Context) (string, error) {
-		return c.startParty(ctx, d, zone)
+		t, err := c.prepareParty(ctx, d, zone)
+		if err != nil {
+			return "", err
+		}
+		asked = true
+		return c.startParty(ctx, d, zone, t)
 	})
 	if following {
 		c.listen(ctx, d.label, "Hear it in "+name, "Do you hear the beeps in "+name+" of "+d.label+"?", "nobody hears it")
 		c.testPartyVolume(ctx, d, zone)
 		c.testPartyMute(ctx, d, zone)
+	}
+	if asked {
 		c.test(ctx, d.label, "End party mode", func(ctx context.Context) (string, error) {
 			if err := c.setParty(ctx, d, false); err != nil {
 				return "", err
@@ -34,20 +43,23 @@ func (c *checker) testParty(ctx context.Context, d *device) {
 	c.turnOff(ctx, d, zone)
 }
 
-func (c *checker) startParty(ctx context.Context, d *device, zone string) (string, error) {
+// prepareParty makes the zone quiet and plays the returned track in Main.
+func (c *checker) prepareParty(ctx context.Context, d *device, zone string) (track, error) {
 	if takesPart := d.before[zone].PartyEnable; takesPart != nil && !*takesPart {
-		return "", skipError("party mode is off for this zone in the receiver's own menu")
+		return track{}, skipError("party mode is off for this zone in the receiver's own menu")
 	}
 	if err := c.prepare(ctx, d, zone, ""); err != nil {
-		return "", err
+		return track{}, err
 	}
 	t, err := c.music.tone(ctx, d.Host, lowPitch, 0, longTone)
 	if err != nil {
-		return "", err
+		return track{}, err
 	}
-	if _, err := c.play(ctx, d, yxc.ZoneMain, t); err != nil {
-		return "", err
-	}
+	_, err = c.play(ctx, d, yxc.ZoneMain, t)
+	return t, err
+}
+
+func (c *checker) startParty(ctx context.Context, d *device, zone string, t track) (string, error) {
 	if err := c.setParty(ctx, d, true); err != nil {
 		return "", err
 	}

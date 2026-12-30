@@ -28,6 +28,8 @@ type device struct {
 	// before is what restore goes back to.
 	before map[string]*yxc.ZoneStatus
 	party  bool
+	// played is true once the receiver was given test music.
+	played bool
 }
 
 func zoneName(id string) string {
@@ -279,10 +281,56 @@ func (c *checker) silence(ctx context.Context, d *device) {
 	}
 }
 
+// stopMusic stops the test music and waits until the receiver confirms it.
+func (c *checker) stopMusic(ctx context.Context, d *device) error {
+	if !d.played {
+		return nil
+	}
+	return c.await(ctx, c.pace.react, func(ctx context.Context) (bool, error) {
+		c.silence(ctx, d)
+		plays, err := c.testMusicPlays(ctx, d)
+		return !plays, err
+	})
+}
+
+// testMusicPlays reports whether test music can be heard or is about to be, also that of a linked receiver.
+func (c *checker) testMusicPlays(ctx context.Context, d *device) (bool, error) {
+	if !d.played {
+		return false, nil
+	}
+	now, err := d.playing(ctx)
+	if err != nil {
+		return true, err
+	}
+	switch now.input {
+	case yxc.InputServer:
+		return now.state == upnp.StatePlaying || now.state == upnp.StateTransitioning, nil
+	case yxc.InputMCLink:
+		group, err := d.client.GetDistributionInfo(ctx)
+		return err != nil || group.InGroup(), err
+	default:
+		return false, nil // The one network player is busy with something else.
+	}
+}
+
+// confirmSilence returns an error unless it is certain that the test music is over.
+func (c *checker) confirmSilence(ctx context.Context, d *device) error {
+	plays, err := c.testMusicPlays(ctx, d)
+	if plays && err == nil {
+		err = problem{text: "it may still play"}
+	}
+	return during("stop the test music", err)
+}
+
 // restore puts everything back the way save found it, even after half a test.
 func (c *checker) restore(ctx context.Context, d *device) error {
 	c.silence(ctx, d)
 	problems := []error{during("unlink", c.leaveGroup(ctx, d))}
+	// Only now, because a linked receiver plays the music of the other one.
+	if err := c.stopMusic(ctx, d); err != nil {
+		// Another input can still end it. confirmSilence finds out.
+		c.options.Log.Debug("the test music goes on", "receiver", d.label, "error", err)
+	}
 	party, err := d.partyMode(ctx)
 	if err == nil && party {
 		// In party mode, zones refuse to change their input.
@@ -308,6 +356,8 @@ func (c *checker) restore(ctx context.Context, d *device) error {
 			problems = append(problems, problem{text: zoneName(zone) + " isn't as before. Check its power, input, and volume"})
 		}
 	}
+	// It counts even if no volume had to change.
+	problems = slices.Insert(problems, 0, c.confirmSilence(ctx, d))
 	// One line has room for one reason. The first is the most likely cause of the others.
 	for _, p := range problems {
 		if p != nil {
@@ -367,15 +417,23 @@ func (c *checker) restoreZone(ctx context.Context, d *device, zone string) error
 			return err
 		}
 	}
-	if was.Volume != nil {
+	var tooLoud error
+	if was.Volume != nil && (now.Volume == nil || *was.Volume > *now.Volume) {
+		if err := c.confirmSilence(ctx, d); err != nil {
+			tooLoud = problem{"the volume of " + zoneName(zone) + " stays low", err}
+		}
+	}
+	if was.Volume != nil && tooLoud == nil {
 		if err := c.setVolume(ctx, d, zone, *was.Volume); err != nil {
 			return err
 		}
 	}
 	if !was.IsOn() {
-		return c.setPower(ctx, d, zone, false)
+		if err := c.setPower(ctx, d, zone, false); err != nil {
+			return err
+		}
 	}
-	return nil
+	return tooLoud
 }
 
 func sameZone(a, b *yxc.ZoneStatus) bool {

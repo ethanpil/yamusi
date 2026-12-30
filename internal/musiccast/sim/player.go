@@ -78,6 +78,8 @@ type player struct {
 	base  time.Duration
 	since time.Time
 	end   alarm
+	// drained is true when all data of an item of unknown length has been read.
+	drained bool
 	// run changes whenever something starts or stops. A download of an earlier run is ignored.
 	run     uint
 	cancel  context.CancelFunc
@@ -133,7 +135,7 @@ func (r *Receiver) start(it *item, at time.Duration) {
 	if p.item != it {
 		p.artID = (p.artID + 1) % 10_000
 	}
-	p.item, p.status, p.base = it, loading, at
+	p.item, p.status, p.base, p.drained = it, loading, at, false
 	if it.pushed {
 		r.fetch(it, at)
 	}
@@ -155,6 +157,14 @@ func (r *Receiver) startClock() {
 		p.end.start(r, r.real(p.item.duration-p.base), r.finish)
 	}
 	r.playInfoChanged()
+	r.finishDrained()
+}
+
+// finishDrained ends an item of unknown length where its data ends, but not while it is paused.
+func (r *Receiver) finishDrained() {
+	if r.player.drained && r.player.status == playing {
+		r.finish()
+	}
 }
 
 func (r *Receiver) pausePlayer() {
@@ -312,13 +322,22 @@ func (r *Receiver) runPlayback(command string) yxc.Code {
 func (r *Receiver) play() {
 	switch r.player.status {
 	case paused:
-		r.startClock()
+		r.resume()
 	case stopped:
 		r.start(r.player.item, 0)
 		if !r.player.item.pushed {
 			r.startClock()
 		}
 	}
+}
+
+// resume goes on after a pause.
+func (r *Receiver) resume() {
+	if r.player.item.pushed && r.quirks.RestartOnResume {
+		r.start(r.player.item, 0)
+		return
+	}
+	r.startClock()
 }
 
 func (r *Receiver) canPause() bool {

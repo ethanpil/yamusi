@@ -66,7 +66,7 @@ type pace struct {
 	hold time.Duration
 	// link is for linking, which takes minutes on some models.
 	link time.Duration
-	// restore is for putting back everything. It includes link, because linking can't be stopped halfway.
+	// restore is for putting back one receiver. It includes link, because linking can't be stopped halfway.
 	restore time.Duration
 }
 
@@ -180,10 +180,17 @@ func (c *checker) testAll(ctx context.Context) {
 }
 
 func (c *checker) restoreAll(ctx context.Context, devices []*device) {
-	ctx, cancel := context.WithTimeout(ctx, c.pace.restore)
-	defer cancel()
 	for _, d := range devices {
-		c.test(ctx, d.label, "Put everything back", func(ctx context.Context) (string, error) { return "", c.restore(ctx, d) })
+		// The limit is inside the test, because a test whose own context ends has no result.
+		c.test(ctx, d.label, "Put everything back", func(ctx context.Context) (string, error) {
+			limited, cancel := context.WithTimeout(ctx, c.pace.restore)
+			defer cancel()
+			err := c.restore(limited, d)
+			if err != nil && limited.Err() != nil {
+				err = problem{text: "it took too long. Check the receiver's power, inputs, and volume"}
+			}
+			return "", err
+		})
 	}
 }
 

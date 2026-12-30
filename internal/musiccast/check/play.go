@@ -15,8 +15,14 @@ import (
 const (
 	// pauseAfter leaves enough music behind to tell "goes on" from "starts again".
 	pauseAfter = 6 * time.Second
-	// seekTarget is farther than the music gets by itself until then.
-	seekTarget = 45 * time.Second
+	// pauseRoom is how much must be left of a song to pause it and go on.
+	pauseRoom = 20 * time.Second
+	// seekJump is farther than the music gets by itself while the receiver seeks.
+	seekJump = 45 * time.Second
+	// seekRoom leaves some music after the jump. It fits a file of a minute.
+	seekRoom = seekJump + 10*time.Second
+	// rounding is by how much a position may be off.
+	rounding = 2 * time.Second
 )
 
 // testPlayback tests everything the player needs in one zone. It returns true if music plays at all.
@@ -29,9 +35,10 @@ func (c *checker) testPlayback(ctx context.Context, d *device) bool {
 	if c.options.File != "" {
 		name = "Play the " + strings.ToUpper(strings.TrimPrefix(filepath.Ext(c.options.File), ".")) + " file"
 	}
+	var song track
 	played := c.test(ctx, d.label, name+" in "+zoneName(zone), func(ctx context.Context) (string, error) {
-		song, err := c.music.song(ctx, d.Host)
-		if err != nil {
+		var err error
+		if song, err = c.music.song(ctx, d.Host); err != nil {
 			return "", err
 		}
 		return c.play(ctx, d, zone, song)
@@ -41,8 +48,16 @@ func (c *checker) testPlayback(ctx context.Context, d *device) bool {
 	}
 	c.listen(ctx, d.label, "Hear it", "Do you hear it, quietly, in "+zoneName(zone)+" of "+d.label+"?",
 		"the receiver says that it plays, but nobody hears it")
-	c.testPause(ctx, d)
-	c.test(ctx, d.label, "Seek", func(ctx context.Context) (string, error) { return c.seek(ctx, d) })
+	resumed := c.testPause(ctx, d, zone, song)
+	c.test(ctx, d.label, "Seek", func(ctx context.Context) (string, error) {
+		if !resumed {
+			// Nobody knows what the receiver does now.
+			if _, err := c.play(ctx, d, zone, song); err != nil {
+				return "", during("start the song again", err)
+			}
+		}
+		return "", c.seek(ctx, d, zone, song)
+	})
 	c.test(ctx, d.label, "Stop, then start at an offset", func(ctx context.Context) (string, error) {
 		part, err := c.music.tone(ctx, d.Host, lowPitch, time.Minute, longTone)
 		if err != nil {
@@ -56,24 +71,35 @@ func (c *checker) testPlayback(ctx context.Context, d *device) bool {
 	return true
 }
 
-func (c *checker) testPause(ctx context.Context, d *device) {
+// testPause returns true if the song plays on after a pause.
+func (c *checker) testPause(ctx context.Context, d *device, zone string, song track) bool {
 	var at time.Duration
 	paused := c.test(ctx, d.label, "Pause", func(ctx context.Context) (_ string, err error) {
+		if err := c.keepPlaying(ctx, d, zone, song, pauseRoom); err != nil {
+			return "", err
+		}
 		at, err = c.pauseMusic(ctx, d)
 		return "", err
 	})
 	if !paused {
-		return
+		return false
 	}
-	c.test(ctx, d.label, "Resume", func(ctx context.Context) (string, error) {
+	return c.test(ctx, d.label, "Resume", func(ctx context.Context) (string, error) {
 		if err := d.transport.Play(ctx); err != nil {
 			return "", err
 		}
+		// A song that starts again gets to the old position, too, so the first positions count. 0 can mean
+		// that it still loads.
+		restarted := false
 		err := c.await(ctx, c.pace.start, func(ctx context.Context) (bool, error) {
 			now, err := d.playing(ctx)
-			return err == nil && now.state == upnp.StatePlaying && now.known && now.position > at, err
+			if err != nil || !now.known {
+				return false, err
+			}
+			restarted = now.position > 0 && now.position < at-rounding
+			return restarted || now.state == upnp.StatePlaying && now.position > at, nil
 		})
-		if errors.Is(err, errTooLong) {
+		if restarted || errors.Is(err, errTooLong) {
 			err = problem{text: "it didn't go on where it was"}
 		}
 		return "", err
@@ -85,9 +111,12 @@ type moment struct {
 	state    upnp.TransportState
 	uri      string
 	title    string
+	input    string
 	position time.Duration
 	// known is false if the receiver doesn't tell the position.
 	known bool
+	// length is 0 if the receiver doesn't tell it.
+	length time.Duration
 }
 
 func (d *device) playing(ctx context.Context) (moment, error) {
@@ -100,7 +129,7 @@ func (d *device) playing(ctx context.Context) (moment, error) {
 	if err != nil {
 		return moment{}, err
 	}
-	now.uri = where.URI
+	now.uri, now.length = where.URI, where.Duration
 	if where.Position != nil {
 		now.position, now.known = *where.Position, true
 	}
@@ -108,7 +137,7 @@ func (d *device) playing(ctx context.Context) (moment, error) {
 	if err != nil {
 		return moment{}, err
 	}
-	now.title = player.Track
+	now.title, now.input = player.Track, player.Input
 	// Yamaha's own interface is the better known one.
 	if position, ok := player.Position(); ok {
 		now.position, now.known = position, true
@@ -119,6 +148,17 @@ func (d *device) playing(ctx context.Context) (moment, error) {
 // isOn reports whether the track can be heard. A position of 0 can mean that it still loads.
 func (m moment) isOn(t track) bool {
 	return m.state == upnp.StatePlaying && (m.uri == t.URL || m.title == t.Title) && (!m.known || m.position > 0)
+}
+
+// keepPlaying starts the song again if it doesn't play, or ends too soon. A person can take longer to answer
+// than it lasts.
+func (c *checker) keepPlaying(ctx context.Context, d *device, zone string, song track, room time.Duration) error {
+	now, err := d.playing(ctx)
+	if err == nil && now.isOn(song) && (now.length == 0 || now.length-now.position >= room) {
+		return nil
+	}
+	_, err = c.play(ctx, d, zone, song)
+	return during("start the song again", err)
 }
 
 // play starts a track in a zone and waits for its first second. It tries twice, because receivers can fail
@@ -145,6 +185,7 @@ func (c *checker) start(ctx context.Context, d *device, t track) (time.Duration,
 	c.silence(ctx, d)
 	c.music.forgetFetch(t)
 	began := time.Now()
+	d.played = true
 	if err := d.transport.SetURI(ctx, t.Media); err != nil {
 		return 0, during("send the address", err)
 	}
@@ -176,9 +217,10 @@ func (c *checker) awaitTrack(ctx context.Context, d *device, t track, since time
 
 // pauseMusic returns where the music stands still.
 func (c *checker) pauseMusic(ctx context.Context, d *device) (time.Duration, error) {
-	err := c.await(ctx, c.pace.start, func(ctx context.Context) (bool, error) {
-		now, err := d.playing(ctx)
-		return err == nil && now.known && now.position >= pauseAfter, err
+	var last moment
+	err := c.await(ctx, c.pace.start, func(ctx context.Context) (_ bool, err error) {
+		last, err = d.playing(ctx)
+		return err == nil && last.known && last.position >= pauseAfter, err
 	})
 	if err != nil {
 		return 0, during("read the position", err)
@@ -194,6 +236,9 @@ func (c *checker) pauseMusic(ctx context.Context, d *device) (time.Duration, err
 	if err != nil {
 		return 0, err
 	}
+	if !at.known {
+		at.position = last.position
+	}
 	if err := pause(ctx, c.pace.hold); err != nil {
 		return 0, err
 	}
@@ -203,20 +248,37 @@ func (c *checker) pauseMusic(ctx context.Context, d *device) (time.Duration, err
 		return 0, err
 	case later.state != upnp.StatePaused:
 		return 0, problem{text: "it didn't stay paused"}
-	case later.known && later.position > at.position+time.Second:
+	case at.known && later.known && later.position > at.position+time.Second:
 		return 0, problem{text: "it says that it is paused, but goes on"}
 	default:
 		return at.position, nil
 	}
 }
 
-func (c *checker) seek(ctx context.Context, d *device) (string, error) {
-	if err := d.transport.Seek(ctx, seekTarget); err != nil {
-		return "", err
+func (c *checker) seek(ctx context.Context, d *device, zone string, song track) error {
+	if err := c.keepPlaying(ctx, d, zone, song, seekRoom); err != nil {
+		return err
 	}
-	return "", c.await(ctx, c.pace.react, func(ctx context.Context) (bool, error) {
+	var from moment
+	err := c.await(ctx, c.pace.react, func(ctx context.Context) (_ bool, err error) {
+		from, err = d.playing(ctx)
+		return err == nil && from.isOn(song) && from.known, err
+	})
+	if err != nil {
+		return during("read the position", err)
+	}
+	began, target := time.Now(), (from.position + seekJump).Truncate(time.Second)
+	if from.length > 0 && target >= from.length-rounding {
+		return skipError("the file is too short")
+	}
+	if err := d.transport.Seek(ctx, target); err != nil {
+		return err
+	}
+	return c.await(ctx, c.pace.react, func(ctx context.Context) (bool, error) {
 		now, err := d.playing(ctx)
-		return err == nil && now.state == upnp.StatePlaying && now.known && now.position >= seekTarget, err
+		// After a slow answer, the music may have got there by itself.
+		jumped := now.position >= target && time.Since(began) < seekJump-rounding
+		return err == nil && now.state == upnp.StatePlaying && now.known && jumped, err
 	})
 }
 

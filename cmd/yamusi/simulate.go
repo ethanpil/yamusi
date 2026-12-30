@@ -52,6 +52,8 @@ func startSimulation(e env, args []string) ([]*sim.Receiver, error) {
 	flags.DurationVar(&options.Quirks.Delay, "answer-delay", 0, "`Time` before every answer")
 	flags.BoolVar(&options.Quirks.DropEvents, "drop-events", false, "Lose all events")
 	flags.BoolVar(&options.Quirks.RefusePause, "refuse-pause", false, "Refuse to pause music from yamusi")
+	flags.BoolVar(&options.Quirks.RestartOnResume, "restart-on-resume", false, "Start music from yamusi again after a pause")
+	flags.BoolVar(&options.Quirks.IgnoreSeek, "ignore-seek", false, "Accept to seek, but go on at the same place")
 	flags.IntVar(&options.Quirks.DropNext, "drop-next", 0, "Stop instead of playing the next song, this many `times`. -1 means always")
 	flags.IntVar(&options.Quirks.FailLinks, "fail-links", 0, "Fail to link this many `times`. -1 means always")
 	flags.IntVar(&options.Quirks.IgnorePlay, "ignore-play", 0, "Accept a song but play nothing, this many `times`. -1 means always")

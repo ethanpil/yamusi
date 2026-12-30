@@ -223,7 +223,7 @@ func (r *Receiver) transportPlay(call soapCall) (output, upnpError) {
 	}
 	switch {
 	case r.pushing() && r.player.status == paused:
-		r.startClock()
+		r.resume()
 	case r.pushing() || take(&r.quirks.IgnorePlay):
 	default:
 		r.start(r.transport.media, 0)
@@ -262,7 +262,9 @@ func (r *Receiver) transportSeek(call soapCall) (output, upnpError) {
 	if err != nil || at >= it.duration {
 		return nil, upnpIllegalSeekTarget
 	}
-	r.start(it, at)
+	if !r.quirks.IgnoreSeek {
+		r.start(it, at)
+	}
 	return nil, upnpOK
 }
 

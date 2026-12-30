@@ -265,7 +265,8 @@ func (d *download) finish(ctx context.Context, err error) {
 	d.current(func(r *Receiver) {
 		if d.item.duration == 0 {
 			// Without a known length, the music ends where the data does.
-			r.finish()
+			r.player.drained = true
+			r.finishDrained()
 		}
 	})
 }

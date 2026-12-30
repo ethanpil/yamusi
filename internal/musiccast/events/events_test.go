@@ -63,11 +63,15 @@ func TestDelivery(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("Run didn't end")
 	}
-	// The port is free again.
-	if again := Listen(t.Context(), l.Port(), slog.New(slog.DiscardHandler)); again.Port() != l.Port() {
-		t.Error("the port is still in use")
-	} else {
-		_ = again.conn.Close()
+	// The port is free again. Another program can take it for a moment, but Run would keep it for good.
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if again := Listen(t.Context(), l.Port(), slog.New(slog.DiscardHandler)); again.Port() == l.Port() {
+			_ = again.conn.Close()
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the port is still in use")
+		}
 	}
 }
 

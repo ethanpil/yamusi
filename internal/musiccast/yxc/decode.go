@@ -41,6 +41,8 @@ func decode(data []byte, out any) error {
 	}
 	err := json.Unmarshal(data, out,
 		jsontext.AllowDuplicateNames(true),
+		// clean repairs broken UTF-8, but half of an escaped character pair is left.
+		jsontext.AllowInvalidUTF8(true),
 		json.WithUnmarshalers(json.UnmarshalFromFunc(decodeLoosely)))
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrBadAnswer, err)
@@ -101,7 +103,7 @@ func scalarText(value jsontext.Value) (string, bool) {
 	switch value.Kind() {
 	case '"':
 		var s string
-		err := json.Unmarshal(value, &s)
+		err := json.Unmarshal(value, &s, jsontext.AllowInvalidUTF8(true))
 		return s, err == nil
 	case '0', 't', 'f':
 		return string(value), true
