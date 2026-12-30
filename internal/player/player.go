@@ -76,6 +76,8 @@ type pace struct {
 	retry, grace time.Duration
 	// recover is how long a receiver may take after a start of yamusi to say what it plays.
 	recover time.Duration
+	// wake is how long a receiver may take to turn on a zone.
+	wake time.Duration
 	// save is how often the position is saved, and merge how long other changes are collected.
 	save, merge time.Duration
 	// undo is how long something can be undone.
@@ -85,7 +87,7 @@ type pace struct {
 var normalPace = pace{
 	loading: 500 * time.Millisecond, tick: 5 * time.Second, ahead: time.Minute, begin: 20 * time.Second,
 	late: 6 * time.Second, stall: 12 * time.Second, retry: 2 * time.Second, grace: 2 * time.Minute,
-	recover: 12 * time.Second, save: 10 * time.Second, merge: 300 * time.Millisecond, undo: 40 * time.Second,
+	recover: 12 * time.Second, wake: 20 * time.Second, save: 10 * time.Second, merge: 300 * time.Millisecond, undo: 40 * time.Second,
 }
 
 // Player is safe for concurrent use.
@@ -117,6 +119,8 @@ type Player struct {
 	actions []*action
 	// interruptions are announcements that aren't over, and their traces that aren't gone.
 	interruptions []*interruption
+	// reserved are zones where something begins that new announcements must wait for.
+	reserved []*reservation
 	// arrivals counts requests, and asked has the last one for each zone.
 	arrivals uint64
 	asked    map[string]uint64

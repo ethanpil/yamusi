@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -502,4 +504,177 @@ func TestInterruptionsAreWatched(t *testing.T) {
 	l.wantDone(l.interrupt(l.interruption(20*time.Second, "a.main")), true)
 	close(stop)
 	<-stopped
+}
+
+// Yamusi stops right after a receiver began with an announcement. The next start must recognize its address, or it takes the
+// announcement for another app's music, and leaves the zones to it.
+func TestInterruptionSurvivesRestartWhileItBegins(t *testing.T) {
+	options := labOptions{songs: []float64{4000, 160}}
+	l := newLab(t, options, sim.RXA6A, sim.RXS602)
+	first := l.play("one", "a.main")
+	l.wantState(first.StreamID, model.StatePlaying, "one")
+	slowed := make(chan struct{})
+	req := l.interruption(160*time.Second, "a.main", "b.main")
+	req.Live.Media = func(ctx context.Context, r LiveRequest) (media.Item, error) {
+		go func() { // From here on, the answer about whether it plays takes a while.
+			defer close(slowed)
+			for deadline := time.Now().Add(patience); time.Now().Before(deadline) && l.song(l.sims["a"].State().Player.URL) != "two"; {
+				time.Sleep(time.Millisecond)
+			}
+			l.sims["a"].ChangeQuirks(func(q *sim.Quirks) { q.Delay = 700 * time.Millisecond })
+		}()
+		time.Sleep(100 * time.Millisecond) // By now, the stream is saved without the address.
+		return l.announcementOf("two")(ctx, r)
+	}
+	l.interrupt(req)
+	<-slowed
+	l.wantHears("two", "a.main")
+	l.stop()
+	l.sims["a"].ChangeQuirks(func(q *sim.Quirks) { q.Delay = 0 })
+	l.wantHears("two", "a.main")
+	l.open(options)
+	l.wantHears("one", "a.main")
+	l.eventually("the zone is off", func() bool { return !l.zone("b.main").On })
+}
+
+// The music goes on in another receiver meanwhile, so the zones only join it again. Party mode must come back, too.
+func TestInterruptionPutsPartyModeBack(t *testing.T) {
+	l := newLab(t, labOptions{songs: []float64{4000, 60}}, sim.RXA6A, sim.RXS602)
+	l.sims["a"].SetPowerByRemote("main", true)
+	l.sims["a"].SetPartyModeByRemote(true)
+	l.eventually("yamusi knows", func() bool {
+		now := l.house.Save(l.ids("a.zone2", "a.zone3"))
+		return now.Parties[0].On && now.Zones[0].On && now.Zones[1].On
+	})
+	first := l.play("one", "a.main", "a.zone2", "a.zone3", "b.main")
+	l.wantState(first.StreamID, model.StatePlaying, "one")
+	req := l.interruption(60*time.Second, "a.zone2")
+	req.Resolve = "stop:" + strings.Join(l.ids("a.main", "a.zone3"), ",")
+	said := l.interrupt(req)
+	l.wantHears("one", "b.main")
+	if l.sims["a"].State().PartyMode {
+		t.Fatal("party mode goes on, so this shows nothing")
+	}
+	l.wantDone(said, true)
+	l.wantHears("one", "a.main", "a.zone2", "a.zone3", "b.main")
+	if !l.sims["a"].State().PartyMode {
+		t.Error("party mode is off")
+	}
+}
+
+// Whenever the program ends, the address must be known by then, so it is saved before the receiver gets it.
+func TestAnnouncementIsSavedBeforeItBegins(t *testing.T) {
+	l := newLab(t, labOptions{songs: []float64{4000, 400}, pace: func(p *pace) { p.merge = time.Hour }}, sim.RXS602)
+	l.interrupt(l.interruption(400*time.Second, "a.main"))
+	l.wantHears("two", "a.main")
+	saved, err := l.store.Playbacks(t.Context())
+	must(t, err)
+	_, address, _ := strings.Cut(l.sims["a"].State().Player.URL, "/media/")
+	if tag := strings.Split(address, "/")[1]; len(saved) != 1 || !strings.Contains(string(saved[0].State), tag) {
+		t.Errorf("the address with %s isn't among what is saved: %+v", tag, saved)
+	}
+}
+
+// After a restart, a receiver can take so long to answer that the player gives up the announcement. It is still yamusi's.
+func TestInterruptionOfASlowReceiver(t *testing.T) {
+	options := labOptions{songs: []float64{4000, 400}}
+	l := newLab(t, options, sim.RXS602)
+	first := l.play("one", "a.main")
+	l.wantState(first.StreamID, model.StatePlaying, "one")
+	said := l.interrupt(l.interruption(400*time.Second, "a.main"))
+	l.wantState(said.StreamID, model.StatePlaying, "Dinner")
+	l.stop()
+	l.sims["a"].ChangeQuirks(func(q *sim.Quirks) { q.Delay = 100 * time.Millisecond })
+	options.pace = func(p *pace) { p.recover, p.grace = time.Millisecond, patience }
+	l.open(options)
+	l.wantHears("one", "a.main")
+	l.wantState(first.StreamID, model.StatePlaying, "one")
+}
+
+// Yamusi stops while a zone still wakes up for an announcement. The zone looks off after the next start, but isn't for long.
+func TestInterruptionSurvivesRestartWhileZonesWake(t *testing.T) {
+	options := labOptions{songs: []float64{4000, 400}, change: func(_ string, o *sim.Options) { o.PowerOnDelay = 1500 * time.Millisecond }}
+	l := newLab(t, options, sim.RXS602)
+	l.sims["a"].SetPowerByRemote("main", false)
+	l.eventually("the zone is off", func() bool { return !l.zone("a.main").On })
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	ended := make(chan struct{})
+	go func() {
+		defer close(ended)
+		_, _ = l.Interrupt(ctx, l.interruption(400*time.Second, "a.main"))
+	}()
+	l.eventually("the zone wakes", func() bool { return l.zone("a.main").Waking })
+	saved, err := l.store.Interruptions(t.Context())
+	must(t, err)
+	l.stop()
+	<-ended
+	db, err := store.Open(t.Context(), l.path)
+	must(t, err)
+	for _, one := range saved { // As if the program was killed, without anything that it did at its end.
+		must(t, db.SaveInterruption(t.Context(), one))
+	}
+	must(t, db.Close())
+	answer, err := http.Get("http://" + l.sims["a"].Addr() + "/YamahaExtendedControl/v1/main/setPower?power=on")
+	must(t, err)
+	must(t, answer.Body.Close())
+	l.open(options)
+	l.eventually("the zone woke", func() bool { return !l.zone("a.main").Waking })
+	l.eventually("the zone is off", func() bool { return !l.zone("a.main").On })
+	l.eventually("the announcement is forgotten", func() bool {
+		left, err := l.store.Interruptions(t.Context())
+		return err == nil && len(left) == 0
+	})
+	if l.zone("a.main").On {
+		t.Error("the zone is on")
+	}
+}
+
+func TestAwaitInterruptions(t *testing.T) {
+	l := newLab(t, labOptions{songs: []float64{4000, 60}}, sim.RXA6A, sim.RXS602)
+	first := l.play("one", "a.main")
+	l.wantState(first.StreamID, model.StatePlaying, "one")
+	said := l.interrupt(l.interruption(60*time.Second, "a.main"))
+	free, err := l.AwaitInterruptions(t.Context(), l.ids("b.main"))
+	must(t, err)
+	free()
+	if len(said.done) > 0 {
+		t.Error("the zone without the announcement waited")
+	}
+	free, err = l.AwaitInterruptions(t.Context(), l.ids("a.zone2")) // It shares the receiver.
+	must(t, err)
+	free()
+	select {
+	case err := <-said.done:
+		must(t, err)
+	case <-time.After(time.Second):
+		t.Error("it didn't wait for the end")
+	}
+	l.wantHears("one", "a.main")
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	free, err = l.AwaitInterruptions(ctx, l.ids("a.main"))
+	must(t, err)
+	free()
+}
+
+// Another announcement waits behind the first one. Whatever begins next, a schedule must not cut it off.
+func TestAwaitInterruptionsInARow(t *testing.T) {
+	l := newLab(t, labOptions{songs: []float64{4000, 60, 60}}, sim.RXS602)
+	first := l.interrupt(l.interruption(60*time.Second, "a.main"))
+	var second said
+	var running sync.WaitGroup
+	running.Go(func() { second = l.interrupt(l.interruption(60*time.Second, "a.main")) })
+	time.Sleep(50 * time.Millisecond) // By now, it waits.
+	free, err := l.AwaitInterruptions(t.Context(), l.ids("a.main"))
+	must(t, err)
+	l.wantDone(first, true)
+	l.play("one", "a.main")
+	l.wantHears("one", "a.main")
+	time.Sleep(100 * time.Millisecond)
+	l.wantHears("one", "a.main") // Nothing begins before the end of the reservation.
+	free()
+	running.Wait()
+	l.wantDone(second, true)
+	l.wantHears("one", "a.main")
 }

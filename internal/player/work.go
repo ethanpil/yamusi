@@ -207,7 +207,14 @@ func (p *Player) start(ctx context.Context, s *stream) time.Duration {
 	s.pos, s.began = ready.load.Start, p.now()
 	s.seen, s.seenAt = -1, time.Time{}
 	s.tell(ready.load)
+	p.save(s, false)
+	announces := s.item.Kind == "announcement"
 	p.mu.Unlock()
+	if announces {
+		// Now, because the program can end at any time. If the next start doesn't recognize the address, it takes the
+		// announcement for another app's music, and leaves the zones to it.
+		p.saveNow(ctx, s)
+	}
 
 	if err = receiver.Start(ctx, ready.media); err != nil {
 		return p.startFailed(ctx, s, err)

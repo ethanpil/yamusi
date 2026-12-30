@@ -26,6 +26,9 @@ type connectTask struct {
 	keep string
 	// fresh is true if the input is about to play something else, which zones that hear it already would notice.
 	fresh bool
+	// plain are receivers that weren't in party mode before yamusi turned it on for a moment. It ends if the zones can do
+	// without it. Otherwise, they would follow Main from now on.
+	plain []string
 }
 
 // releaseTask is to silence zones.
@@ -33,6 +36,10 @@ type releaseTask struct {
 	zones []string
 	// off also turns them off.
 	off bool
+	// hush are those of the zones that go back to the silence that they were in. They stay on, but their own inputs must not
+	// begin to sound, so those that can't be silent otherwise are turned off. party are receivers whose party mode belongs
+	// to how things were, so it doesn't end.
+	hush, party []string
 }
 
 // plan is what to do and what comes of it.
@@ -54,6 +61,8 @@ type plan struct {
 	kept string
 	// ended are the sources that nobody hears anymore.
 	ended []source
+	// hush and party are those of the releaseTask.
+	hush, party []string
 }
 
 // move is music of yamusi that goes on from another receiver.
@@ -159,13 +168,16 @@ func connectFrom(w *world, task connectTask, zones, stop []string, lead string) 
 			used[owner.id] = true
 		}
 	}
+	for _, id := range task.plain {
+		d.endStrayParty(d.receiver(id), zones, task.input, r.id)
+	}
 	d.continueOthers(union(zones, stop), used, source{task.keep, task.input})
 	if len(task.off) > 0 {
-		d.silence(task.off, true, used)
+		d.silence(task.off, task.off, used)
 	}
-	d.silence(stop, false, used)
+	d.silence(stop, nil, used)
 	reached := d.route(zones, task.input, lead, task.keep != r.id)
-	d.endOurParty(r.id, nil, false)
+	d.endOurParty(r.id, nil)
 
 	d.target, d.lead, d.zones, d.stopped = source{r.id, task.input}, lead, reached, stop
 	d.kept = task.keep
@@ -238,6 +250,9 @@ func (d *draft) changes(expected []string, as func(source) source) []string {
 		now, zoneNow := after.zone(z.id)
 		if z.on != zoneNow.on {
 			return true
+		}
+		if z.on && before.finished(before.source(r, z)) {
+			return false
 		}
 		heard := before.sound(r, z)
 		hears := after.source(now, zoneNow)
@@ -356,7 +371,9 @@ func (d *draft) route(zones []string, input, lead string, fresh bool) (reached [
 		d.lost = append(d.lost, zoneID(r, key))
 	}
 
-	d.freeForGroup(r, leadKey, clients)
+	if len(clients) > 0 || !d.sendsOther(r, zones, input) {
+		d.freeForGroup(r, leadKey, clients)
+	}
 	d.wake(r, own)
 	d.tune(r, own, input)
 	for _, c := range clients {
@@ -381,6 +398,19 @@ func canLink(leader *receiver, zoneKey, input string, client *receiver) bool {
 	return client.online && client.ip != "" && client.ip != leader.ip && leader.linkable(input) &&
 		leader.features.Distribution.CanServe(zoneKey) &&
 		leader.features.Distribution.CanLead(&client.features.Distribution)
+}
+
+// sendsOther reports whether a receiver leads a group with a zone that isn't selected and goes on with what it plays while
+// the selected ones hear an input. That group is in nobody's way.
+func (d *draft) sendsOther(r *receiver, zones []string, input string) bool {
+	if r.link.role != yxc.RoleServer {
+		return false
+	}
+	z := r.zone(r.link.zone)
+	if z == nil || slices.Contains(zones, z.id) || r.follows(z) {
+		return false
+	}
+	return d.sound(r, z) != (source{}) && !(r.isNetwork(z.input) && r.isNetwork(input))
 }
 
 // freeForGroup ends the links that stand in the way. The group that r leads is kept if it sends the right
@@ -466,6 +496,27 @@ func (d *draft) endPartyFor(r *receiver, w ways) {
 	d.wake(r, w)
 }
 
+// endStrayParty ends the party mode that yamusi started if all zones that follow are about to hear an input that they have
+// themselves. leader is the ID of the receiver that plays it.
+func (d *draft) endStrayParty(r *receiver, zones []string, input, leader string) {
+	if r == nil || !r.party || !r.partyIsOurs {
+		return
+	}
+	if r.id != leader {
+		input = yxc.InputMCLink
+	}
+	var followers []string
+	for i := range r.zones {
+		if z := &r.zones[i]; z.on && r.inParty(z) {
+			if !slices.Contains(zones, z.id) || !z.features.HasInput(input) {
+				return
+			}
+			followers = append(followers, z.key)
+		}
+	}
+	d.endPartyFor(r, ways{own: followers})
+}
+
 // tune gives the zones of one receiver their inputs.
 func (d *draft) tune(r *receiver, w ways, input string) {
 	d.endPartyFor(r, w)
@@ -504,7 +555,7 @@ func (d *draft) joins(r *receiver, clients []*receiver, byClient map[string]ways
 // zones show up as affected. keep is left alone.
 func (d *draft) continueOthers(leaving []string, used map[string]bool, keep source) {
 	for _, s := range d.before.sources() {
-		if s == keep {
+		if s == keep || d.before.finished(s) {
 			continue
 		}
 		playing := d.before.listeners(s)
@@ -578,9 +629,9 @@ func (w *world) sources() []source {
 
 // silence ends what the zones hear, with as little else as possible: music that nobody else hears stops,
 // linked receivers leave and get their earlier inputs back, or go back to standby if yamusi woke them for this, and
-// whatever still makes a sound is turned off.
+// whatever still makes a sound is turned off, like the zones in off.
 // Zones on used receivers can only be turned off.
-func (d *draft) silence(zones []string, off bool, used map[string]bool) {
+func (d *draft) silence(zones, off []string, used map[string]bool) {
 	heard := map[string]source{}
 	for _, id := range zones {
 		if r, z := d.before.zone(id); r != nil && r.online && z.on {
@@ -599,11 +650,11 @@ func (d *draft) silence(zones []string, off bool, used map[string]bool) {
 			return true
 		}
 		r, z := d.zone(id)
-		return !off && (was == source{} || d.source(r, z) != was || d.silent(was)) && !used[r.id]
+		return !slices.Contains(off, id) && (was == source{} || d.source(r, z) != was || d.silent(was)) && !used[r.id]
 	}))
 	for id := range heard {
 		if r, _ := d.zone(id); !used[r.id] {
-			d.endOurParty(r.id, zones, !off)
+			d.endOurParty(r.id, zones)
 		}
 	}
 }
@@ -615,7 +666,7 @@ func (d *draft) stopMusic(zones []string, used map[string]bool) {
 		if used[r.id] || !r.isNetwork(s.input) || !overlap(d.before.listeners(s), zones) {
 			continue
 		}
-		if len(without(d.listeners(s), zones)) > 0 {
+		if len(without(d.listeners(s), zones)) > 0 && !d.before.finished(s) {
 			continue
 		}
 		if !r.quiet && r.player == s.input {
@@ -650,14 +701,14 @@ func (d *draft) noteEnded(keep string) {
 }
 
 // goHome gives leaving zones their own inputs back, and takes a receiver out of its group if nobody else needs
-// that. With off, the zones are about to be turned off anyway.
-func (d *draft) goHome(r *receiver, leaving []string, off bool) {
+// that. Those in off are about to be turned off anyway.
+func (d *draft) goHome(r *receiver, leaving, off []string) {
 	send := func(z *zone) {
 		switch home := z.home(); {
 		case !z.on || home == "":
 			// Zones that are off keep mc_link. They can't change, and are silent when they wake.
-		case z.woken && !off && home != yxc.InputServer:
-			d.turnOff([]string{z.id}) // It was off before the music, and its input could make a sound.
+		case !slices.Contains(off, z.id) && (z.woken && home != yxc.InputServer || d.mustHush(r, z, home)):
+			d.turnOff([]string{z.id}) // It was off or silent before the music, and its input could make a sound.
 		default:
 			d.do(step{kind: stepInput, receiver: r.id, zones: []string{z.key}, input: home, quiet: true})
 		}
@@ -728,30 +779,32 @@ func (d *draft) turnOff(zones []string) {
 	}
 }
 
+// mustHush reports whether a zone goes back to silence, but would hear its own input.
+func (d *draft) mustHush(r *receiver, z *zone, input string) bool {
+	return slices.Contains(d.hush, z.id) && !r.isNetwork(input)
+}
+
 // endOurParty ends the party mode that yamusi started once at most the leaving zones follow, in silence.
-// With keepOn, they stay on, except for zones that yamusi woke, because their own inputs could make a sound.
-func (d *draft) endOurParty(receiverID string, leaving []string, keepOn bool) {
+// They stay on, except for zones that yamusi woke or that go back to silence, because their own inputs could make a sound.
+func (d *draft) endOurParty(receiverID string, leaving []string) {
 	r := d.receiver(receiverID)
-	if !r.party || !r.partyIsOurs {
+	if !r.party || !r.partyIsOurs || slices.Contains(d.party, r.id) {
 		return
 	}
-	var followers, woken []string
+	var followers, noisy []string
 	for i := range r.zones {
 		if z := &r.zones[i]; z.on && r.inParty(z) {
 			if d.sound(r, z) != (source{}) || !slices.Contains(leaving, z.id) {
 				return
 			}
-			if keepOn && z.woken && z.input != yxc.InputServer {
-				woken = append(woken, z.id)
+			if z.woken && z.input != yxc.InputServer || d.mustHush(r, z, z.input) {
+				noisy = append(noisy, z.id)
 				continue
 			}
 			followers = append(followers, z.key)
 		}
 	}
-	if len(followers) > 0 && !keepOn {
-		return
-	}
-	d.turnOff(woken)
+	d.turnOff(noisy)
 	d.do(step{kind: stepParty, receiver: r.id, on: false})
 	if len(followers) > 0 {
 		d.do(step{kind: stepPower, receiver: r.id, zones: followers, on: true})
@@ -761,6 +814,7 @@ func (d *draft) endOurParty(receiverID string, leaving []string, keepOn bool) {
 // planRelease silences zones and lets the others go on.
 func planRelease(w *world, task releaseTask, c choices) *draft {
 	d := newDraft(w)
+	d.hush, d.party = task.hush, task.party
 	leaving := without(union(task.zones, c.stop, c.add), c.skip)
 	leaving = slices.DeleteFunc(leaving, func(id string) bool {
 		r, _ := w.zone(id)
@@ -768,10 +822,39 @@ func planRelease(w *world, task releaseTask, c choices) *draft {
 	})
 	d.continueOthers(leaving, nil, source{})
 	d.needMain, d.lost = nil, nil
-	d.silence(leaving, task.off, nil)
+	var off []string
+	if task.off {
+		off = without(leaving, task.hush)
+	}
+	d.silence(leaving, off, nil)
+	d.turnOff(d.zoneIDs(func(r *receiver, z *zone) bool { return slices.Contains(task.hush, z.id) && d.sound(r, z) != source{} }))
 	d.stopped = leaving
 	d.noteEnded("")
 	d.affected = d.changes(union(leaving, c.stop), func(s source) source { return s })
+	return d
+}
+
+// planPartyBack turns party mode on again after something ended it. Nobody may notice more of that than that the followers,
+// which were on before, are on again. Otherwise, all that would change count as affected.
+func planPartyBack(w *world, receiverID string, followers []string, ours bool) *draft {
+	d := newDraft(w)
+	d.wakes = true
+	r := d.receiver(receiverID)
+	main := r.zone(yxc.ZoneMain)
+	if r.party {
+		return d
+	}
+	if !main.on { // Receivers refuse party mode then.
+		d.affected = []string{main.id}
+		return d
+	}
+	d.do(step{kind: stepParty, receiver: r.id, on: true, theirs: !ours})
+	d.stopped = followers
+	d.affected = w.zoneIDs(func(before *receiver, z *zone) bool {
+		now, zoneNow := d.zone(z.id)
+		wakes := !z.on && zoneNow.on && slices.Contains(followers, z.id)
+		return z.on != zoneNow.on && !wakes || w.sound(before, z) != d.sound(now, zoneNow)
+	})
 	return d
 }
 

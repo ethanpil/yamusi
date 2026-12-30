@@ -109,6 +109,24 @@ func (p *Player) flush() {
 	}
 }
 
+// saveNow writes what a stream does without waiting for flush, which writes it again soon.
+func (p *Player) saveNow(ctx context.Context, s *stream) {
+	p.mu.Lock()
+	now := p.playback(s.id, true)
+	p.mu.Unlock()
+	if now.Kind == "" {
+		return // It ended.
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	if err := p.store.SavePlayback(ctx, now); err != nil {
+		p.log.Warn("couldn't save a queue for the next start", "error", err)
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.save(s, false) // It can have ended or changed meanwhile.
+}
+
 // playback describes a stream or resumable for the database. Kind is empty if there is no such one anymore. mu is
 // held.
 func (p *Player) playback(id string, withSongs bool) store.Playback {

@@ -30,6 +30,8 @@ type Player interface {
 	Stop(ctx context.Context, req player.StopRequest) (*player.Outcome, error)
 	SetRepeat(e player.Edit, mode string) error
 	Wait(ctx context.Context, streamID string) error
+	// AwaitInterruptions waits until announcements in the zones are over, and keeps new ones waiting until free is called.
+	AwaitInterruptions(ctx context.Context, zoneIDs []string) (free func(), err error)
 	Name(ctx context.Context, item model.PlayItem) (string, error)
 	CheckZones(ctx context.Context, item model.PlayItem, name string, zoneIDs []string) error
 	Notify(level, text string)

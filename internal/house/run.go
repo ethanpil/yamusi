@@ -87,7 +87,7 @@ func (r *runner) step(ctx context.Context, s step) {
 		if s.on && len(r.fine(d, []string{yxc.ZoneMain})) == 0 {
 			return // There is nothing to follow.
 		}
-		if err := r.party(ctx, d, s.on); err != nil {
+		if err := r.party(ctx, d, s.on, !s.theirs); err != nil {
 			r.h.log.Warn("couldn't change party mode", "receiver", d.id, "on", s.on, "error", err)
 		}
 	case stepStop:
@@ -214,10 +214,10 @@ func (r *runner) input(ctx context.Context, d *device, key, input string, quiet 
 	return err
 }
 
-func (r *runner) party(ctx context.Context, d *device, on bool) error {
+func (r *runner) party(ctx context.Context, d *device, on, ours bool) error {
 	r.h.remember(ctx, func(m *memory) {
 		m.Party = remove(m.Party, d.id)
-		if on {
+		if on && ours {
 			m.Party = add(m.Party, d.id)
 		}
 	})

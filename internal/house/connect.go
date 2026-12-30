@@ -43,6 +43,10 @@ type ConnectRequest struct {
 	Before func(Saved)
 	// Resolve is the ID of the chosen option of an earlier *model.Conflict, or ResolveAuto.
 	Resolve string
+	// Over is that of the RestoreRequest.
+	Over string
+	// plain is that of the connectTask, for Restore.
+	plain []string
 }
 
 // ReleaseRequest asks for silence in zones.
@@ -52,6 +56,9 @@ type ReleaseRequest struct {
 	Off bool
 	// Resolve is like in ConnectRequest.
 	Resolve string
+	// hush and party are those of the releaseTask, for Restore, and over that of the RestoreRequest.
+	hush, party []string
+	over        string
 }
 
 // Route is where to play something so that zones hear it.
@@ -133,7 +140,7 @@ func (h *House) Connect(ctx context.Context, req ConnectRequest) (*Result, error
 }
 
 func (req ConnectRequest) manner() manner {
-	how := manner{unasked: req.Unasked, wakes: !req.Unasked, avoid: req.Avoid, before: req.Before}
+	how := manner{unasked: req.Unasked, wakes: !req.Unasked, avoid: req.Avoid, before: req.Before, over: req.Over}
 	if (req.Fresh || req.Quiet) && req.Input != yxc.InputTuner { // Only network inputs know the mode.
 		how.quiet = req.Input // Or the old station would play for a moment.
 	}
@@ -147,7 +154,9 @@ func (req ConnectRequest) task(w *world, ready []string) connectTask {
 	if req.Keep != "" {
 		zones = union(zones, w.listeners(source{req.Keep, req.Input}))
 	}
-	return connectTask{zones: without(zones, off), off: off, input: req.Input, receiver: req.ReceiverID, keep: req.Keep, fresh: req.Fresh}
+	return connectTask{
+		zones: without(zones, off), off: off, input: req.Input, receiver: req.ReceiverID, keep: req.Keep, fresh: req.Fresh, plain: req.plain,
+	}
 }
 
 // Release silences zones. Music that others hear goes on for them. Linked receivers leave their group and get their
@@ -156,8 +165,10 @@ func (req ConnectRequest) task(w *world, ready []string) connectTask {
 //
 // It returns a *model.Conflict if other zones can't go on.
 func (h *House) Release(ctx context.Context, req ReleaseRequest) (*Result, error) {
-	return h.change(ctx, req.ZoneIDs, req.Resolve, manner{}, func(w *world, zones []string) planner {
-		return func(c choices) *draft { return planRelease(w, releaseTask{zones: zones, off: req.Off}, c) }
+	return h.change(ctx, req.ZoneIDs, req.Resolve, manner{over: req.over}, func(w *world, zones []string) planner {
+		return func(c choices) *draft {
+			return planRelease(w, releaseTask{zones: zones, off: req.Off, hush: req.hush, party: req.party}, c)
+		}
 	})
 }
 
@@ -280,6 +291,7 @@ type manner struct {
 	quiet                  string
 	avoid                  []string
 	before                 func(Saved)
+	over                   string
 }
 
 // change plans and carries out an action. If the leader fails, it plans again without it. If zones didn't get where they
@@ -311,7 +323,7 @@ func (h *House) change(ctx context.Context, zones []string, resolve string, how 
 		if err != nil {
 			return total.orNil(), err
 		}
-		w.chosen = zones
+		w.chosen, w.over = zones, how.over
 		ready, problems, err := w.available(zones)
 		if err != nil {
 			return total.orNil(), err

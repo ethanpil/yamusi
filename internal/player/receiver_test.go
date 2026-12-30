@@ -106,6 +106,13 @@ func TestTune(t *testing.T) {
 	must(t, tune(house.Tuning{Preset: 2}, house.ResolveAuto, main))
 	wantFM(101_100)
 
+	// An old answer can leave out zones that hear the tuner by now.
+	if err := tune(house.Tuning{Band: "fm", Frequency: 88_500}, "skip:"+main, main); !errors.Is(err, store.ErrInvalid) {
+		t.Errorf("a station for nobody: %v", err)
+	}
+	_ = wantConflict(t, tune(house.Tuning{Band: "fm", Frequency: 88_500}, "skip:"+main, main, second, l.id("b.main")), model.ConflictTogether)
+	wantFM(101_100)
+
 	// Next and previous go through the presets.
 	_, err := l.Control(ctx, ControlRequest{ZoneIDs: []string{second}, Command: CommandPrevious})
 	_ = wantConflict(t, err, model.ConflictTogether)

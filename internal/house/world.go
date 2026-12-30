@@ -17,6 +17,9 @@ type world struct {
 	owned map[string]bool
 	// chosen are the zones that an action is for, also those that can't take part.
 	chosen []string
+	// over is the receiver whose announcement ended, although it still counts as owned, or "". Zones that hear it have
+	// nothing to lose. See finished.
+	over string
 }
 
 type receiver struct {
@@ -82,7 +85,7 @@ func (s source) id() string {
 }
 
 func (w *world) clone() *world {
-	c := &world{receivers: make([]*receiver, len(w.receivers)), owned: w.owned, chosen: w.chosen}
+	c := &world{receivers: make([]*receiver, len(w.receivers)), owned: w.owned, chosen: w.chosen, over: w.over}
 	for i, r := range w.receivers {
 		copied := *r
 		copied.zones = slices.Clone(r.zones)
@@ -245,6 +248,11 @@ func (w *world) silent(s source) bool {
 	return r.quiet || r.player != s.input
 }
 
+// finished reports whether a source is only what is left of yamusi's music, and nobody else plays there now.
+func (w *world) finished(s source) bool {
+	return s == source{w.over, yxc.InputServer} && (w.owned[s.receiver] || w.silent(s))
+}
+
 // listeners lists the zones that hear a source.
 func (w *world) listeners(s source) []string {
 	return w.zoneIDs(func(r *receiver, z *zone) bool { return w.sound(r, z) == s })
@@ -282,8 +290,10 @@ type step struct {
 	receiver string
 	// zones are keys. For stepLink it holds the zone that leads.
 	zones []string
-	on    bool   // stepPower, stepParty
-	input string // stepInput
+	on    bool // stepPower, stepParty
+	// theirs, for stepParty, says that party mode isn't yamusi's, so yamusi never ends it by itself.
+	theirs bool
+	input  string // stepInput
 	// quiet, for stepInput, keeps a receiver from going on with what it last played on that input.
 	quiet bool
 	// joins are the clients that stepLink adds.
@@ -327,7 +337,7 @@ func (w *world) apply(s step) {
 			r.setInput(key, s.input)
 		}
 	case stepParty:
-		r.setParty(s.on)
+		r.setParty(s.on, !s.theirs)
 	case stepStop:
 		r.quiet, r.cut = true, true
 	case stepUnlink:
@@ -371,9 +381,9 @@ func (r *receiver) setInput(key, input string) {
 	}
 }
 
-func (r *receiver) setParty(on bool) {
+func (r *receiver) setParty(on, ours bool) {
 	r.party = on
-	r.partyIsOurs = on
+	r.partyIsOurs = on && ours
 	for i := range r.zones {
 		if z := &r.zones[i]; z.key != yxc.ZoneMain && z.party && isMusicZone(z.features) {
 			z.on = on

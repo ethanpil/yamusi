@@ -161,6 +161,9 @@ knowing models. To add a setting, add a line there. `soundVersion` of a zone tel
   people turn off or use for something else. It is saved, so the end also comes after a restart.
 - **A start is saved before it changes anything** (`attempt`), with how the zones were. If yamusi dies in the first seconds, the
   next start of the program begins again, and still turns off in the end what the first attempt woke.
+- **A start waits until announcements in its zones are over** (`player.AwaitInterruptions`), and at most as long as they may
+  take. All of its zones wait, so they start together. The end stays as planned. New announcements wait until the music
+  plays, and then interrupt it. If people change the schedule meanwhile, the clock looks at it again.
 - **The next schedule takes over zones** before the last one ends, so they stay on in between. Whether the zone was
   woken moves along.
 
@@ -175,7 +178,12 @@ in `announcements` in the data directory. The media server makes the MP3 for rec
   still loses the volume of the announcement, unless someone changed that, too.
 - **Receivers are read again right before zones go back** (`house.LookAgain`), because events come late or get lost. Otherwise,
   what somebody just did with the remote would be undone.
-- **What was silent stays silent.** Such a zone is turned on again only if its input can't make a sound.
+- **What was silent stays silent.** Such a zone stays on, or is turned on again, only if it hears nothing then.
+- **Party mode comes back**, too, if the announcement had to end it, and ends if only the announcement needed it. If people
+  turn it on or off meanwhile, it stays like that. Receivers refuse it while Main is off. Then zones
+  whose own inputs would sound stay off.
+- **A restart recognizes the announcement by its address**, which is saved before the receiver gets it. Zones that were
+  still waking up when yamusi died are turned off once they are on.
 - **A zone that is off takes no volume.** So if someone turns a zone off during an announcement, yamusi waits until it is on again.
 - **Pausing or stopping an announcement asks for silence.** Zones go back, but the music waits.
 - **One announcement plays at a time.** The others wait, and their questions come at once, while someone is there to answer.

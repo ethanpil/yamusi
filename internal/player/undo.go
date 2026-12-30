@@ -141,15 +141,15 @@ func (p *Player) restore(ctx context.Context, m *Moment, since *house.Saved) (*O
 		return nil, err
 	}
 	defer a.end()
-	return p.restoreIn(a, m, since)
+	return p.restoreIn(a, m, since, "")
 }
 
-// restoreIn is restore within an action for the zones.
-func (p *Player) restoreIn(a *action, m *Moment, since *house.Saved) (*Outcome, error) {
+// restoreIn is restore within an action for the zones. over is that of house.RestoreRequest.
+func (p *Player) restoreIn(a *action, m *Moment, since *house.Saved, over string) (*Outcome, error) {
 	if since != nil {
 		p.house.LookAgain(a.ctx, m.zones())
 	}
-	req := house.RestoreRequest{To: house.Saved{At: m.saved.At, Tuners: m.saved.Tuners}, Since: since}
+	req := house.RestoreRequest{To: house.Saved{At: m.saved.At, Tuners: m.saved.Tuners, Parties: m.saved.Parties}, Since: since, Over: over}
 	// Zones go back to streams that still play elsewhere. The others begin again.
 	var rejoins []rejoin
 	p.mu.Lock()
@@ -178,6 +178,12 @@ func (p *Player) restoreIn(a *action, m *Moment, since *house.Saved) (*Outcome, 
 
 	// The zones can be in each other's way, so what doesn't work yet comes again after the rest.
 	out := &Outcome{}
+	joined := map[string]bool{}
+	for _, r := range rejoins {
+		for _, id := range r.zones {
+			joined[id] = true
+		}
+	}
 	for {
 		restored, err := p.house.Restore(a.ctx, req)
 		if restored != nil {
@@ -188,11 +194,15 @@ func (p *Player) restoreIn(a *action, m *Moment, since *house.Saved) (*Outcome, 
 			return nil, err
 		}
 		waiting := len(rejoins)
-		if rejoins, err = p.rejoin(a, rejoins, out); err != nil {
+		if rejoins, err = p.rejoin(a, rejoins, over, out); err != nil {
 			return nil, err
 		}
 		if len(rejoins) == waiting || len(restored.Skipped)+len(rejoins) == 0 {
-			return out, nil
+			if len(joined) == 0 {
+				return out, nil
+			}
+			req.To.Zones = slices.DeleteFunc(slices.Clone(m.saved.Zones), func(z house.SavedZone) bool { return !joined[z.ID] })
+			return out, p.house.RestoreParties(a.ctx, req)
 		}
 		req.To.Zones = slices.DeleteFunc(req.To.Zones, func(z house.SavedZone) bool { return !slices.Contains(restored.Skipped, z.ID) })
 	}
@@ -205,7 +215,7 @@ type rejoin struct {
 }
 
 // rejoin connects zones with their streams again. It returns those for which that would change others now.
-func (p *Player) rejoin(a *action, list []rejoin, out *Outcome) (blocked []rejoin, err error) {
+func (p *Player) rejoin(a *action, list []rejoin, over string, out *Outcome) (blocked []rejoin, err error) {
 	for _, r := range list {
 		p.mu.Lock()
 		keep, alive := r.stream.route.ReceiverID, p.has(r.stream)
@@ -213,7 +223,7 @@ func (p *Player) rejoin(a *action, list []rejoin, out *Outcome) (blocked []rejoi
 		if !alive {
 			continue
 		}
-		result, err := p.house.Connect(a.ctx, house.ConnectRequest{ZoneIDs: r.zones, Keep: keep})
+		result, err := p.house.Connect(a.ctx, house.ConnectRequest{ZoneIDs: r.zones, Keep: keep, Over: over})
 		if result != nil {
 			a.settle(result, r.stream, nil)
 			out.Failed = append(out.Failed, result.Failed...)

@@ -265,10 +265,17 @@ func (p *Player) goBack(ctx context.Context, i *interruption, paused bool) {
 		m.streams[n].goal.playing = s.goal.playing && !paused
 	}
 	back.streams = m.streams
+	over := ""
+	if said != nil {
+		id := said.route.ReceiverID
+		if s := p.at(id); (s == nil || s == said) && p.house.Joined(id, m.zones()) {
+			over = id
+		}
+	}
 	p.mu.Unlock()
 
 	p.log.Debug("putting zones back after an announcement", "to", back.saved.Zones, "since", since, "now", p.house.Save(m.zones()).Zones)
-	out, err := p.restoreIn(a, &back, since)
+	out, err := p.restoreIn(a, &back, since, over)
 	switch {
 	case p.base.Err() != nil:
 		return
@@ -443,7 +450,7 @@ func (p *Player) queueInterruption(ctx context.Context, i *interruption, zones [
 	i.before.saved = p.house.Save(zones)
 	for slices.ContainsFunc(p.interruptions, func(o *interruption) bool {
 		return !o.back && overlap(p.reach(zones), p.reach(o.before.zones()))
-	}) {
+	}) || slices.ContainsFunc(p.reserved, func(r *reservation) bool { return overlap(p.reach(zones), p.reach(r.zones)) }) {
 		if err := p.waitTurn(ctx); err != nil {
 			return err
 		}
@@ -469,6 +476,7 @@ func (p *Player) loadInterruptions(ctx context.Context) error {
 			id: one.ID, before: &Moment{saved: state.Before}, since: state.Since, stream: state.StreamID, heard: state.Heard, until: state.Until,
 			left: state.Left, back: state.Back,
 		}
+		i.said = p.find(i.stream) // Now, because it can turn out that it doesn't play anymore. Its addresses still count.
 		for _, s := range state.Streams {
 			past := unpackState(s.ID, s.State, s.Songs, state.Before.At)
 			i.before.streams = append(i.before.streams, past)
@@ -503,17 +511,85 @@ func (p *Player) recoverInterruption(ctx context.Context, i *interruption) {
 			return
 		}
 	}
+	p.awaitWaking(ctx, i)
+	if ctx.Err() != nil {
+		return
+	}
 	p.log.Info("putting zones back after an announcement before the restart")
 	p.mu.Lock()
-	s := p.find(i.stream)
-	i.said = s
+	s := i.said
+	plays := s != nil && p.has(s)
 	p.mu.Unlock()
-	if s == nil {
+	if !plays {
 		p.goBack(ctx, i, false)
 		return
 	}
 	p.goBackAfter(ctx, i, s)
 }
+
+// awaitWaking gives receivers the time to do what the last program asked for right before it ended. A zone that is still
+// waking looks off, so putting it back would do nothing, and then it would stay on.
+func (p *Player) awaitWaking(ctx context.Context, i *interruption) {
+	if i.since != nil {
+		return // The announcement had all of its zones.
+	}
+	asleep := func() bool {
+		return slices.ContainsFunc(i.before.saved.Zones, func(was house.SavedZone) bool {
+			z, err := p.house.Zone(was.ID)
+			return err == nil && !was.On && !z.Power
+		})
+	}
+	for asleep() && p.now().Sub(i.before.saved.At) < p.pace.wake {
+		if sleep(ctx, p.pace.loading) != nil {
+			return
+		}
+	}
+}
+
+// AwaitInterruptions waits until no announcement is on its way in the zones or on their receivers, but not longer than those
+// may take. New ones wait there until free is called. Schedules use it to start, or they would cut announcements off. Whoever
+// plays something by hand wants it now.
+func (p *Player) AwaitInterruptions(ctx context.Context, zoneIDs []string) (free func(), err error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for {
+		var end time.Time
+		reach := p.reach(zoneIDs)
+		for _, i := range p.interruptions {
+			if i.back || !overlap(reach, p.reach(i.before.zones())) {
+				continue
+			}
+			over := i.until
+			if over.IsZero() {
+				over = p.now() // It waits for its zones, and doesn't know yet.
+			}
+			if over = over.Add(p.pace.begin); over.After(end) { // Going back takes a moment, too.
+				end = over
+			}
+		}
+		rest := end.Sub(p.now())
+		if rest <= 0 { // Also if there is none.
+			break
+		}
+		waiting, cancel := context.WithTimeout(ctx, rest)
+		_ = p.waitTurn(waiting) // The next look shows what happened.
+		cancel()
+		if ctx.Err() != nil {
+			return nil, context.Cause(ctx)
+		}
+	}
+	r := &reservation{zoneIDs}
+	p.reserved = append(p.reserved, r)
+	return func() {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		p.reserved = slices.DeleteFunc(p.reserved, func(o *reservation) bool { return o == r })
+		p.turned()
+	}, nil
+}
+
+// reservation keeps announcements waiting that would begin in zones. See AwaitInterruptions.
+type reservation struct{ zones []string }
 
 // ready reports whether everything is known that is needed to put zones back.
 func (p *Player) ready(i *interruption) bool {

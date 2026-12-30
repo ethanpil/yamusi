@@ -9,6 +9,7 @@ import (
 
 	"github.com/ethanpil/yamusi/internal/model"
 	"github.com/ethanpil/yamusi/internal/musiccast/yxc"
+	"github.com/ethanpil/yamusi/internal/store"
 )
 
 // Saved is what zones did at one moment. It can be kept as JSON.
@@ -17,6 +18,24 @@ type Saved struct {
 	Zones []SavedZone `json:"zones"`
 	// Tuners are the stations of the tuners that the zones heard.
 	Tuners []SavedTuner `json:"tuners,omitempty"`
+	// Parties has the party mode of each receiver of the zones, also if it is off.
+	Parties []SavedParty `json:"parties,omitempty"`
+}
+
+// SavedParty is the party mode of a receiver. Ours says that yamusi turned it on.
+type SavedParty struct {
+	ReceiverID string `json:"receiverId"`
+	On         bool   `json:"on,omitempty"`
+	Ours       bool   `json:"ours,omitempty"`
+}
+
+func (s *Saved) party(receiverID string) SavedParty {
+	for _, p := range s.Parties {
+		if p.ReceiverID == receiverID {
+			return p
+		}
+	}
+	return SavedParty{}
 }
 
 // SavedTuner is what the tuner of a receiver played.
@@ -66,6 +85,7 @@ func (h *House) Save(zoneIDs []string) Saved {
 			one.Input = z.earlier
 		}
 		saved.Zones = append(saved.Zones, one)
+		saved.growParty(SavedParty{r.id, r.party, r.partyIsOurs})
 		known := slices.ContainsFunc(saved.Tuners, func(t SavedTuner) bool { return t.ReceiverID == heard.receiver })
 		if tuning := h.tuning(heard); tuning != (Tuning{}) && !known {
 			saved.Tuners = append(saved.Tuners, SavedTuner{heard.receiver, tuning})
@@ -98,10 +118,19 @@ func (s *Saved) grow(more Saved) bool {
 			s.Tuners = append(s.Tuners, t)
 		}
 	}
+	for _, p := range more.Parties {
+		s.growParty(p)
+	}
 	if s.At.IsZero() {
 		s.At = more.At
 	}
 	return len(s.Zones) > known
+}
+
+func (s *Saved) growParty(p SavedParty) {
+	if !slices.ContainsFunc(s.Parties, func(old SavedParty) bool { return old.ReceiverID == p.ReceiverID }) {
+		s.Parties = append(s.Parties, p)
+	}
 }
 
 // tuning returns how to get back to what a source plays, or nothing if it isn't a tuner. mu is held.
@@ -131,6 +160,17 @@ type RestoreRequest struct {
 	// Music lists the receivers in To whose music from yamusi should go on. Their zones are connected again, and
 	// the caller starts the music. Zones that heard the server input of others become silent.
 	Music []string
+	// Over is the receiver that played an announcement which is over, if Joined says that people added zones to it. They
+	// follow the others now.
+	Over string
+}
+
+// Joined reports whether zones besides the given ones hear the server input of a receiver.
+func (h *House) Joined(receiverID string, zones []string) bool {
+	w := h.snapshot()
+	return len(w.zoneIDs(func(r *receiver, z *zone) bool {
+		return !slices.Contains(zones, z.id) && w.source(r, z) == source{receiverID, yxc.InputServer}
+	})) > 0
 }
 
 // Restored is what Restore did.
@@ -145,7 +185,7 @@ type Restored struct {
 	Results []*Result
 }
 
-// Restore puts zones back: power, input, links, and the station of a tuner. It never changes other zones. For volumes, see
+// Restore puts zones back: power, input, links, party mode, and the station of a tuner. It never changes other zones. For volumes, see
 // RestoreVolumes.
 func (h *House) Restore(ctx context.Context, req RestoreRequest) (*Restored, error) {
 	out := &Restored{}
@@ -154,8 +194,9 @@ func (h *House) Restore(ctx context.Context, req RestoreRequest) (*Restored, err
 	groups := map[source][]string{}
 	var order []source
 	var zones []SavedZone
+	w := h.snapshot()
 	for _, z := range req.To.Zones {
-		if !h.stillOurs(z.ID, req.Since) {
+		if !h.stillOurs(z.ID, req.Since) || req.partyChanged(w, z.ID) {
 			out.Skipped = append(out.Skipped, z.ID)
 			continue
 		}
@@ -175,7 +216,13 @@ func (h *House) Restore(ctx context.Context, req RestoreRequest) (*Restored, err
 		}
 	}
 	wake := slices.Clone(silent)
-	w := h.snapshot()
+	parties := req.parties(w, zones)
+	var plain []string
+	for _, p := range req.To.Parties {
+		if !p.On {
+			plain = append(plain, p.ReceiverID)
+		}
+	}
 	order = slices.DeleteFunc(order, func(s source) bool {
 		// A zone can have heard an input of another receiver, where it doesn't play anymore.
 		lost := s.input != yxc.InputServer && len(candidates(w, union(groups[s], w.listeners(s)), s.input, s.receiver)) == 0
@@ -184,15 +231,13 @@ func (h *House) Restore(ctx context.Context, req RestoreRequest) (*Restored, err
 		}
 		return lost
 	})
-	// First silence, so that these zones aren't in the way of the others.
+	// First silence, so that these zones aren't in the way of the others, and all at once, so that they aren't in each other's.
 	var steps []restoreStep
-	for _, part := range []ReleaseRequest{{ZoneIDs: off, Off: true}, {ZoneIDs: silent}} {
-		if len(part.ZoneIDs) > 0 {
-			steps = append(steps, restoreStep{zones: part.ZoneIDs, run: func() (*Result, error) { return h.Release(ctx, part) }})
-		}
+	if first := (ReleaseRequest{ZoneIDs: union(off, silent), Off: true, hush: silent, party: parties, over: req.Over}); len(first.ZoneIDs) > 0 {
+		steps = append(steps, restoreStep{zones: first.ZoneIDs, run: func() (*Result, error) { return h.Release(ctx, first) }})
 	}
 	for _, s := range order {
-		connect := ConnectRequest{ZoneIDs: groups[s], Input: s.input, ReceiverID: s.receiver, Quiet: quiet[s]}
+		connect := ConnectRequest{ZoneIDs: groups[s], Input: s.input, ReceiverID: s.receiver, Quiet: quiet[s], plain: plain, Over: req.Over}
 		if s.input == yxc.InputServer {
 			connect.ReceiverID = "" // Any receiver can play it, and this one may be in use by now.
 		} else {
@@ -206,6 +251,9 @@ func (h *House) Restore(ctx context.Context, req RestoreRequest) (*Restored, err
 	if err := h.wakeSilent(ctx, wake, out); err != nil {
 		return out, err
 	}
+	if err := h.restoreParties(ctx, req.To, parties, zones, out); err != nil {
+		return out, err
+	}
 	h.restoreTuners(ctx, req, zones)
 	return out, nil
 }
@@ -215,14 +263,78 @@ func (h *House) Restore(ctx context.Context, req RestoreRequest) (*Restored, err
 func (h *House) wakeSilent(ctx context.Context, zones []string, out *Restored) error {
 	w := h.snapshot()
 	zones = slices.DeleteFunc(zones, func(id string) bool {
-		r, z := w.zone(id)
-		return z == nil || !r.online || z.on || !w.silent(source{r.id, yxc.InputServer})
+		awake := w.clone()
+		r, z := awake.zone(id)
+		if z == nil || !r.online || z.on {
+			return true
+		}
+		z.on = true
+		return z.input == "" && !r.inParty(z) || awake.sound(r, z) != source{}
 	})
 	if len(zones) == 0 {
 		return nil
 	}
 	result, err := h.PowerOn(ctx, zones, "")
 	return out.note(zones, result, err)
+}
+
+// parties returns the receivers that were in party mode, unless somebody changed that since. zones are those to put back.
+func (req RestoreRequest) parties(w *world, zones []SavedZone) (receivers []string) {
+	for _, p := range req.To.Parties {
+		r := w.receiver(p.ReceiverID)
+		if p.On && r != nil && !req.partyMoved(r) && slices.ContainsFunc(zones, func(z SavedZone) bool { return strings.HasPrefix(z.ID, p.ReceiverID+".") }) {
+			receivers = append(receivers, p.ReceiverID)
+		}
+	}
+	return receivers
+}
+
+// partyMoved reports whether somebody turned party mode on or off since.
+func (req RestoreRequest) partyMoved(r *receiver) bool {
+	if req.Since == nil || !r.online || r.partyIsOurs {
+		return false
+	}
+	i := slices.IndexFunc(req.Since.Parties, func(p SavedParty) bool { return p.ReceiverID == r.id })
+	return i >= 0 && req.Since.Parties[i].On != r.party
+}
+
+// partyChanged reports whether that was a decision about a zone, because it takes part in party mode.
+func (req RestoreRequest) partyChanged(w *world, id string) bool {
+	r, z := w.zone(id)
+	return z != nil && z.key != yxc.ZoneMain && z.party && isMusicZone(z.features) && req.partyMoved(r)
+}
+
+// RestoreParties is the last part of Restore, for zones that Restore didn't put back itself, because their music still played.
+func (h *House) RestoreParties(ctx context.Context, req RestoreRequest) error {
+	return h.restoreParties(ctx, req.To, req.parties(h.snapshot(), req.To.Zones), req.To.Zones, &Restored{})
+}
+
+// restoreParties turns party mode on again where it ended, if nobody hears a difference now. It comes last, because Main
+// must be on and do what it did before.
+func (h *House) restoreParties(ctx context.Context, to Saved, receivers []string, zones []SavedZone, out *Restored) error {
+	for _, id := range receivers {
+		r := h.snapshot().receiver(id)
+		if r == nil || r.party {
+			continue
+		}
+		var followers []string
+		for _, z := range zones {
+			if z.On && strings.HasPrefix(z.ID, id+".") {
+				followers = append(followers, z.ID)
+			}
+		}
+		result, err := h.change(ctx, union([]string{zoneID(r, yxc.ZoneMain)}, followers), "", manner{polite: true}, func(w *world, _ []string) planner {
+			return func(choices) *draft { return planPartyBack(w, id, followers, to.party(id).Ours) }
+		})
+		if errors.Is(err, store.ErrInvalid) {
+			h.log.Debug("party mode stays off", "receiver", id, "error", err)
+			continue // Somebody would notice.
+		}
+		if err := out.note(nil, result, err); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // restoreStep puts some of the zones back. source is what they heard, if that was something.

@@ -86,6 +86,19 @@ Self-hosted MusicCast server and controller. Go server with an embedded Svelte a
   people had changed the zones.
 - **After an announcement, the house may still think that it plays**, and take it for another app's music because the stream
   is over. `player.followed` checks the address, or the zones would stay silent.
+- **Give up an announcement's stream after a restart, but keep its addresses** (`interruption.said`). Otherwise, the clip that
+  still plays looks like another app's music, and no zone goes back.
+- **Zones that go back to silence are released together with those that are turned off** (`ReleaseRequest.hush`). One after
+  the other, they block each other, or party mode ends and followers play their own inputs.
+- **A zone that is on but silent may only be so because of party mode.** So `Saved.Parties` has it for every receiver, also when
+  it is off, and `Restore` turns it on again last, when Main does what it did before. Yamusi's own ends with the announcement.
+- **Whoever presses the party key during an announcement decides for all zones that follow.** `Restore` skips them
+  (`partyMoved`), and a finished announcement is no music to protect (`RestoreRequest.Over`), or Main couldn't go back.
+  Set `Over` only if zones joined. Otherwise, the steps of `Restore` run in another order, and zones hear Main in between.
+- **A link in which a receiver sends one zone's cable input is in nobody's way** when another zone of it changes
+  (`draft.sendsOther`). Ending it asked needless questions, and `Restore` got stuck.
+- **`player.AwaitInterruptions` also reserves the zones** until the schedule has started. Otherwise, the next announcement in the
+  queue begins at the same moment, and the schedule cuts it off.
 - **Uploads are read with FFmpeg's `-format_whitelist`.** Otherwise, a playlist that claims to be audio reads other files of the
   server.
 - **A restore must not stop the clock.** Parts take locks in `backup.Restore.Begin`, right before the transaction, and do slow

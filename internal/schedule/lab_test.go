@@ -45,8 +45,10 @@ type lab struct {
 	// slow means that zones have no source for a moment after Play.
 	slow bool
 	// stays is an item that only plays in zones of receiver a.
-	stays  string
-	scenes map[string]*labScene
+	stays string
+	// announcing holds back AwaitInterruptions until it is closed, and awaited says that somebody waits.
+	announcing, awaited chan struct{}
+	scenes              map[string]*labScene
 }
 
 type music struct {
@@ -263,6 +265,50 @@ func (l *lab) Wait(ctx context.Context, id string) error {
 		return context.Cause(ctx)
 	case <-m.end:
 		return m.err
+	}
+}
+
+func (l *lab) AwaitInterruptions(ctx context.Context, _ []string) (free func(), err error) {
+	l.mu.Lock()
+	announcing, awaited := l.announcing, l.awaited
+	l.mu.Unlock()
+	if announcing == nil {
+		return func() {}, nil
+	}
+	awaited <- struct{}{}
+	select {
+	case <-ctx.Done():
+		return nil, context.Cause(ctx)
+	case <-announcing:
+		return func() {}, nil
+	}
+}
+
+// announceAt makes schedules wait for an announcement until over is called, and starts what is due at 7:00 on the first day.
+// The announcement has turned on b.main, and is louder.
+func (l *lab) announceAtSeven() (over func()) {
+	l.t.Helper()
+	announcing, quiet := make(chan struct{}), 0
+	l.change(func() {
+		l.at, l.announcing, l.awaited = l.clock("2026-03-02 07:00"), announcing, make(chan struct{}, 1)
+		quiet = l.zones[bMain].Volume
+		l.zones[bMain].Power, l.zones[bMain].Volume, l.zones[bMain].StreamID = true, 70, "clip"
+		l.streams["clip"] = &music{kind: kindAnnouncement, end: make(chan struct{})}
+	})
+	l.tick(l.t.Context())
+	select {
+	case <-l.awaited:
+	case <-time.After(10 * time.Second):
+		l.t.Fatal("the schedule didn't wait for the announcement")
+	}
+	return func() {
+		l.change(func() {
+			l.announcing = nil
+			l.zones[bMain].Power, l.zones[bMain].Volume, l.zones[bMain].StreamID = false, quiet, ""
+			delete(l.streams, "clip")
+		})
+		close(announcing)
+		l.jobs.Wait()
 	}
 }
 

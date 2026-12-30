@@ -184,7 +184,8 @@ type attempt struct {
 	// HandledAt and Enabled are what the schedule had before.
 	HandledAt time.Time
 	Enabled   bool
-	// Zones are how the zones were, because the start can have changed them.
+	// Zones are how the zones were, because the start can have changed them. It is empty while the start still waits for an
+	// announcement, which has changed them, too.
 	Zones map[string]zoneBefore
 }
 
@@ -193,7 +194,7 @@ type zoneBefore struct {
 	Volume int
 }
 
-// try notes that a start begins. The run gets the same ID, and so takes the place of the attempt.
+// try notes that a start begins. house is how the zones are now. The run gets the same ID, and so takes the place of the attempt.
 func (s *Service) try(ctx context.Context, id string, d dueStart, house snapshot) {
 	one := &attempt{Start: d.start, HandledAt: d.HandledAt, Enabled: d.Plan.Enabled, Zones: map[string]zoneBefore{}}
 	for zone, z := range house.zones {
@@ -202,7 +203,7 @@ func (s *Service) try(ctx context.Context, id string, d dueStart, house snapshot
 		}
 	}
 	s.mu.Lock()
-	if before, again := s.tried[d.ID]; again && before.Start.Equal(d.start) { // It has changed the zones already.
+	if before, again := s.tried[d.ID]; again && before.Start.Equal(d.start) && len(before.Zones) > 0 { // It has changed the zones already.
 		one.Zones = before.Zones
 	}
 	s.mu.Unlock()
@@ -262,7 +263,7 @@ func (s *Service) startDue(ctx context.Context, d dueStart, house snapshot) {
 	s.mu.Unlock()
 	again := !isAnnouncement(d.Plan.Item) // Announcements clean up after a crash themselves.
 	if again {
-		s.try(ctx, id, d, house) // First, or a crash right now would lose the start.
+		s.try(ctx, id, d, snapshot{}) // First, or a crash right now would lose the start.
 	}
 	if !s.handled(ctx, d.Schedule, d.occurrence) {
 		if again { // If that fails, too, the next try writes over it. A leftover would start the schedule twice.
@@ -278,6 +279,13 @@ func (s *Service) startDue(ctx context.Context, d dueStart, house snapshot) {
 	s.jobs.Go(func() {
 		defer free()
 		if err == nil {
+			if again {
+				begin, ok := s.awaitAnnouncement(id, d, what.zones)
+				if !ok {
+					return
+				}
+				defer begin()
+			}
 			var out *player.Outcome
 			out, err = s.start(s.base, id, d.Schedule, what, d.occurrence, resolveAuto, false) //nolint:contextcheck // It goes on after ctx, until the service ends.
 			if out == nil && errors.Is(err, context.Canceled) {
@@ -290,6 +298,51 @@ func (s *Service) startDue(ctx context.Context, d dueStart, house snapshot) {
 		s.reportStart(d.Plan.Name, err)
 		s.changed()
 	})
+}
+
+// awaitAnnouncement lets announcements in the zones end first, or the music would cut them off. All zones wait, so that they
+// start together. New announcements wait until free is called. ok is false if the schedule must not start now.
+func (s *Service) awaitAnnouncement(id string, d dueStart, zones []string) (free func(), ok bool) {
+	free, err := s.Player.AwaitInterruptions(s.base, zones)
+	if err != nil {
+		return nil, false // The next start of the program tries again.
+	}
+	if s.base.Err() != nil || !s.isStillDue(id, d) {
+		free()
+		return nil, false
+	}
+	// Only now, because the announcement could have turned zones on. If this fails, start reports it.
+	if state, err := s.State(s.base); err == nil {
+		s.try(s.base, id, d, newSnapshot(state))
+	}
+	return free, true
+}
+
+// isStillDue reports whether a start that had to wait must go on. People can have changed the schedule meanwhile.
+func (s *Service) isStillDue(id string, d dueStart) bool {
+	noted := later(d.HandledAt, d.start)
+	now, err := s.find(d.ID)
+	plan := now.Plan
+	plan.Enabled = d.Plan.Enabled // Handled turns off what runs once.
+	switch {
+	case err != nil, d.Plan.Date == "" && !now.Plan.Enabled, !now.HandledAt.Equal(noted):
+		// It was deleted, or turned off, or has other times, which count from that change on.
+	case !reflect.DeepEqual(plan, d.Plan): // The next look at the clock starts it as it is now.
+		_, err := s.modify(s.base, d.ID, func(one *store.Schedule) {
+			if one.HandledAt.Equal(noted) {
+				one.HandledAt, one.Plan.Enabled = d.HandledAt, d.Plan.Enabled
+			}
+		})
+		if err != nil {
+			s.Log.Error("couldn't start a schedule that was changed", "error", err)
+		}
+	case !d.end.IsZero() && !s.now().Before(d.end):
+		s.Player.Notify(player.LevelWarning, model.Isolated(d.Plan.Name)+" couldn't start. An announcement played until its end time.")
+	default:
+		return true
+	}
+	s.clearAttempt(s.base, id)
+	return false
 }
 
 // ready reports whether the receivers of the zones are there, or were waited for long enough.

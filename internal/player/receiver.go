@@ -57,6 +57,10 @@ func (p *Player) Tune(ctx context.Context, req TuneRequest) (*Outcome, error) {
 	if err != nil {
 		return nil, err
 	}
+	// An answer can be older than the choice of the tuner in these zones. Zones that it leaves out would hear the change now.
+	if req.ZoneIDs = without(req.ZoneIDs, house.Skipped(req.Resolve)); len(req.ZoneIDs) == 0 {
+		return nil, invalid("choose a zone")
+	}
 	p.house.Refresh(ctx, req.ReceiverID)
 	hear, err := p.tuned(ctx, req)
 	if err != nil {

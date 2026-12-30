@@ -2,6 +2,7 @@ package api
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -113,11 +114,12 @@ type ruleVisit struct {
 	undisturbed  map[string]bool
 	// waiting are volumes from before an announcement of zones that were turned off during it. They come back with the zone.
 	waiting map[string]int
-	// skippable is false if the last scene plays nothing. Then no question offers to skip zones, so it means nothing.
-	skippable bool
-	sims      map[string]*sim.Receiver
-	zoneID    []string
-	album     string
+	// unskippable are the zones that the last scene changes even if an answer says to skip them: those that it turns off, or
+	// all if it plays nothing. Skipping only leaves zones out of the music.
+	unskippable []string
+	sims        map[string]*sim.Receiver
+	zoneID      []string
+	album       string
 	// playlist has the songs of the album.
 	playlist string
 	songs    []string
@@ -185,12 +187,15 @@ type zoneFact struct {
 	input    string
 	// sound are the sound settings.
 	sound string
+	// party is true for Main while its receiver is in party mode.
+	party bool
 }
 
 func (v *ruleVisit) facts() map[string]zoneFact {
 	facts := map[string]zoneFact{}
 	for id, r := range v.sims {
-		for _, z := range r.State().Zones {
+		state := r.State()
+		for _, z := range state.Zones {
 			hears := z.Hears
 			if strings.HasPrefix(hears, "http") { // Each start has an address of its own.
 				hears = "song " + strings.Split(hears, "/")[3]
@@ -198,7 +203,7 @@ func (v *ruleVisit) facts() map[string]zoneFact {
 			if v.more && z.Station != "" {
 				hears += " " + z.Station
 			}
-			facts[id+"."+z.ID] = zoneFact{on: z.On, mute: z.Mute, volume: z.Volume, hears: hears, input: z.Input, sound: fmt.Sprint(z.Settings)}
+			facts[id+"."+z.ID] = zoneFact{on: z.On, mute: z.Mute, volume: z.Volume, hears: hears, input: z.Input, sound: fmt.Sprint(z.Settings), party: state.PartyMode && z.ID == yxc.ZoneMain}
 		}
 	}
 	return facts
@@ -232,7 +237,24 @@ func sameFacts(a, b map[string]zoneFact) bool {
 	return true
 }
 
+// wake waits for zones that are about to turn on.
+func (v *ruleVisit) wake() {
+	wakes := func(z sim.ZoneState) bool { return z.Waking }
+	for _, r := range v.sims {
+		for begin := time.Now(); slices.ContainsFunc(r.State().Zones, wakes) && time.Since(begin) < 10*time.Second; {
+			time.Sleep(time.Millisecond)
+		}
+	}
+}
+
 func (v *ruleVisit) differs(facts map[string]zoneFact) string {
+	over, stop := context.WithCancel(v.t.Context())
+	stop()
+	free, err := v.player.AwaitInterruptions(over, v.zoneID)
+	if err != nil {
+		return "zones aren't back from an announcement" // Its stream ends before that.
+	}
+	free()
 	state := v.state()
 	for _, r := range state.Receivers {
 		if r.Online == (r.ID == v.away) {
@@ -353,12 +375,14 @@ func (v *ruleVisit) deed() deed {
 func (v *ruleVisit) scene(zones []string) deed {
 	content := map[string]any{"name": "Scene", "icon": model.IconReceiver}
 	var list []map[string]any
+	var off []string
 	play := v.random.IntN(3) > 0
 	for i, id := range zones {
 		z := map[string]any{"zoneId": id}
 		switch {
 		case (i > 0 || !play) && v.random.IntN(3) == 0:
 			z["off"] = true
+			off = append(off, id)
 		case !play || v.random.IntN(2) == 0:
 			z["volume"] = v.random.IntN(101)
 		}
@@ -371,7 +395,10 @@ func (v *ruleVisit) scene(zones []string) deed {
 			content["item"] = d.content["item"]
 		}
 	}
-	v.skippable = play
+	v.unskippable = off
+	if !play {
+		v.unskippable = zones
+	}
 	answer := v.send("POST", "scenes", content)
 	text, _ := json.Marshal(content)
 	v.note("scene %s\n   %d %s", text, answer.Code, answer.Body)
@@ -443,14 +470,18 @@ func (v *ruleVisit) wantBack(before map[string]zoneFact, changed string) {
 func (v *ruleVisit) notBack(before, after map[string]zoneFact, changed string) string {
 	for id, was := range before {
 		now := after[id]
+		if was.party != now.party && (!was.party || was.on && !sleeper(before, id)) && !sameReceiver(id, changed) {
+			return fmt.Sprintf("%s changed its party mode to %v", id, now.party)
+		}
 		if now.input == yxc.InputMainSync && now.hears == was.hears {
 			now.input = was.input // It followed Main in party mode, and does so in another way now.
 		}
 		if id == changed || was.like(now) || v.rejoined(id, was, now) {
 			continue
 		}
-		// Receivers don't say what else they play from the network, so that can't come back.
-		if was.hears != "" && !strings.HasPrefix(was.hears, "song ") && !strings.HasPrefix(was.hears, "input:") && now.hears == "" {
+		// Receivers don't say what else they play from the network, so that can't come back. "song clip" is an old announcement
+		// that a remote plays again.
+		if was.hears != "" && (!strings.HasPrefix(was.hears, "song ") || was.hears == "song clip") && !strings.HasPrefix(was.hears, "input:") && now.hears == "" {
 			was.hears = ""
 			if was.like(now) {
 				continue
@@ -463,6 +494,20 @@ func (v *ruleVisit) notBack(before, after map[string]zoneFact, changed string) s
 		return fmt.Sprintf("%s changed from %+v to %+v", id, was, now)
 	}
 	return ""
+}
+
+// sleeper reports whether party mode, if turned on, would wake a zone on the receiver of a Main zone.
+func sleeper(facts map[string]zoneFact, mainID string) bool {
+	return slices.ContainsFunc([]string{yxc.Zone2, yxc.Zone3}, func(key string) bool {
+		f, ok := facts[strings.TrimSuffix(mainID, yxc.ZoneMain)+key]
+		return ok && !f.on
+	})
+}
+
+func sameReceiver(a, b string) bool {
+	a, _, _ = strings.Cut(a, ".")
+	b, _, _ = strings.Cut(b, ".")
+	return a == b
 }
 
 // shared lets a remote put several zones of one receiver on the tuner or a network station, and changes the station in
@@ -587,8 +632,8 @@ func (v *ruleVisit) act() {
 			d.content["resolve"] = resolve
 		}
 		allowed := v.allowed(d.zones, resolve)
-		if strings.HasPrefix(d.path, "scenes/") && !v.skippable {
-			allowed = append(allowed, d.zones...)
+		if strings.HasPrefix(d.path, "scenes/") {
+			allowed = append(allowed, v.unskippable...)
 		}
 		stop := v.spy(before, allowed)
 		answer := v.send(d.method, d.path, d.content)
@@ -651,20 +696,21 @@ func (v *ruleVisit) meddle(before map[string]zoneFact, d deed) {
 	want := func(zoneFact) bool { return true }
 	switch pressed := v.random.IntN(3); {
 	case id == "":
+	case pressed == 0 && !r.State().Zone(key).On: // The announcement turned it off already, so nobody can notice this.
 	case pressed == 0:
 		v.note("remote: %s power off", id)
 		r.SetPowerByRemote(key, false)
 		want = func(now zoneFact) bool { return !now.on }
-		v.waiting[id] = before[id].volume
+		v.waits(id, before[id])
 	case pressed == 1:
 		inputs := v.zone(id).Inputs
 		input := inputs[slices.IndexFunc(inputs, func(i model.Input) bool { return !i.Network && i.ID != yxc.InputTuner })].ID
 		v.note("remote: %s input %s", id, input)
 		r.SetInputByRemote(key, input)
 		want = func(now zoneFact) bool {
-			return now.on && now.hears == "input:"+input && now.volume == before[id].volume
+			return now.on && now.hears == "input:"+input && (now.volume == before[id].volume || v.waited(id, now))
 		}
-	case r.State().Zone(key).On:
+	case r.State().Zone(key).On && r.State().Zone(key).MaxVolume > 0: // Some zones have no volume.
 		v.note("remote: %s volume 3", id)
 		r.SetVolumeByRemote(key, 3)
 		want = func(now zoneFact) bool { return !now.on || now.volume == 3 }
@@ -715,9 +761,23 @@ func (v *ruleVisit) plugIn() {
 	}
 }
 
+// waits notes that a zone may be off after an announcement, and gets its volume back later. One that is still off from before
+// waits for an older volume.
+func (v *ruleVisit) waits(id string, was zoneFact) {
+	if _, waits := v.waiting[id]; was.on || !waits {
+		v.waiting[id] = was.volume
+	}
+}
+
+// waited accepts the volume from before an earlier announcement, which a zone gets back once it is on.
+func (v *ruleVisit) waited(id string, now zoneFact) bool {
+	volume, waits := v.waiting[id]
+	return waits && now.on && now.volume == volume
+}
+
 // rejoined accepts that a zone gets music back that it lost when a receiver was unplugged.
 func (v *ruleVisit) rejoined(id string, was, now zoneFact) bool {
-	if volume, waits := v.waiting[id]; waits && now.on && now.volume == volume {
+	if v.waited(id, now) {
 		was.volume = now.volume
 		if was.like(now) {
 			return true
@@ -776,7 +836,7 @@ func (v *ruleVisit) race(before map[string]zoneFact) {
 	running.Wait()
 	if first.announces() || second.announces() { // The other request may turn zones off meanwhile.
 		for _, id := range slices.Concat(first.zones, second.zones) {
-			v.waiting[id] = before[id].volume
+			v.waits(id, before[id])
 		}
 	}
 	for i, d := range []deed{first, second} {
@@ -884,6 +944,7 @@ func (f zoneFact) like(o zoneFact) bool {
 	if strings.HasPrefix(f.hears, "song ") {
 		f.input, o.input = "", "" // It can come from another receiver now.
 	}
+	f.party, o.party = false, false // Yamusi may change that if nobody hears it. See notBack.
 	return f == o
 }
 
@@ -911,7 +972,7 @@ func (v *ruleVisit) spy(before map[string]zoneFact, allowed []string) func() []s
 					now.hears = ""
 				}
 				// Music can stop for a moment while it moves to another receiver.
-				if now.on && !was.on || now.volume != was.volume || now.mute != was.mute ||
+				if now.on && !was.on || now.volume != was.volume && !v.waited(id, now) || now.mute != was.mute ||
 					now.hears != "" && now.hears != was.hears && !v.rejoined(id, was, now) {
 					problems[fmt.Sprintf("%s changed for a moment from %+v to %+v", id, was, now)] = true
 				}
@@ -958,7 +1019,7 @@ func (v *ruleVisit) remote(before map[string]zoneFact) {
 		on := !r.State().PartyMode
 		v.note("remote: %s party %v", id, on)
 		r.SetPartyModeByRemote(on)
-		time.Sleep(50 * time.Millisecond) // The zones wake.
+		v.wake()
 	default:
 		pressed = true
 		button := []string{yxc.PlaybackPause, yxc.PlaybackPlay, yxc.PlaybackStop}[v.random.IntN(3)]

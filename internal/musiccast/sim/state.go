@@ -41,6 +41,8 @@ type ZoneState struct {
 	Hears string
 	// Station is what the tuner receives that the zone hears, such as "fm 93900", or "".
 	Station string
+	// Waking says that it reports standby, but turns on soon. See PowerOnDelay.
+	Waking bool
 }
 
 // PlayerState is the state of the network player.
@@ -101,7 +103,7 @@ func (r *Receiver) State() State {
 		for _, z := range r.zones {
 			s.Zones = append(s.Zones, ZoneState{
 				ID: z.id, On: z.on, Input: r.reportedInput(z), Volume: z.volume, MaxVolume: z.maxVolume,
-				Mute: z.mute, Sleep: z.sleepMinutes, Settings: maps.Clone(z.settings), Hears: r.hears(z), Station: r.station(z),
+				Mute: z.mute, Sleep: z.sleepMinutes, Settings: maps.Clone(z.settings), Hears: r.hears(z), Station: r.station(z), Waking: z.waking.active,
 			})
 		}
 	})
