@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ethanpil/yamusi/internal/house"
 	"github.com/ethanpil/yamusi/internal/model"
 	"github.com/ethanpil/yamusi/internal/musiccast/sim"
 	"github.com/ethanpil/yamusi/internal/musiccast/yxc"
@@ -258,4 +259,183 @@ func TestUndoIsForgotten(t *testing.T) {
 	if len(l.undos) > 0 {
 		t.Errorf("%d undos are left", len(l.undos))
 	}
+}
+
+// TestFirstSongIsMissing: what the receiver played before is no other app.
+func TestFirstSongIsMissing(t *testing.T) {
+	setup := func(t *testing.T) *lab {
+		l := newLab(t, labOptions{songs: []float64{400, 400, 400, 400}}, sim.RXS602)
+		must(t, l.store.SetTracksMissing(t.Context(), []string{l.songs["two"], l.songs["three"]}, true))
+		return l
+	}
+	play := func(l *lab, songs ...string) *Outcome {
+		l.t.Helper()
+		var ids []string
+		for _, song := range songs {
+			ids = append(ids, l.songs[song])
+		}
+		out, err := l.Play(l.t.Context(), PlayRequest{ZoneIDs: l.ids("a.main"), Program: &Program{TrackIDs: ids}})
+		must(l.t, err)
+		return out
+	}
+	t.Run("the next one plays", func(t *testing.T) {
+		l := setup(t)
+		l.wantState(l.play("one", "a.main").StreamID, model.StatePlaying, "one")
+		out := play(l, "two", "four")
+		l.wantHears("four", "a.main")
+		l.wantState(out.StreamID, model.StatePlaying, "four")
+		if n := l.Notices(); len(n) != 1 || len(l.resumables()) != 0 {
+			t.Errorf("notices %+v, resumables %+v", n, l.resumables())
+		}
+	})
+	t.Run("nothing plays", func(t *testing.T) {
+		l := setup(t)
+		l.wantState(l.play("one", "a.main").StreamID, model.StatePlaying, "one")
+		out := play(l, "two", "three")
+		if s := l.wantState(out.StreamID, model.StatePaused, "two"); s.Error == "" {
+			t.Errorf("stream %+v", s)
+		}
+		l.wantHears("", "a.main") // Nobody could stop the old music otherwise.
+		// If someone lets the old music go on with the remote, that is no other app.
+		l.settled(out.StreamID)
+		l.mu.Lock()
+		known := l.find(out.StreamID).knows(l.sims["a"].State().Player.URL)
+		l.mu.Unlock()
+		if !known {
+			t.Error("the address of the stream before is unknown")
+		}
+		// The second try finds a silent receiver.
+		l.control(CommandResume, "a.main")
+		l.eventually("it gives up again", func() bool {
+			s := l.stream(out.StreamID)
+			return s.State == model.StatePaused && s.Error != ""
+		})
+		if n := len(l.resumables()); n != 0 {
+			t.Errorf("%d resumables", n)
+		}
+	})
+	t.Run("a silent receiver with an old address", func(t *testing.T) {
+		l := setup(t)
+		l.wantState(l.play("one", "a.main").StreamID, model.StatePlaying, "one")
+		_, err := l.Stop(t.Context(), StopRequest{ZoneIDs: l.ids("a.main")})
+		must(t, err)
+		l.stop()
+		l.open(labOptions{})
+		if url := l.sims["a"].State().Player.URL; l.song(url) != "one" {
+			t.Fatalf("the receiver forgot its last address: %q", url)
+		}
+		l.sims["a"].Refuse("AVTransport/SetAVTransportURI", 714, 2)
+		out := play(l, "two", "one", "four")
+		l.wantHears("four", "a.main")
+		l.wantState(out.StreamID, model.StatePlaying, "four")
+		if n := l.Notices(); len(n) != 2 || len(l.resumables()) != 0 {
+			t.Errorf("notices %+v, resumables %+v", n, l.resumables())
+		}
+	})
+}
+
+// TestUndoOfAResumeThatGaveWay: the same queue must not be there twice.
+func TestUndoOfAResumeThatGaveWay(t *testing.T) {
+	l := newLab(t, labOptions{songs: []float64{400, 400}}, sim.RXS602)
+	l.wantState(l.play("one", "a.main").StreamID, model.StatePlaying, "one")
+	l.sims["a"].SetInputByRemote("main", "hdmi1")
+	l.eventually("it gives way", func() bool { return len(l.resumables()) == 1 })
+	out, err := l.Resume(t.Context(), ResumeRequest{ID: l.resumables()[0].ID})
+	must(t, err)
+	l.wantHears("one", "a.main")
+	l.control(CommandNext, "a.main")
+	l.wantState(out.StreamID, model.StatePlaying, "two")
+	l.sims["a"].SetInputByRemote("main", "hdmi1")
+	l.eventually("it gives way again", func() bool { return len(l.resumables()) == 1 })
+	_, err = l.Undo(t.Context(), out.UndoID)
+	must(t, err)
+	if list := l.resumables(); len(list) != 1 || list[0].Now.Title != "two" {
+		t.Errorf("resumables %+v", list)
+	}
+}
+
+// TestNothingToAskAboutWhatPlays: a button that changes nothing asks nothing.
+func TestNothingToAskAboutWhatPlays(t *testing.T) {
+	l := newLab(t, labOptions{}, sim.RXA6A, sim.RXS602)
+	_, err := l.Play(t.Context(), PlayRequest{ZoneIDs: l.ids("a.main", "b.main"), Item: model.PlayItem{Kind: "input", ID: l.id("a") + ".spotify"}})
+	must(t, err)
+	l.sims["a"].PlayByOtherApp("main", "spotify", "Theirs", time.Hour)
+	source := func(state model.PlayState) func() bool {
+		return func() bool {
+			s := l.streams()
+			return len(s) == 1 && !s[0].Owned && len(s[0].ZoneIDs) == 2 && s[0].State == state
+		}
+	}
+	l.eventually("both hear the other app", source(model.StatePlaying))
+	req := ControlRequest{ZoneIDs: l.ids("b.main"), Command: CommandResume}
+	_, err = l.Control(t.Context(), req)
+	must(t, err)
+	l.sims["a"].PressByRemote(yxc.PlaybackPause)
+	l.eventually("it is paused", source(model.StatePaused))
+	_, err = l.Control(t.Context(), req)
+	_ = wantConflict(t, err, model.ConflictPaused)
+	req.Command = CommandPause
+	_, err = l.Control(t.Context(), req)
+	must(t, err)
+}
+
+// TestSleepTellsWhatFailed: the house tries those zones again.
+func TestSleepTellsWhatFailed(t *testing.T) {
+	l := newLab(t, labOptions{songs: []float64{400}}, sim.RXA6A, sim.RXS602)
+	l.play("one", "a.main", "b.main")
+	l.wantHears("one", "a.main", "b.main")
+	l.sims["b"].Refuse("main/setPower", yxc.CodeInternalError, 1)
+	if failed := l.Sleep(t.Context(), l.ids("a.main", "b.main")); !slices.Equal(failed, l.ids("b.main")) {
+		t.Errorf("failed: %v", failed)
+	}
+	if failed := l.Sleep(t.Context(), l.ids("a.main", "b.main")); len(failed) != 0 || l.zone("b.main").On {
+		t.Errorf("failed again: %v", failed)
+	}
+}
+
+// TestStreamsKnowEarlierAddresses: receivers keep playing or showing what they got, also after a stream moved.
+func TestStreamsKnowEarlierAddresses(t *testing.T) {
+	l := newLab(t, labOptions{songs: []float64{400, 400}}, sim.RXS602, sim.RXS602)
+	one, two := l.play("one", "a.main").StreamID, l.play("two", "b.main").StreamID
+	l.wantHears("one", "a.main")
+	l.wantHears("two", "b.main")
+	l.settled(one)
+	l.settled(two)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	x, y := l.find(one), l.find(two)
+	for _, s := range []*stream{x, y} {
+		for range maxSent {
+			s.tell(load{Tag: newTag()})
+		}
+		s.tell(s.now)
+	}
+	last := map[*stream]load{x: x.now, y: y.now}
+	to := func(s *stream) house.Route { r := s.route; r.Restart = true; return r }
+	result := &house.Result{Moves: []house.Move{{From: receiverOf(l.id("a.main")), Route: to(y)}, {From: receiverOf(l.id("b.main")), Route: to(x)}}}
+	a := &action{p: l.Player}
+	l.mu.Unlock()
+	a.settle(result, nil, nil)
+	l.mu.Lock()
+	for _, s := range []*stream{x, y} {
+		for _, sent := range last {
+			if !s.knows("http://x/" + sent.Tag) {
+				t.Errorf("a stream that moved forgot an address")
+			}
+		}
+	}
+}
+
+// TestNothingIsLeftOfAStreamThatIsOver: a pause would leave music that looks like that of another app.
+func TestNothingIsLeftOfAStreamThatIsOver(t *testing.T) {
+	l := newLab(t, labOptions{songs: []float64{4000}}, sim.RXS602)
+	out := l.play("one", "a.main")
+	l.wantState(out.StreamID, model.StatePlaying, "one")
+	l.settled(out.StreamID)
+	l.mu.Lock()
+	s := l.find(out.StreamID)
+	s.over, s.goal.playing = true, false
+	s.change(errChanged)
+	l.mu.Unlock()
+	l.eventually("nothing is left", func() bool { return len(l.streams()) == 0 })
 }

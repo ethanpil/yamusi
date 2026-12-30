@@ -85,9 +85,11 @@ func (p *Player) controlStreams(ctx context.Context, req ControlRequest) (out *O
 	if len(streams)+len(others) == 0 {
 		return out, nil, errNothingPlays
 	}
-	if req.Command == CommandResume {
-		// Nothing to ask about what plays already.
-		streams = slices.DeleteFunc(streams, func(s *stream) bool { return s.goal.playing })
+	if req.Command == CommandResume || req.Command == CommandPause {
+		// Nothing to do or to ask about what plays or is paused already.
+		done := req.Command == CommandResume
+		streams = slices.DeleteFunc(streams, func(s *stream) bool { return s.goal.playing == done })
+		others = slices.DeleteFunc(others, func(o house.Source) bool { return (o.Stream.State != model.StatePaused) == done })
 	}
 	var hear []string
 	for _, s := range streams {
@@ -266,9 +268,6 @@ func (p *Player) press(ctx context.Context, source house.Source, command string)
 	}[command]
 	if !ok {
 		return invalid("this source can't seek")
-	}
-	if command == CommandResume && source.Stream.State == model.StatePlaying {
-		return nil
 	}
 	if command == CommandPause && !source.Stream.CanPause {
 		key = yxc.PlaybackStop // Stations.

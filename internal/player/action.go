@@ -188,6 +188,7 @@ func (a *action) settle(result *house.Result, keep *stream, chosen func(zone str
 	old := map[string]*stream{}
 	for _, s := range p.streams {
 		old[s.route.ReceiverID] = s
+		p.told[s.route.ReceiverID] = slices.Clone(s.sent)
 	}
 	moved := map[*stream]bool{}
 	for _, m := range result.Moves {
@@ -273,6 +274,9 @@ func (p *Player) reroute(s *stream, route house.Route) {
 	}
 	for _, zone := range route.ZoneIDs {
 		delete(s.lost, zone)
+	}
+	if s.route.ReceiverID != route.ReceiverID {
+		s.inherit(p.told[route.ReceiverID])
 	}
 	s.route = route
 	s.settled = now

@@ -135,7 +135,7 @@ func (l *lab) open(o labOptions) {
 	log := slog.New(slog.NewTextHandler(l.t.Output(), &slog.HandlerOptions{Level: slog.LevelDebug}))
 	ctx, cancel := context.WithCancel(context.Background())
 	options := house.Options{Store: db, Finder: quietFinder{upnp.NewFinder(log)}, Log: log, Speed: 20}
-	options.OnSleep = func(ctx context.Context, zones []string) { l.Sleep(ctx, zones) }
+	options.OnSleep = func(ctx context.Context, zones []string) []string { return l.Sleep(ctx, zones) }
 	if !o.deaf {
 		options.Events = events.Listen(ctx, 0, log)
 	}

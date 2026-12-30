@@ -30,7 +30,7 @@ var quick = pace{
 	retry: 50 * time.Millisecond, retryMax: 200 * time.Millisecond, silence: 10 * time.Second,
 	fresh: 0, look: 5 * time.Second, step: 10 * time.Millisecond,
 	react: 3 * time.Second, power: 5 * time.Second, link: 5 * time.Second,
-	search: time.Second, searchIdle: time.Second,
+	search: time.Second, searchIdle: time.Second, locate: 100 * time.Millisecond, oldGroup: time.Second,
 }
 
 // lab is a house with simulated receivers named a, b, c, and so on.

@@ -144,7 +144,7 @@ func newHouse(ctx context.Context, cfg *config.Config, db *store.Store, state *l
 		Receivers: cfg.Receivers, Discovery: cfg.Discovery,
 		Events:   events.Listen(ctx, cfg.EventPort, log),
 		OnChange: hub.StateChanged,
-		OnSleep:  func(ctx context.Context, zoneIDs []string) { state.player.Sleep(ctx, zoneIDs) },
+		OnSleep:  func(ctx context.Context, zoneIDs []string) []string { return state.player.Sleep(ctx, zoneIDs) },
 	})
 }
 

@@ -113,7 +113,7 @@ func (h *House) Connect(ctx context.Context, req ConnectRequest) (*Result, error
 	if slices.Contains(hidden, req.Input) {
 		return nil, invalid("choose another source")
 	}
-	return h.change(ctx, req.ZoneIDs, req.Resolve, manner{unasked: req.Unasked}, func(w *world, zones []string) planner {
+	return h.change(ctx, req.ZoneIDs, req.Resolve, manner{unasked: req.Unasked, wakes: !req.Unasked}, func(w *world, zones []string) planner {
 		task := req.task(w, zones)
 		return func(c choices) *draft { return planConnect(w, task, c) }
 	})
@@ -154,7 +154,7 @@ func (h *House) CheckConnect(req ConnectRequest) error {
 // PowerOn turns zones on. Nothing starts to play. Unlike the others, it doesn't supersede older actions. It returns a
 // *model.Conflict if zones that are on, but silent, would begin to sound because they follow one of these.
 func (h *House) PowerOn(ctx context.Context, zoneIDs []string, resolve string) (*Result, error) {
-	return h.change(ctx, zoneIDs, resolve, manner{polite: true}, func(w *world, zones []string) planner {
+	return h.change(ctx, zoneIDs, resolve, manner{polite: true, wakes: true}, func(w *world, zones []string) planner {
 		return func(c choices) *draft { return planPowerOn(w, zones, c) }
 	})
 }
@@ -246,29 +246,43 @@ func decide(w *world, p planner, c choices) (*draft, error) {
 	return d, nil
 }
 
-// manner says how an action treats others. A polite one doesn't end older actions.
-type manner struct{ polite, unasked bool }
+// manner says how an action treats others. A polite one doesn't end older actions. One that wakes zones for somebody ends
+// their sleep timers whose time was up.
+type manner struct{ polite, unasked, wakes bool }
 
 // change plans and carries out an action. If the leader fails, it plans again without it. If zones didn't get where they
 // should, such as because a group fell apart on the way, it tries once more from where everything is then.
-func (h *House) change(ctx context.Context, zones []string, resolve string, how manner, plan func(*world, []string) planner) (*Result, error) {
+func (h *House) change(ctx context.Context, zones []string, resolve string, how manner, plan func(*world, []string) planner) (result *Result, err error) {
 	c := parseChoices(resolve)
 	all := union(zones, c.add, c.stop)
 	a := h.begin(ctx, all, how.polite)
 	a.exact = how.unasked
 	defer a.finish()
 	total := &Result{}
+	var tried []string // Receivers that weren't yamusi's before, and got a route.
+	defer func() {
+		// Nobody will play anything where an earlier attempt led.
+		if err == nil && total.Route != nil {
+			tried = remove(tried, total.Route.ReceiverID)
+		}
+		for _, m := range total.Moves {
+			tried = remove(tried, m.Route.ReceiverID)
+		}
+		for _, id := range tried {
+			h.Own(id, false)
+		}
+	}()
 	out := map[string]string{}    // Why zones don't take part.
 	missed := map[string]string{} // The same, if another attempt may help.
 	for again := false; ; {
 		w, err := a.survey(all) //nolint:contextcheck // It uses a.ctx, which comes from ctx.
 		if err != nil {
-			return nil, err
+			return total.orNil(), err
 		}
 		w.chosen = zones
 		ready, problems, err := w.available(zones)
 		if err != nil {
-			return nil, err
+			return total.orNil(), err
 		}
 		if how.unasked {
 			for _, id := range ready {
@@ -303,6 +317,9 @@ func (h *House) change(ctx context.Context, zones []string, resolve string, how 
 		} else if grew {
 			continue
 		}
+		if how.wakes {
+			h.stayAwake(ctx, union(zones, c.add))
+		}
 		if len(total.Before.Zones) == 0 {
 			total.Before = h.Save(d.involved())
 		}
@@ -317,6 +334,9 @@ func (h *House) change(ctx context.Context, zones []string, resolve string, how 
 		}
 		result := r.conclude(a.ctx, d) //nolint:contextcheck // As above.
 		total.add(result)
+		if route := result.Route; route != nil && !w.owned[route.ReceiverID] {
+			tried = add(tried, route.ReceiverID)
+		}
 		known := len(out)
 		maps.Copy(out, r.failed)
 		if d.lead != "" && len(out) > known && r.failed[d.lead] != "" {
@@ -336,7 +356,6 @@ func (h *House) change(ctx context.Context, zones []string, resolve string, how 
 	}
 	total.Failed = h.problems(out)
 	if total.Route != nil && len(total.Route.ZoneIDs) == 0 {
-		total.Route = nil
 		return total.orNil(), h.snapshot().nothingLeft(out)
 	}
 	return total, nil
@@ -361,8 +380,7 @@ func (t *Result) orNil() *Result {
 	if len(t.Moves)+len(t.Ended) == 0 {
 		return nil
 	}
-	t.Route = nil
-	return t
+	return &Result{Moves: t.Moves, Ended: t.Ended, Failed: t.Failed, Before: t.Before}
 }
 
 // waits reports whether a zone, or Main if the zone follows it, is still where yamusi's music comes from.
@@ -479,7 +497,7 @@ func (r *runner) conclude(ctx context.Context, d *draft) *Result {
 	if d.kept != "" {
 		delete(h.owned, d.kept)
 	}
-	if result.Route != nil && result.Route.Input == yxc.InputServer {
+	if result.Route != nil && result.Route.Input == yxc.InputServer && len(result.Route.ZoneIDs) > 0 {
 		h.owned[result.Route.ReceiverID] = true
 	}
 	return result

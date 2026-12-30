@@ -231,9 +231,19 @@ func (s *stream) tell(l load) {
 	}
 }
 
-// knows reports whether the address is one of this stream.
+// inherit adds the addresses that a receiver got before this stream, so that they aren't mistaken for another app. The
+// stream's own stay the longest, because a receiver that comes back can still play them.
+func (s *stream) inherit(sent []load) {
+	last := func(list []load) []load { return list[max(0, len(list)-maxSent/2):] }
+	s.sent = slices.Concat(last(sent), last(s.sent))
+}
+
+// untold reports whether the receiver got nothing from this stream yet, not even a stop.
+func (s *stream) untold() bool { return s.done == unknown && s.now.Tag == "" }
+
+// knows reports whether the address is one of this stream, or of one before it on the same receiver.
 func (s *stream) knows(url string) bool {
-	return slices.ContainsFunc(s.sent, func(l load) bool { return l.matches(url) })
+	return s.now.matches(url) || s.next != nil && s.next.matches(url) || slices.ContainsFunc(s.sent, func(l load) bool { return l.matches(url) })
 }
 
 func (s *stream) endless() bool { return s.queue == nil && s.length == 0 }

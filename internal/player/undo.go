@@ -103,7 +103,9 @@ func (p *Player) Undo(ctx context.Context, id string) (*Outcome, error) {
 	if err == nil && u.resumed != nil {
 		p.mu.Lock()
 		defer p.mu.Unlock()
-		if p.find(u.resumed.id) == nil {
+		// It can have given way again meanwhile. Then that one knows better how far it got.
+		again := slices.ContainsFunc(p.parked, func(old *parked) bool { return old.id == u.resumed.id })
+		if p.find(u.resumed.id) == nil && !again {
 			p.parked = slices.Insert(p.parked, 0, u.resumed)
 			p.save(u.resumed.stream, true)
 			p.changed()

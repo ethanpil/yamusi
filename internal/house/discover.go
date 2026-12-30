@@ -76,6 +76,16 @@ func (h *House) missing() bool {
 func (h *House) addFixed(ctx context.Context, host string) {
 	wait, reported := h.pace.retry, false
 	id := ""
+	add := func() (string, error) {
+		if id := h.onlineAt(host); id != "" {
+			return id, nil
+		}
+		found, err := h.describe(ctx, host)
+		if err != nil {
+			return "", err
+		}
+		return h.adopt(ctx, found, bySettings)
+	}
 	for {
 		online := false
 		if d, err := h.find(id); err == nil {
@@ -84,10 +94,12 @@ func (h *House) addFixed(ctx context.Context, host string) {
 			h.mu.Unlock()
 		}
 		if !online {
-			receiver, err := h.Add(ctx, host)
+			added, err := add()
 			switch {
+			case err == nil && added == "":
+				wait = h.pace.retryMax // Somebody removed it.
 			case err == nil:
-				id, wait, reported = receiver.ID, h.pace.retry, false
+				id, wait, reported = added, h.pace.retry, false
 			case ctx.Err() == nil && !reported:
 				h.log.Warn("a receiver from the settings doesn't answer. Yamusi keeps trying", "host", host, "error", err)
 				reported = true
@@ -120,7 +132,7 @@ func (h *House) Add(ctx context.Context, host string) (model.Receiver, error) {
 		h.log.Info("couldn't add a receiver", "host", host, "error", err)
 		return model.Receiver{}, invalid("no MusicCast receiver answers there. Check the address and its power")
 	}
-	id, err := h.adopt(ctx, found, true)
+	id, err := h.adopt(ctx, found, byPerson)
 	if err != nil {
 		return model.Receiver{}, err
 	}
@@ -128,13 +140,24 @@ func (h *House) Add(ctx context.Context, host string) (model.Receiver, error) {
 }
 
 func (h *House) adoptFound(ctx context.Context, found upnp.Device) {
-	if _, err := h.adopt(ctx, found, false); err != nil && ctx.Err() == nil {
+	if _, err := h.adopt(ctx, found, bySearch); err != nil && ctx.Err() == nil {
 		h.log.Debug("couldn't add a receiver that was found", "host", found.Address(), "error", err)
 	}
 }
 
-// adopt adds a receiver that was found, or notes its new address. asked is true when a person named it.
-func (h *House) adopt(ctx context.Context, found upnp.Device, asked bool) (string, error) {
+// origin says who named a receiver.
+type origin int
+
+const (
+	// bySearch adds no receiver that people removed.
+	bySearch origin = iota
+	// bySettings adds none that people removed since the start.
+	bySettings
+	byPerson
+)
+
+// adopt adds a receiver that was found, or notes its new address. The ID is empty if people don't want it.
+func (h *House) adopt(ctx context.Context, found upnp.Device, by origin) (string, error) {
 	host := found.Address()
 	if id := h.recognize(host, found.AVTransport); id != "" {
 		return id, nil
@@ -154,7 +177,7 @@ func (h *House) adopt(ctx context.Context, found upnp.Device, asked bool) (strin
 		return "", fmt.Errorf("ask the receiver who it is: %w", err)
 	}
 	h.mu.Lock()
-	forgotten := slices.Contains(h.memory.Forgotten, info.DeviceID)
+	forgotten, removed := slices.Contains(h.memory.Forgotten, info.DeviceID), h.removed[info.DeviceID]
 	known := h.moveKnown(info.DeviceID, host)
 	if known != nil {
 		h.setService(known, found.AVTransport)
@@ -163,7 +186,7 @@ func (h *House) adopt(ctx context.Context, found upnp.Device, asked bool) (strin
 	switch {
 	case known != nil:
 		return known.id, nil
-	case forgotten && !asked:
+	case forgotten && by == bySearch, removed && by == bySettings:
 		return "", nil
 	}
 	features, err := client.GetFeatures(ctx)
@@ -182,7 +205,10 @@ func (h *House) adopt(ctx context.Context, found upnp.Device, asked bool) (strin
 		return "", err
 	}
 	if forgotten {
-		h.remember(ctx, func(m *memory) { m.Forgotten = remove(m.Forgotten, info.DeviceID) })
+		h.remember(ctx, func(m *memory) {
+			m.Forgotten = remove(m.Forgotten, info.DeviceID)
+			delete(h.removed, info.DeviceID)
+		})
 	}
 	return info.DeviceID, h.welcome(ctx, info.DeviceID, found.AVTransport)
 }
@@ -296,14 +322,18 @@ func (h *House) Forget(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
+	if err := h.reporting.take(ctx); err != nil {
+		return err
+	}
+	defer h.reporting.release()
 	if err := h.store.DeleteReceiver(ctx, id); err != nil {
 		return err
 	}
 	d.cancel()
-	h.mu.Lock()
-	h.devices = slices.DeleteFunc(h.devices, func(other *device) bool { return other == d })
-	h.mu.Unlock()
 	h.remember(ctx, func(m *memory) {
+		// At the same moment, or a search in between takes it for a new one.
+		h.devices = slices.DeleteFunc(h.devices, func(other *device) bool { return other == d })
+		h.removed[id] = true
 		m.Forgotten = add(m.Forgotten, id)
 		m.Party = remove(m.Party, id)
 		mine := func(zone string) bool { return strings.HasPrefix(zone, id+".") }

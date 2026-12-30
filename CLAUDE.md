@@ -64,3 +64,5 @@ Self-hosted MusicCast server and controller. Go server with an embedded Svelte a
 - **Never allow FFmpeg `httpproxy` or `https`** for stations. A playlist could then name a loopback
   proxy and skip the address check. FFmpeg speaks plain HTTP to yamusi's internal proxy only.
 - **Mark missing files before saving found ones** in a scan, or moved songs get new IDs.
+- **A sleep timer stays saved until its zone is off**, and yamusi tries again for half an hour. So whatever wakes
+  a zone for a person must end a timer whose time was up (`stayAwake`), or the zone goes off again.

@@ -75,10 +75,13 @@ func (s *stream) judge(o house.Observation, speed float64, p pace) verdict {
 	state := report(o)
 	active := state == model.StatePlaying || state == model.StateLoading
 	if o.URL != "" && !s.knows(o.URL) {
-		if active || s.goal.playing {
+		switch {
+		case s.untold():
+			return asExpected // It is from before this stream.
+		case active, s.goal.playing && s.done.load > 0:
 			return taken
 		}
-		return asExpected // It can still be replaced when the music goes on.
+		return asExpected // It can still be replaced when the music goes on. Silent receivers keep their last address.
 	}
 	switch {
 	case o.URL == "" || s.now.matches(o.URL):

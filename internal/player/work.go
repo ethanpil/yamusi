@@ -373,10 +373,10 @@ func (p *Player) giveUp(s *stream, text string) {
 }
 
 // halt pauses. If the receiver doesn't do that, it stops. Playing on starts again at the position in both cases,
-// because receivers often begin the song anew after a pause.
+// because receivers often begin the song anew after a pause. A stream that is over leaves nothing to play on.
 func (p *Player) halt(ctx context.Context, s *stream) time.Duration {
 	p.mu.Lock()
-	receiverID, canPause := s.route.ReceiverID, !s.endless() && s.now.Tag != ""
+	receiverID, canPause := s.route.ReceiverID, !s.endless() && s.now.Tag != "" && !s.over
 	s.done.playing = false
 	p.mu.Unlock()
 	receiver, err := p.house.Player(receiverID)

@@ -174,7 +174,7 @@ func (h *House) greet(ctx context.Context, d *device) error {
 		names = &yxc.Names{} // Not every model has them.
 	}
 	report.Zones = zoneReports(features, names)
-	if err := h.store.SaveReport(ctx, report); err != nil {
+	if err := h.saveReport(ctx, d, report); err != nil {
 		return err
 	}
 	h.mu.Lock()
@@ -189,6 +189,18 @@ func (h *House) greet(ctx context.Context, d *device) error {
 	}
 	h.changed()
 	return nil
+}
+
+// saveReport saves what a receiver says about itself, unless somebody removed it meanwhile.
+func (h *House) saveReport(ctx context.Context, d *device, report store.ReceiverReport) error {
+	if err := h.reporting.take(ctx); err != nil {
+		return err
+	}
+	defer h.reporting.release()
+	if err := d.ctx.Err(); err != nil {
+		return err
+	}
+	return h.store.SaveReport(ctx, report)
 }
 
 func firmware(version float64) string { return strconv.FormatFloat(version, 'f', 2, 64) }
@@ -225,11 +237,8 @@ func (h *House) reload(ctx context.Context) error {
 	return nil
 }
 
-// locateRetry is the wait after a receiver's UPnP service wasn't found.
-const locateRetry = 2 * time.Minute
-
 // locate looks for the UPnP service of a receiver, without which it can't be sent music. Its address can
-// change when the receiver restarts.
+// change when the receiver restarts. Until the new one is found, the old one stays, because it may still be right.
 func (h *House) locate(d *device, host string) {
 	for {
 		if d.turn.take(d.ctx) != nil {
@@ -246,18 +255,16 @@ func (h *House) locate(d *device, host string) {
 			return
 		}
 		d.looked = true
-		if err == nil {
-			h.setService(d, found.AVTransport)
-		}
-		done := d.transport != nil
+		done := err == nil && found.AVTransport.URL != ""
 		if done {
+			h.setService(d, found.AVTransport)
 			d.locating = ""
-		} else if d.online {
+		} else if d.transport == nil && d.online {
 			d.problem = problemNoMusic
 		}
 		h.changed()
 		h.mu.Unlock()
-		if done || pause(d.ctx, locateRetry) != nil {
+		if done || pause(d.ctx, h.pace.locate) != nil {
 			return
 		}
 	}

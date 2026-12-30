@@ -114,6 +114,8 @@ type Player struct {
 	notices []model.Notice
 	undos   []*undo
 	actions []*action
+	// told holds the last addresses that each receiver got from streams that ended or moved away.
+	told map[string][]load
 	// turn is closed and replaced when an action ends or a stream comes to rest.
 	turn chan struct{}
 	// unsaved holds the streams to save, by ID. The value says whether their songs changed, too.
@@ -133,7 +135,8 @@ func New(ctx context.Context, options Options) (*Player, error) {
 	p := &Player{
 		store: options.Store, house: options.House, media: options.Media, log: options.Log, options: options,
 		speed: max(options.Speed, 0), pace: normalPace, now: time.Now,
-		changes: make(chan struct{}, 1), saving: make(chan struct{}, 1), turn: make(chan struct{}), unsaved: map[string]bool{},
+		changes: make(chan struct{}, 1), saving: make(chan struct{}, 1), turn: make(chan struct{}),
+		told: map[string][]load{}, unsaved: map[string]bool{},
 	}
 	if p.speed == 0 {
 		p.speed = 1
@@ -246,6 +249,7 @@ func (p *Player) find(id string) *stream {
 func (p *Player) add(s *stream) {
 	s.kick = make(chan struct{}, 1)
 	s.ctx, s.end = context.WithCancelCause(p.base)
+	s.inherit(p.told[s.route.ReceiverID])
 	p.streams = append(p.streams, s)
 	p.save(s, true)
 	p.goRun(func(context.Context) { p.work(s) }) //nolint:contextcheck // The stream has its own.
@@ -259,6 +263,7 @@ func (p *Player) drop(s *stream, reason error) {
 		return
 	}
 	p.streams = slices.DeleteFunc(p.streams, func(other *stream) bool { return other == s })
+	p.told[s.route.ReceiverID] = s.sent
 	if s.end != nil {
 		s.end(reason)
 	}

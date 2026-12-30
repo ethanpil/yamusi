@@ -58,6 +58,22 @@ func TestJudge(t *testing.T) {
 		"foreign while paused": {
 			stream: func(s *stream) { s.goal.playing = false }, observe: func(o *house.Observation) { o.URL = foreign }, want: taken,
 		},
+		"foreign from before the first song": {
+			stream:  func(s *stream) { s.done, s.now, s.next = unknown, load{}, nil },
+			observe: func(o *house.Observation) { o.URL = foreign }, want: asExpected,
+		},
+		"foreign and silent after the first song was refused": {
+			stream:  func(s *stream) { s.done = unknown },
+			observe: func(o *house.Observation) { o.URL, o.Transport = foreign, upnp.StateStopped }, want: asExpected,
+		},
+		"foreign after the first song was sent": {
+			stream:  func(s *stream) { s.done = unknown },
+			observe: func(o *house.Observation) { o.URL = foreign }, want: taken,
+		},
+		"foreign and silent later": {
+			stream:  func(s *stream) { s.done = s.goal },
+			observe: func(o *house.Observation) { o.URL, o.Transport = foreign, upnp.StateStopped }, want: taken,
+		},
 		"foreign but silent while paused": {
 			stream:  func(s *stream) { s.goal.playing = false },
 			observe: func(o *house.Observation) { o.URL, o.Transport = foreign, upnp.StateStopped }, want: asExpected,

@@ -4,14 +4,9 @@ import (
 	"context"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/ethanpil/yamusi/internal/musiccast/yxc"
 )
-
-// oldGroupWait is how long groups from before a restart may stay silent. The player may still take over music that
-// plays on.
-const oldGroupWait = 15 * time.Second
 
 // tidy looks after links that nobody else looks after. Receivers don't do it: a client that someone switched to another
 // source stays in its group, and groups survive a restart of yamusi. It touches only groups that yamusi made.
@@ -24,7 +19,7 @@ func (h *House) tidy(ctx context.Context) {
 	for pause(ctx, h.pace.active) == nil {
 		h.forgetInputs(ctx)
 		h.forgetTimers(ctx, on)
-		waited := h.now().Sub(begin) > oldGroupWait
+		waited := h.now().Sub(begin) > h.pace.oldGroup
 		found := map[string]bool{}
 		wrong := func() []step {
 			return h.snapshot().loose(h.madeGroup, func(group string) bool { return waited && slices.Contains(old, group) })
@@ -38,7 +33,9 @@ func (h *House) tidy(ctx context.Context) {
 		}
 		suspects = found
 		if waited {
-			old = nil
+			// A group that is in use, or that comes into use, isn't a leftover. One whose leader is away still can be.
+			w := h.snapshot()
+			old = slices.DeleteFunc(old, w.sounds)
 		}
 	}
 }
@@ -76,8 +73,7 @@ func (w *world) loose(made, old func(group string) bool) []step {
 				})
 			}
 		case yxc.RoleServer:
-			sent := r.zone(r.link.zone)
-			if old(r.link.group) && (sent == nil || w.sound(r, sent) == source{}) {
+			if old(r.link.group) && !w.leads(r) {
 				s := step{kind: stepUnlink, receiver: r.id, end: true}
 				for _, ip := range r.link.clients {
 					if c := w.at(ip); c != nil {
@@ -102,6 +98,19 @@ func (w *world) loose(made, old func(group string) bool) []step {
 		}
 	}
 	return steps
+}
+
+// leads reports whether the zone that a leader sends has sound.
+func (w *world) leads(r *receiver) bool {
+	sent := r.zone(r.link.zone)
+	return sent != nil && w.sound(r, sent) != source{}
+}
+
+// sounds reports whether a group has sound.
+func (w *world) sounds(group string) bool {
+	return slices.ContainsFunc(w.receivers, func(r *receiver) bool {
+		return r.online && r.link.role == yxc.RoleServer && r.link.group == group && w.leads(r)
+	})
 }
 
 // tidyUp carries out one step, if nobody else is busy with the receivers, and if it is still wrong.

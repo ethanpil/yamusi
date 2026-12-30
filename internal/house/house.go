@@ -50,8 +50,8 @@ type Options struct {
 	// OnChange reports that Receivers or Sources changed. It must return quickly.
 	OnChange func()
 	// OnSleep turns off zones whose sleep timer ended. If it is nil, the house does that alone, which
-	// ends yamusi's music in zones that hear it from them.
-	OnSleep func(ctx context.Context, zoneIDs []string)
+	// ends yamusi's music in zones that hear it from them. It returns the zones that didn't go off, to try them again.
+	OnSleep func(ctx context.Context, zoneIDs []string) (failed []string)
 
 	// Speed makes the house look at receivers this many times more often, for simulated ones. The default is 1.
 	Speed float64
@@ -77,6 +77,11 @@ type pace struct {
 	react, power, link time.Duration
 	// search is the time between searches while a receiver is missing, and searchIdle otherwise.
 	search, searchIdle time.Duration
+	// locate is the wait after a receiver's UPnP service wasn't found.
+	locate time.Duration
+	// oldGroup is how long groups from before a restart may stay silent. The player may still take over music that
+	// plays on.
+	oldGroup time.Duration
 }
 
 var normalPace = pace{
@@ -84,7 +89,7 @@ var normalPace = pace{
 	retry: 2 * time.Second, retryMax: time.Minute, silence: 40 * time.Second,
 	fresh: 250 * time.Millisecond, look: 4 * time.Second, step: 250 * time.Millisecond,
 	react: 5 * time.Second, power: 20 * time.Second, link: 30 * time.Second,
-	search: time.Minute, searchIdle: 10 * time.Minute,
+	search: time.Minute, searchIdle: 10 * time.Minute, locate: 2 * time.Minute, oldGroup: 15 * time.Second,
 }
 
 // faster shortens what is only there to spare real receivers. Limits for slow ones stay.
@@ -113,8 +118,9 @@ type House struct {
 	running sync.WaitGroup
 	// changes wakes the goroutine that reports changes, and sleepers the one with the sleep timers.
 	changes, sleepers chan struct{}
-	// saving holds a token while the memory is written, and adopting while a receiver is added.
-	saving, adopting token
+	// saving holds a token while the memory is written, and adopting while a receiver is added. reporting is held while
+	// a report is saved or a receiver removed, so that a late report doesn't bring it back.
+	saving, adopting, reporting token
 
 	// mu guards the rest, including the fields of devices that say so. It is never held during requests
 	// or database work.
@@ -126,6 +132,10 @@ type House struct {
 	watchers map[*watcher]struct{}
 	// owned are the receivers whose network player has yamusi's music, also if it is paused.
 	owned map[string]bool
+	// removed are the receivers that people removed since the start.
+	removed map[string]bool
+	// drowsy holds the last sleep timer of each zone whose time was up, because it stays in memory until the zone is off.
+	drowsy map[string]time.Time
 }
 
 // memory is what the house must know after a restart.
@@ -162,9 +172,9 @@ func New(ctx context.Context, options Options) (*House, error) {
 		store: options.Store, finder: options.Finder, log: options.Log, options: options,
 		pace: normalPace.faster(options.Speed), now: time.Now,
 		changes: make(chan struct{}, 1), sleepers: make(chan struct{}, 1),
-		saving: newToken(), adopting: newToken(),
+		saving: newToken(), adopting: newToken(), reporting: newToken(),
 		actions: map[*action]struct{}{}, balances: map[string]*balance{}, watchers: map[*watcher]struct{}{},
-		owned: map[string]bool{},
+		owned: map[string]bool{}, removed: map[string]bool{}, drowsy: map[string]time.Time{},
 	}
 	h.base, h.end = context.WithCancel(context.WithoutCancel(ctx))
 	saved, err := memorySetting.Get(ctx, h.store)
@@ -234,7 +244,7 @@ func signal(c chan struct{}) {
 	}
 }
 
-// remember changes what survives a restart. It also completes if ctx ends.
+// remember changes what survives a restart. It also completes if ctx ends. change runs with mu held.
 func (h *House) remember(ctx context.Context, change func(*memory)) {
 	h.mu.Lock()
 	next := h.memory.clone()
