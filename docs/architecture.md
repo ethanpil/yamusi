@@ -27,6 +27,7 @@ web (Svelte) ── HTTP/JSON + SSE ──► internal/api ──► internal/pl
 | `internal/api` | Huma v2 routes, auth, SSE. Thin: it validates and calls the packages above |
 | `internal/command` | Starts external programs without yamusi's environment variables. Nothing else may start any |
 | `internal/web` | Embeds `web/dist` |
+| `internal/tools/notices` | Build tool, not part of yamusi: writes `THIRD_PARTY_NOTICES.txt` |
 | `web` | Svelte 5 + Vite + TypeScript single-page app |
 
 Dependencies point downward only. `house` never imports `player`. Features never import `api`.

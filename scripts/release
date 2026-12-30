@@ -1,0 +1,214 @@
+#!/usr/bin/env bash
+# Builds and publishes releases of yamusi. The release workflow runs the same commands as people do.
+# See docs/releasing.md.
+#
+# Usage: scripts/release COMMAND [ARGUMENT...]
+#
+#   check VERSION         Check that VERSION can be released from this commit
+#   tags VERSION          Print the tags of the Docker image
+#   changes VERSION       Print the version's section of CHANGELOG.md
+#   notices [-check]      Write THIRD_PARTY_NOTICES.txt, or only compare it
+#   files VERSION         Build all downloads into dist/. "make web" must run first
+#   image VERSION [ARGUMENT...]
+#                         Build the Docker image around the web app that "make web" built. The
+#                         arguments go to "docker buildx build", such as --push
+#   publish VERSION       Create the release on GitHub with the files in dist/
+#
+# Needs GNU tar and zip for "files", Docker with Buildx for "image", and gh for "publish".
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+# What the downloads are built for.
+platforms='linux/amd64 linux/arm64 linux/arm/v7 darwin/amd64 darwin/arm64 windows/amd64'
+image_platforms=${PLATFORMS:-linux/amd64,linux/arm64,linux/arm/v7}
+image=${IMAGE:-ghcr.io/ethanpil/yamusi}
+description='Self-hosted MusicCast server and controller'
+
+# The TagLib that go-taglib contains. Its license asks for the source code beside the programs.
+taglib_version=2.1.1
+taglib_sha256=3716d31f7c83cbf17b67c8cf44dd82b2a2f17e6780472287a16823e70305ddba
+
+export CGO_ENABLED=0
+
+fail() {
+  echo "release: $*" >&2
+  exit 1
+}
+
+# Only plain versions, so that they are safe in names of files, tags, and images.
+need_version() {
+  [[ ${1-} =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] ||
+    fail "the version must look like 0.0.1"
+}
+
+# changes prints the text below "## [VERSION] - DATE", without the links at the end of the file.
+changes() {
+  awk -v version="$1" '
+    /^## / { found = index($0, "## [" version "] - ") == 1; next }
+    /^\[[^]]+\]: / { next }
+    found && (started || NF) { started = 1; print }
+  ' CHANGELOG.md
+}
+
+# newest reports whether no released version that starts with PREFIX is newer than VERSION.
+newest() {
+  local version=$1 prefix=$2 last
+  last=$({ git tag --list "v$prefix*" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true; echo "v$version"; } |
+    sort --version-sort | tail -n 1)
+  [[ $last == "v$version" ]]
+}
+
+# A fix for an old version must not take over the tags of newer ones.
+tags() {
+  local version=$1
+  echo "$version"
+  if newest "$version" "${version%.*}."; then echo "${version%.*}"; fi
+  if newest "$version" ''; then echo latest; fi
+}
+
+check() {
+  local version=$1 tag="v$1" answer
+  grep -qE "^## \[${version//./\\.}\] - [0-9]{4}-[0-9]{2}-[0-9]{2}\$" CHANGELOG.md ||
+    fail "CHANGELOG.md needs the heading \"## [$version] - $(date +%Y-%m-%d)\""
+  [[ -n $(changes "$version") ]] || fail "CHANGELOG.md says nothing about $version"
+  [[ -f README.md ]] || fail "README.md is missing, and belongs into the downloads"
+
+  if [[ ${GITHUB_REF_TYPE-} == tag ]]; then
+    [[ $GITHUB_REF_NAME == "$tag" ]] || fail "the tag $GITHUB_REF_NAME doesn't belong to $version"
+    git merge-base --is-ancestor HEAD "origin/$DEFAULT_BRANCH" || fail "$tag isn't on $DEFAULT_BRANCH"
+  else
+    if [[ ${GITHUB_ACTIONS-} == true && $GITHUB_REF != "refs/heads/$DEFAULT_BRANCH" ]]; then
+      fail "releases come from $DEFAULT_BRANCH, not from $GITHUB_REF_NAME"
+    fi
+    [[ -z $(git tag --list "$tag") ]] || fail "the tag $tag exists already"
+  fi
+
+  # Building again would replace the image that people already use.
+  if [[ ${GITHUB_ACTIONS-} == true ]]; then
+    if answer=$(gh release view "$tag" --json url --jq .url 2>&1); then
+      fail "$version is released already: $answer"
+    elif [[ $answer != *'release not found'* ]]; then
+      fail "can't look for the release: $answer"
+    fi
+  fi
+}
+
+# notices builds the web app into a temporary directory, because only then Vite knows what is in it.
+notices() {
+  local work
+  work=$(mktemp -d)
+  # shellcheck disable=SC2064 # The directory is known now, and not when the script ends.
+  trap "rm -rf '$work'" EXIT
+  [[ -d web/node_modules ]] || fail 'run "make web" first'
+  (cd web && NOTICES=1 npx --no-install vite build --logLevel warn --outDir "$work" --emptyOutDir)
+  # The program below doesn't see proxy settings, so it can't download modules everywhere.
+  go mod download
+  go run ./internal/tools/notices -web "$work/licenses.json" -platforms "$platforms" "$@" \
+    THIRD_PARTY_NOTICES.txt
+}
+
+# pack makes an archive of a directory in $work. The same commit always gives the same archive.
+pack() {
+  local name=$1 format=$2 out
+  out="$PWD/dist/$name.$format"
+  find "$work/$name" -exec touch --no-dereference --date="@$commit_time" {} +
+  case $format in
+    tar.gz)
+      tar --create --directory="$work" --sort=name --owner=0 --group=0 --numeric-owner \
+        --mode='u+rw,go=rX' "$name" | gzip --best --no-name >"$out"
+      ;;
+    zip) (cd "$work" && find "$name" | LC_ALL=C sort | TZ=UTC zip --quiet -X "$out" -@) ;;
+  esac
+}
+
+# taglib_source packs go-taglib with TagLib inside, as its build expects them.
+taglib_source() {
+  local name=$1 module
+  curl --fail --silent --show-error --location --retry 3 --output "$work/taglib.tar.gz" \
+    "https://github.com/taglib/taglib/releases/download/v$taglib_version/taglib-$taglib_version.tar.gz"
+  echo "$taglib_sha256  $work/taglib.tar.gz" | sha256sum --check --quiet
+  module=$(go mod download -json go.senan.xyz/taglib | sed -n 's/^\t"Dir": "\(.*\)",$/\1/p')
+  [[ -d $module ]] || fail "can't find the source code of go-taglib"
+  cp -R "$module" "$work/$name"
+  chmod -R u+w "$work/$name"
+  mkdir -p "$work/$name/taglib"
+  tar --extract --file="$work/taglib.tar.gz" --directory="$work/$name/taglib" --strip-components=1
+  pack "$name" tar.gz
+}
+
+files() {
+  local version=$1 platform os arch variant name program
+  [[ -f web/dist/index.html ]] || fail 'run "make web" first'
+  (notices -check)
+  work=$(mktemp -d)
+  # shellcheck disable=SC2064 # As above.
+  trap "rm -rf '$work'" EXIT
+  commit_time=$(git log -1 --format=%ct)
+  rm -rf dist
+  mkdir dist
+
+  for platform in $platforms; do
+    IFS=/ read -r os arch variant <<<"$platform"
+    echo "Building for $platform"
+    name="yamusi_${version}_${os/darwin/macos}_$arch$variant"
+    program=yamusi
+    if [[ $os == windows ]]; then program=yamusi.exe; fi
+    mkdir "$work/$name"
+    GOOS=$os GOARCH=$arch GOARM=${variant#v} go vet ./...
+    GOOS=$os GOARCH=$arch GOARM=${variant#v} go build -trimpath \
+      -ldflags "-s -w -X main.version=$version" -o "$work/$name/$program" ./cmd/yamusi
+    cp LICENSE THIRD_PARTY_NOTICES.txt "$work/$name/"
+    if [[ -f README.md ]]; then
+      cp README.md "$work/$name/"
+    else
+      echo "release: README.md is missing" >&2 # "check" doesn't let such a version out.
+    fi
+    if [[ $os == windows ]]; then pack "$name" zip; else pack "$name" tar.gz; fi
+  done
+  taglib_source "yamusi_${version}_taglib-source"
+  (cd dist && sha256sum -- * >SHA256SUMS)
+  ls -l dist
+}
+
+image() {
+  local version=$1 tag arguments=()
+  shift
+  [[ -f web/dist/index.html ]] || fail 'run "make web" first'
+  for tag in $(tags "$version"); do arguments+=(--tag "$image:$tag"); done
+  if [[ $image_platforms == *,* ]]; then
+    # GitHub shows the description only from here if there are several systems.
+    arguments+=(--annotation "index:org.opencontainers.image.description=$description")
+  fi
+  docker buildx build --platform "$image_platforms" --build-context web=web/dist \
+    --build-arg VERSION="$version" --build-arg REVISION="$(git rev-parse HEAD)" \
+    "${arguments[@]}" "$@" .
+}
+
+publish() {
+  local version=$1 tag="v$1" commit tagged latest=false arguments
+  commit=$(git rev-parse HEAD)
+  # GitHub would silently use a tag that exists, also if it belongs to other code.
+  tagged=$(git rev-parse --verify --quiet "refs/tags/$tag^{commit}" || true)
+  [[ -z $tagged || $tagged == "$commit" ]] || fail "the tag $tag belongs to another commit"
+  (cd dist && sha256sum --check --quiet --strict SHA256SUMS)
+  if newest "$version" ''; then latest=true; fi
+  # An earlier try can have left a draft. A published release is never touched: creating it fails.
+  if [[ $(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null) == true ]]; then
+    gh release delete "$tag" --yes
+  fi
+  if [[ ${GITHUB_REF_TYPE-} == tag ]]; then arguments=(--verify-tag); else arguments=(--target "$commit"); fi
+  # GitHub creates the tag only when all files are there.
+  changes "$version" | gh release create "$tag" "${arguments[@]}" --latest="$latest" \
+    --title "yamusi $version" --notes-file - dist/*
+}
+
+command=${1-}
+if (($#)); then shift; fi
+case $command in
+  notices) notices "$@" ;;
+  check | tags | changes | files | image | publish)
+    need_version "${1-}"
+    "$command" "$@"
+    ;;
+  *) fail 'use check, tags, changes, notices, files, image, or publish' ;;
+esac

@@ -1,24 +1,53 @@
+# Copy this file, set the time zone and the music folder, and run "docker compose up -d".
+# The web app is then at http://<this server>:8480.
 services:
   yamusi:
     image: ghcr.io/ethanpil/yamusi:latest
     container_name: yamusi
     restart: unless-stopped
-    # Finding receivers uses multicast, which Docker's own networks don't pass on. This needs
-    # Linux. The web app is at http://<this server>:8480.
+    # Finding receivers uses multicast, which Docker's own networks don't pass on. Host networking
+    # needs Linux. Without it, everything else works if you replace this line with:
+    #
+    #   ports: ["8480:8480", "41100:41100/udp"]
+    #
+    # and set YAMUSI_MEDIA_URL and YAMUSI_RECEIVERS below.
     network_mode: host
     # The user and group that yamusi runs as. They must be able to read the music and write to
     # /data.
     user: "1000:1000"
     environment:
-      # Schedules run in this time zone.
+      # Schedules run in this time zone, such as Europe/Berlin.
       TZ: Etc/UTC
-      # Optional. Used on first start only, and changed in yamusi afterward.
-      YAMUSI_ADMIN_PASSWORD: ""
+      # Optional. Used on first start only, and changed in yamusi afterward. Set it in a file named
+      # .env beside this one. To use a file of its own, see "secrets" below.
+      YAMUSI_ADMIN_PASSWORD: ${YAMUSI_ADMIN_PASSWORD:-}
+      # YAMUSI_ADMIN_PASSWORD_FILE: /run/secrets/admin_password
+      # Only without host networking: this server's address, and those of your receivers.
+      # YAMUSI_MEDIA_URL: http://192.0.2.10:8480
+      # YAMUSI_RECEIVERS: 192.0.2.20,192.0.2.21
+      # HTTPS as well. HTTP stays on, because receivers need it. The user above must be able to read
+      # the key.
+      # YAMUSI_HTTPS_ADDR: ":8443"
+      # YAMUSI_TLS_CERT: /certs/cert.pem
+      # YAMUSI_TLS_KEY: /certs/key.pem
     volumes:
       # The database must be on a local disk, not on a network share.
       - yamusi-data:/data
       # Your music. Yamusi never writes to it.
       - ./music:/music:ro
+      # - ./certs:/certs:ro
+    # Yamusi writes only to /data, and needs no special rights.
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    # Yamusi stops within a few seconds, unless the disk is slow.
+    stop_grace_period: 30s
+    # secrets: [admin_password]
 
 volumes:
   yamusi-data:
+
+# The user above must be able to read the file. Leave YAMUSI_ADMIN_PASSWORD empty.
+# secrets:
+#   admin_password:
+#     file: ./admin_password.txt

@@ -43,3 +43,5 @@ All notable changes to this project are documented in this file. The format is b
 - Names in every script: files and tags in old encodings, separate accents, and searches without vowel points
   or accents. The app keeps the order of lines with Hebrew or Arabic names.
 - Searches in Hebrew and Arabic also find words with a prefix, such as "the" or "in".
+- Downloads for Linux, macOS, and Windows, and a Docker image for amd64, arm64, and armv7.
+- `THIRD_PARTY_NOTICES.txt` lists the licenses of all included software. `make notices` creates it.

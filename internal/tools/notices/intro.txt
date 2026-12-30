@@ -1,0 +1,37 @@
+THIRD-PARTY NOTICES
+
+Yamusi is under the MIT license, in the file LICENSE. It contains the software below, under the
+licenses of its authors. "make notices" creates this file.
+
+TagLib and go-taglib
+--------------------
+
+Yamusi uses TagLib 2.1.1 (https://taglib.org), Copyright (C) 2002-2008 Scott Wheeler and
+others, and go-taglib {{.GoTagLib}} (https://github.com/sentriz/go-taglib) by Senan Kelly. Both are
+covered by the GNU Lesser General Public License, version 2.1, whose text is below. They come with
+no warranty.
+
+Their complete source code is in the file yamusi_<version>_taglib-source.tar.gz at
+https://github.com/ethanpil/yamusi/releases, beside the programs. The source code of yamusi is there,
+too. To use your own version of these libraries, change that source code, build taglib.wasm again if
+you changed TagLib, and tell Go to use the directory when it builds yamusi:
+
+    (cd /path/to/go-taglib && build/build-docker.sh)
+    go mod edit -replace go.senan.xyz/taglib=/path/to/go-taglib
+    make web build
+
+Yamusi's license lets you change yamusi, and take it apart to find problems with your changes.
+
+FFmpeg
+------
+
+Yamusi runs FFmpeg as a separate program. The downloads for Linux, macOS, and Windows don't contain
+it. The Docker image contains FFmpeg and other programs from Alpine Linux, unchanged, under their
+own licenses. FFmpeg is there under the GNU General Public License, version 2 or later.
+
+This shows the packages in the image, with their versions and licenses:
+
+    docker run --rm --entrypoint apk ghcr.io/ethanpil/yamusi list --installed
+
+Their source code is at https://gitlab.alpinelinux.org/alpine/aports and
+https://distfiles.alpinelinux.org/distfiles/.

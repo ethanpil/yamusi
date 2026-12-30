@@ -13,6 +13,8 @@ export default defineConfig({
   build: {
     // The Content-Security-Policy allows no data: fonts or scripts, so never inline assets.
     assetsInlineLimit: 0,
+    // Only "make notices" wants this list. The web app must not contain it.
+    license: process.env.NOTICES ? { fileName: 'licenses.json' } : false,
   },
   server: {
     proxy: { '/api': server, '/media': server },

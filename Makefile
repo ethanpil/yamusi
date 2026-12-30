@@ -13,7 +13,7 @@ RACE := $(shell command -v gcc >/dev/null 2>&1 && echo -race)
 
 .PHONY: help
 help: ## List the commands
-	@awk -F ':.*## ' '/^[a-z0-9-]+:.*## / { printf "  %-10s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
+	@awk -F ':.*## ' '/^[a-z0-9-]+:.*## / { printf "  %-14s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
 
 # npm ci runs again only when the locked dependencies change.
 web/node_modules/.package-lock.json: web/package.json web/package-lock.json
@@ -41,11 +41,16 @@ e2e: ## Try the built bin/yamusi in a browser. Needs Playwright
 lint: web/node_modules/.package-lock.json ## Check formatting, types, and common mistakes
 	golangci-lint run
 	cd web && npm run check
+	scripts/release notices -check
 
 .PHONY: openapi
 openapi: web/node_modules/.package-lock.json ## Regenerate the OpenAPI document and the web app's types
 	go run ./cmd/yamusi openapi api/openapi.json
 	cd web && npm run gen:api
+
+.PHONY: notices
+notices: web/node_modules/.package-lock.json ## Regenerate THIRD_PARTY_NOTICES.txt after changing dependencies
+	scripts/release notices
 
 .PHONY: docker
 docker: ## Build the Docker image for this machine
@@ -54,3 +59,17 @@ docker: ## Build the Docker image for this machine
 .PHONY: dev
 dev: web/node_modules/.package-lock.json ## Run the server and the web app with live reload
 	@trap 'trap - TERM; kill 0' EXIT INT TERM; go run ./cmd/yamusi & cd web && npm run dev
+
+# The commands below need a version, such as VERSION=0.0.1. See docs/releasing.md.
+
+.PHONY: release-check
+release-check: ## Check that VERSION can be released
+	scripts/release check "$(VERSION)"
+
+.PHONY: release-files
+release-files: web ## Build the downloads of VERSION into dist
+	scripts/release files "$(VERSION)"
+
+.PHONY: release-image
+release-image: web ## Build the image of VERSION. PLATFORMS=linux/amd64 leaves out the others
+	scripts/release image "$(VERSION)"

@@ -12,6 +12,9 @@ Self-hosted MusicCast server and controller. Go server with an embedded Svelte a
 - `make web build test lint` must pass before a commit. `make web` first: `build` embeds it.
 - `make e2e` after changes to the web app or to actions. It uses the built `bin/yamusi`.
 - `make openapi` after changing routes. A test fails when `api/openapi.json` is stale.
+- `make notices` after changing dependencies. `make lint` fails when `THIRD_PARTY_NOTICES.txt` is stale.
+- Releases: [docs/releasing.md](docs/releasing.md). GitHub builds nothing on ordinary pushes, by the
+  owner's choice.
 - Never commit real device IDs, serial numbers, or UUIDs. The repository is public.
 - Changelog entries are short, in keepachangelog format.
 
@@ -109,3 +112,5 @@ Self-hosted MusicCast server and controller. Go server with an embedded Svelte a
   Windows text, and Russian in small letters uses the bytes of Hebrew.
 - **`dir="auto"` doesn't skip isolated names**, so a sentence that starts with one must not have it.
 - **`.clip` uses `overflow: clip`**, because `hidden` cuts vowel points and stacked accents.
+- **Releases carry the source code of TagLib**, because it is LGPL and compiled into the program. Its version
+  is in `scripts/release`, and must match the one inside go-taglib.

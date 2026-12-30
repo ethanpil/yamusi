@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"net/http"
+	"os"
 	"path/filepath"
 	"sync"
 
@@ -57,12 +59,25 @@ type app struct {
 	background []func(context.Context)
 }
 
+// explainNoAccess adds what to do when yamusi may not use the data directory. In containers, that is
+// the most common reason why it doesn't start. The IDs are -1 on Windows, which has none.
+func explainNoAccess(err error, dir string, user, group int) error {
+	switch {
+	case !errors.Is(err, fs.ErrPermission):
+		return err
+	case user < 0:
+		return fmt.Errorf("%w. Let your user read and write everything in %s", err, dir)
+	default:
+		return fmt.Errorf("%w. Let user ID %d (group ID %d) read and write everything in %s", err, user, group, dir)
+	}
+}
+
 // newApp opens the database and connects the packages. The caller must close the app, after telling
 // media where the server listens.
 func newApp(ctx context.Context, cfg *config.Config, log *slog.Logger) (_ *app, err error) {
 	db, err := store.Open(ctx, filepath.Join(cfg.DataDir, store.FileName), store.WithLog(log))
 	if err != nil {
-		return nil, err
+		return nil, explainNoAccess(err, cfg.DataDir, os.Getuid(), os.Getgid())
 	}
 	defer func() {
 		if err != nil {

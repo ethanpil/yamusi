@@ -9,6 +9,7 @@ import (
 	"image/color"
 	"image/jpeg"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"os/exec"
@@ -179,5 +180,22 @@ func longerSide(t *testing.T, picture []byte) int {
 func TestReceiverArtForUnknownKinds(t *testing.T) {
 	if _, err := (receiverArt{}).Art(t.Context(), "podcast", "1", 480); !errors.Is(err, store.ErrNotFound) {
 		t.Errorf("got %v", err)
+	}
+}
+
+func TestExplainNoAccess(t *testing.T) {
+	denied := &fs.PathError{Op: "open", Path: "/data/yamusi.db", Err: fs.ErrPermission}
+	for _, test := range []struct {
+		err  error
+		user int
+		want string
+	}{
+		{denied, 1000, "open /data/yamusi.db: permission denied. Let user ID 1000 (group ID 100) read and write everything in /data"},
+		{denied, -1, "open /data/yamusi.db: permission denied. Let your user read and write everything in /data"},
+		{store.ErrNewerSchema, 1000, store.ErrNewerSchema.Error()},
+	} {
+		if got := explainNoAccess(test.err, "/data", test.user, 100); got.Error() != test.want || !errors.Is(got, test.err) {
+			t.Errorf("got %q, want %q", got, test.want)
+		}
 	}
 }
