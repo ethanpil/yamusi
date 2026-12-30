@@ -1,5 +1,6 @@
 <script lang="ts">
   // Everywhere, a group, or all zones of a receiver.
+  import { isolated } from '$lib/bidi';
   import { house, type Entry } from '$lib/house.svelte';
   import { iconPath } from '$lib/icons';
   import { count } from '$lib/format';
@@ -56,12 +57,14 @@
   >
     <Icon d={iconPath(entry.icon)} size={26} />
     <span class="text">
-      <strong>{entry.name}{entry.kind === 'receiver' ? ', all zones' : ''}</strong>
+      <strong dir={entry.kind === 'receiver' ? undefined : 'auto'}>
+        {entry.kind === 'receiver' ? `${isolated(entry.name)}, all zones` : entry.name}
+      </strong>
       <span>{detail}</span>
     </span>
   </button>
   {#if on && onedit}
-    <button type="button" class="edit" aria-label={`Edit ${entry.name}`} onclick={onedit}>
+    <button type="button" class="edit" aria-label={`Edit ${isolated(entry.name)}`} onclick={onedit}>
       Edit
     </button>
   {/if}

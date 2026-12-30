@@ -12,6 +12,8 @@
 </script>
 
 <script lang="ts">
+  import Line from './Line.svelte';
+  import { isolated } from '$lib/bidi';
   import { actions, type Context } from '$lib/actions.svelte';
   import type { Track } from '$lib/api/types';
   import { clockTime, spokenTime } from '$lib/format';
@@ -103,11 +105,11 @@
         {/if}
       </span>
       <span class="text">
-        <strong class="clip">{track.title}</strong>
+        <strong class="clip" dir="auto">{track.title}</strong>
         {#if track.missing}
           <span class="clip detail">File not found</span>
         {:else if second}
-          <span class="clip detail">{second}</span>
+          <span class="detail"><Line text={second} /></span>
         {/if}
       </span>
       <span class="time">
@@ -116,7 +118,7 @@
       </span>
     </button>
     <span class="heart"><FavoriteButton {track} /></span>
-    <Menu label={`More for ${track.title}`} {items} />
+    <Menu label={`More for ${isolated(track.title)}`} {items} />
   </div>
 {:else}
   <div class="song"></div>

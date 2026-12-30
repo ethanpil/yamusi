@@ -1,5 +1,6 @@
 <script lang="ts">
   // Changes a group, or the name and icon of a receiver, or saves a new group.
+  import { isolated } from '$lib/bidi';
   import { api, call } from '$lib/api/client';
   import type { IconName } from '$lib/api/types';
   import { house, type Entry } from '$lib/house.svelte';
@@ -60,7 +61,7 @@
   async function remove() {
     if (!entry) return;
     const answer = await questions.ask({
-      title: `Delete ${entry.name}?`,
+      title: `Delete ${isolated(entry.name)}?`,
       body: "This can't be undone.",
       options: [{ id: 'delete', label: 'Delete group' }],
     });
@@ -89,6 +90,7 @@
     <input
       id={`${id}-name`}
       type="text"
+      dir="auto"
       maxlength="60"
       autocomplete="off"
       placeholder={receiver ? house.receiver(entry?.id ?? '')?.model : undefined}

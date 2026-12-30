@@ -1,5 +1,6 @@
 <script lang="ts">
   // Everything that people can set for a zone. Each change is saved at once.
+  import { isolated } from '$lib/bidi';
   import { api, call } from '$lib/api/client';
   import type { Zone, ZonePatch } from '$lib/api/types';
   import { toasts } from '$lib/toasts.svelte';
@@ -54,7 +55,7 @@
     <div class="volume">
       <strong>Maximum volume</strong><output>{max}</output>
       <Slider
-        label={`Maximum volume of ${zone.name}`}
+        label={`Maximum volume of ${isolated(zone.name)}`}
         min={1}
         value={max}
         oninput={(maxVolume) => (sliding = { maxVolume })}
@@ -67,7 +68,7 @@
       <div class="volume">
         <strong>Announcement volume</strong><output>{announce}</output>
         <Slider
-          label={`Announcement volume of ${zone.name}`}
+          label={`Announcement volume of ${isolated(zone.name)}`}
           min={1}
           value={announce}
           disabled={zone.doNotDisturb}

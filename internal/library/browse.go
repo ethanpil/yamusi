@@ -11,6 +11,9 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"unicode"
+
+	"golang.org/x/text/unicode/norm"
 
 	"github.com/ethanpil/yamusi/internal/library/deadline"
 	"github.com/ethanpil/yamusi/internal/store"
@@ -52,6 +55,7 @@ func (s *Service) Browse(ctx context.Context, path string) (DirectoryList, error
 	if !filepath.IsAbs(path) {
 		return DirectoryList{}, fmt.Errorf("%w: enter the full path of the folder", store.ErrInvalid)
 	}
+	path = s.onDisk(ctx, path)
 	dirs, err := deadline.Do(ctx, rootLimit, func() ([]Directory, error) { return s.subdirectories(path) })
 	switch {
 	case err == nil:
@@ -64,6 +68,44 @@ func (s *Service) Browse(ctx context.Context, path string) (DirectoryList, error
 	}
 	return DirectoryList{Path: path, Parent: parentOf(path), Directories: dirs}, nil
 }
+
+// onDisk returns a path as the disk has it. People can type accents in another way than the disk, and
+// names that aren't UTF-8 come back from clients with U+FFFD in them, because JSON can't hold them. A path
+// that isn't there stays as it is.
+func (s *Service) onDisk(ctx context.Context, path string) string {
+	found, err := deadline.Do(ctx, rootLimit, func() (string, error) { return spelledAsOnDisk(path), nil })
+	if err != nil {
+		return path
+	}
+	return found
+}
+
+func spelledAsOnDisk(path string) string {
+	if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) || !strings.ContainsFunc(path, func(r rune) bool { return r > unicode.MaxASCII }) {
+		return path
+	}
+	dir, name := filepath.Split(path)
+	if dir = filepath.Clean(dir); dir == path {
+		return path
+	}
+	dir = spelledAsOnDisk(dir)
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return path
+	}
+	found := name
+	for _, entry := range entries {
+		if entry.Name() == name {
+			return filepath.Join(dir, name)
+		}
+		if found == name && asInJSON(entry.Name()) == asInJSON(name) {
+			found = entry.Name()
+		}
+	}
+	return filepath.Join(dir, found)
+}
+
+func asInJSON(name string) string { return norm.NFC.String(string([]rune(name))) }
 
 func parentOf(path string) *string {
 	parent := filepath.Dir(path)
@@ -110,13 +152,13 @@ func (s *Service) subdirectories(path string) ([]Directory, error) {
 		if ignored(entry.Name()) || !s.offers(target, entry) {
 			continue
 		}
-		dirs = append(dirs, Directory{entry.Name(), filepath.Join(path, entry.Name())})
+		dirs = append(dirs, Directory{store.ReadableName(entry.Name()), filepath.Join(path, entry.Name())})
 		if len(dirs) == maxDirectories {
 			break
 		}
 	}
 	slices.SortStableFunc(dirs, func(a, b Directory) int {
-		return cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
+		return cmp.Compare(store.SameText(a.Name), store.SameText(b.Name))
 	})
 	return dirs, nil
 }

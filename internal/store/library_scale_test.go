@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/ethanpil/yamusi/internal/model"
 )
@@ -25,7 +27,8 @@ const (
 var vocabulary = strings.Fields(`love night day river stone blue black light dark heart fire water moon sun star road
 	home time dream dance rain storm summer winter city street little big old new last first good bad sweet bitter
 	golden silver broken silent burning falling rising wild free lonely crazy happy sad deep high low far near
-	the a in of on with without over under`)
+	the a in of on with without over under
+	notte città perché l'estate אהבה לילה ночь 東京 夜の街 사랑해`)
 
 func phrase(r *rand.Rand, n int) string {
 	parts := make([]string, n)
@@ -33,7 +36,8 @@ func phrase(r *rand.Rand, n int) string {
 		// Squaring makes some words much more common than others, as in real titles.
 		x := r.Float64()
 		word := vocabulary[int(x*x*float64(len(vocabulary)))]
-		parts[i] = strings.ToUpper(word[:1]) + word[1:]
+		first, size := utf8.DecodeRuneInString(word)
+		parts[i] = string(unicode.ToUpper(first)) + word[size:]
 	}
 	return strings.Join(parts, " ")
 }
@@ -163,7 +167,7 @@ func scaleQueries(t *testing.T, s *Store, folderID string, n int) []scaleQuery {
 	add("folder", func() error { return second(s.Folder(ctx, leaf)) })
 	add("known files in a directory", func() error { return second(s.KnownFiles(ctx, folderID, "Love Love 1")) })
 	for _, text := range []string{"l", "lo", "love", "the love", "love night", "love n", "rock", "various", "a",
-		"blue river stone", "genre", "zzz", "the", "1", "love night day river stone blue"} {
+		"blue river stone", "genre", "zzz", "the", "1", "love night day river stone blue", "estate", "\u05d0\u05d4\u05d1", "夜", "夜の", "사"} {
 		add("search/"+text, func() error { return second(s.SearchLibrary(ctx, text, 20)) })
 	}
 	return out
@@ -203,7 +207,7 @@ func TestLibraryPlans(t *testing.T) {
 		plans["letters of "+key[0]+" by "+key[1]], _ = lettersQuery(key[0], key[1])
 	}
 	for _, table := range []searchTable{searchTracks, searchAlbums, searchArtists} {
-		plans["names of "+table.table] = table.stages([]string{"love"})[0]
+		plans["names of "+table.table] = table.stages(newSearch("love"))[0]
 	}
 	for name, q := range plans {
 		q = q.paged(Range{})

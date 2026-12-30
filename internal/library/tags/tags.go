@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"go.senan.xyz/taglib"
 
@@ -146,6 +147,11 @@ func (r *Reader) Picture(ctx context.Context, path string) ([]byte, error) {
 		return nil, fmt.Errorf("read the picture in %s: %w", path, err)
 	}
 	picture, err := guarded(ctx, r, opened, func() ([]byte, error) {
+		path, done, err := utf8Path(path)
+		if err != nil {
+			return nil, err
+		}
+		defer done()
 		props, err := taglib.ReadProperties(path)
 		if err != nil || len(props.Images) == 0 {
 			return nil, err
@@ -229,11 +235,30 @@ func (r *Reader) refuse(f file) error {
 	return nil
 }
 
+// utf8Path returns a path that TagLib can open. Its file system refuses names that aren't UTF-8, which
+// old disks have, so those get a link with another name. done removes it.
+func utf8Path(path string) (usable string, done func(), err error) {
+	path, err = filepath.Abs(path)
+	if err != nil || utf8.ValidString(path) {
+		return path, func() {}, err
+	}
+	dir, err := os.MkdirTemp("", "yamusi-tags-")
+	if err != nil {
+		return "", nil, err
+	}
+	link := filepath.Join(dir, "song"+strings.ToValidUTF8(filepath.Ext(path), ""))
+	if err := os.Symlink(path, link); err != nil {
+		return "", nil, errors.Join(err, os.RemoveAll(dir))
+	}
+	return link, func() { _ = os.RemoveAll(dir) }, nil // The system cleans up what stays.
+}
+
 func readTagLib(path string) (Info, error) {
-	path, err := filepath.Abs(path)
+	path, done, err := utf8Path(path)
 	if err != nil {
 		return Info{}, err
 	}
+	defer done()
 	tags, err := taglib.ReadTags(path)
 	if err != nil {
 		return Info{}, err

@@ -4,6 +4,7 @@
 //   actions.play({ kind: 'album', id: album.id, title: album.title });
 //
 // None of them throws. They return whether it was done.
+import { isolated } from './bidi';
 import { SvelteMap } from 'svelte/reactivity';
 import { api, call, withConflicts, type Conflict } from './api/client';
 import type {
@@ -77,7 +78,7 @@ class Actions {
     selection.set(zoneIds);
     const starting = { title, zoneIds };
     if (mode === 'replace') this.starting = starting;
-    const added = mode === 'next' ? `${title} plays next` : 'Added to queue';
+    const added = mode === 'next' ? `${isolated(title)} plays next` : 'Added to queue';
     try {
       return await this.#act(
         (ids, resolve) =>
@@ -131,7 +132,7 @@ class Actions {
     return this.#act(
       (ids, resolve) => call(api.POST('/api/v1/zones/stop', { body: { zoneIds: ids, resolve } })),
       zoneIds,
-      (ids) => ({ text: `${house.title(ids)} stopped` }),
+      (ids) => ({ text: `${isolated(house.title(ids))} stopped` }),
       null,
     );
   }
@@ -210,7 +211,7 @@ class Actions {
       (ids, resolve) =>
         call(api.PUT('/api/v1/zones/power', { body: { zoneIds: ids, on, resolve } })),
       zoneIds,
-      (ids) => ({ text: on ? '' : `${house.title(ids)} turned off` }),
+      (ids) => ({ text: on ? '' : `${isolated(house.title(ids))} turned off` }),
       null,
     );
   }
@@ -357,7 +358,7 @@ class Actions {
       if (outcome.failed.length) {
         toasts.error(outcome.failed.map((zone) => zone.text).join(' '));
       }
-      if (outcome.late.length) toasts.show(`Still connecting: ${house.names(outcome.late)}`);
+      if (outcome.late.length) toasts.show(`Still connecting: ${isolated(house.names(outcome.late))}`);
       const told = tell?.(done, outcome);
       if (told?.text && (done.length || !zoneIds.length)) this.#tell(told, outcome.undoId);
       return true;
@@ -413,7 +414,7 @@ function tuneTo(item: string, zoneIds: string[], resolve?: string): Promise<Outc
 }
 
 function isPlaying(title: string, zoneIds: string[]): string {
-  return `${title} is playing in ${house.title(zoneIds)}`;
+  return `${isolated(title)} is playing in ${isolated(house.title(zoneIds))}`;
 }
 
 export const actions = new Actions();

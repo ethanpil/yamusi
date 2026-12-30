@@ -775,12 +775,13 @@ func TestClosingEndsRadio(t *testing.T) {
 
 func TestStreamTitle(t *testing.T) {
 	for text, want := range map[string]string{
-		"StreamTitle='A - B';StreamUrl='x';": "A - B",
-		"StreamTitle='It's here';":           "It's here",
-		"StreamTitle='Cut":                   "Cut",
-		"StreamTitle='End'\x00\x00":          "End",
-		"StreamTitle='';":                    "",
-		"StreamTitle='Gr\xfc\xdfe\x01';":     "Grüße",
+		"StreamTitle='A - B';StreamUrl='x';":               "A - B",
+		"StreamTitle='It's here';":                         "It's here",
+		"StreamTitle='Cut":                                 "Cut",
+		"StreamTitle='End'\x00\x00":                        "End",
+		"StreamTitle='';":                                  "",
+		"StreamTitle='Gr\xfc\xdfe\x01';":                   "Grüße",
+		"StreamTitle='\xf0\xe5\xf2\xe4 \xe1\xf8\xf7\xfa';": "\u05e0\u05d5\u05e2\u05d4 \u05d1\u05e8\u05e7\u05ea",
 	} {
 		if got, ok := streamTitle(text); !ok || got != want {
 			t.Errorf("%q: got %q, %v", text, got, ok)

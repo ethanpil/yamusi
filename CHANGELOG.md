@@ -40,3 +40,5 @@ All notable changes to this project are documented in this file. The format is b
 - API: `GET /library/letters`, `folderId` of songs, and the playlists `favorites` and `songs` for `/play`.
 - `make e2e` tries the web app in a real browser, with simulated receivers and a local radio station.
 - Receivers of the same model get numbers, such as "RX-S602 2".
+- Names in every script: files and tags in old encodings, separate accents, and searches without vowel points
+  or accents. The app keeps the order of lines with Hebrew or Arabic names.

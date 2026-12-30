@@ -13,6 +13,18 @@ export const other = {
   artist: '真夜中の灯台',
   title: 'The Exceptionally Long Title of an Album That Never Fits Anywhere, Volume Two',
 };
+/** Its folder has separate accents, as a Mac writes them, and its tags don't. */
+export const italian = {
+  artist: 'Caffè Lunare',
+  title: "Città d'acqua",
+  songs: ['Perché no', 'Così è già lunedì'],
+};
+/** The second song has vowel points, and the third one brackets and an abbreviation. */
+export const hebrew = {
+  artist: 'נועה ברקת',
+  title: 'מכתב מהים',
+  songs: ['גלים', 'שָׁלוֹם יָם', 'תחנת צה״ל 7 (הופעה חיה)'],
+};
 
 export function createMusic(directory) {
   for (const { artist, title } of [album, other]) {
@@ -24,9 +36,17 @@ export function createMusic(directory) {
       writeSong(join(folder, `${i + 1}.wav`), tags);
     });
   }
+  for (const { artist, title, songs } of [italian, hebrew]) {
+    const folder = join(directory, artist.normalize('NFD'), title.normalize('NFD'));
+    mkdirSync(folder, { recursive: true });
+    songs.forEach((name, i) => {
+      const tags = { INAM: name, IART: artist, IPRD: title, ITRK: `${i + 1}`, IGNR: 'Test', ICRD: '2024' };
+      writeSong(join(folder, `${i + 1} ${name.normalize('NFD')}.wav`), tags);
+    });
+  }
 }
 
-function writeSong(path, tags) {
+export function writeSong(path, tags) {
   const format = Buffer.alloc(16);
   format.writeUInt16LE(1, 0); // PCM
   format.writeUInt16LE(1, 2); // Channels

@@ -7,9 +7,11 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/ethanpil/yamusi/internal/charset"
 	"github.com/ethanpil/yamusi/internal/model"
 	"github.com/ethanpil/yamusi/internal/playlist"
 )
@@ -193,8 +195,14 @@ func (p playlistRoutes) fileRoutes(api huma.API) {
 	})
 }
 
+// maxFileName leaves room for an extension and a number. File systems allow 255 bytes.
+const maxFileName = 240
+
 // fileName replaces what file names can't have on some systems.
 func fileName(name string) string {
+	for n := utf8.RuneCountInString(name); len(name) > maxFileName; n-- {
+		name = charset.Cut(name, n)
+	}
 	return strings.Trim(strings.Map(func(r rune) rune {
 		if strings.ContainsRune(`/\:*?"<>|`, r) {
 			return '_'

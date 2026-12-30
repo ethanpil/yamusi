@@ -1,5 +1,6 @@
 <script lang="ts">
   // Mute, slider, and number, for one zone or for the whole selection.
+  import { isolated } from '$lib/bidi';
   import { actions } from '$lib/actions.svelte';
   import { glyphs } from '$lib/ui/glyphs';
   import IconButton from '$lib/ui/IconButton.svelte';
@@ -21,7 +22,7 @@
 
 <div>
   <IconButton
-    label={`${muted ? 'Unmute' : 'Mute'} ${name}`}
+    label={`${muted ? 'Unmute' : 'Mute'} ${isolated(name)}`}
     icon={muted ? glyphs.mute : glyphs.volume}
     size={20}
     disabled={!mutable.length}
@@ -31,7 +32,7 @@
        changes can't set the volume of the new zones. -->
   {#each [zoneIds] as ids (ids.join())}
     <Slider
-      label={`Volume of ${name}`}
+      label={`Volume of ${isolated(name)}`}
       value={volume ?? 0}
       disabled={volume === null}
       oninput={(value) => actions.volume(ids, value)}

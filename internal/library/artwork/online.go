@@ -295,14 +295,14 @@ func withoutEdition(title string) string {
 	return title
 }
 
-// letters returns the letters and digits of a name, in lower case and without the edition.
+// letters returns the letters and digits of a name, without case, accents, and the edition.
 func letters(name string) string {
 	return strings.Map(func(r rune) rune {
 		if unicode.IsLetter(r) || unicode.IsDigit(r) {
-			return unicode.ToLower(r)
+			return r
 		}
 		return -1
-	}, withoutEdition(name))
+	}, store.SameText(withoutEdition(name)))
 }
 
 func sleep(ctx context.Context, d time.Duration) {

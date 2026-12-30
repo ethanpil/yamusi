@@ -8,6 +8,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/ethanpil/yamusi/internal/charset"
 	"github.com/ethanpil/yamusi/internal/model"
 	"github.com/ethanpil/yamusi/internal/store"
 )
@@ -81,12 +82,14 @@ func (s *Service) find(ctx context.Context, files []entry) (tracks []string, mis
 
 // isText tells playlists from songs and pictures, which someone may choose by mistake.
 func isText(entries []entry) bool {
-	for _, e := range entries[:min(len(entries), 20)] {
+	first := entries[:min(len(entries), 20)]
+	odd := 0
+	for _, e := range first {
 		if strings.ContainsFunc(e.location, func(r rune) bool { return unicode.IsControl(r) && r != '\t' }) {
-			return false
+			odd++ // A few names of real files are like that.
 		}
 	}
-	return true
+	return odd <= len(first)/2
 }
 
 func report(list *[]model.ImportEntry, total *int, e entry) {
@@ -97,8 +100,8 @@ func report(list *[]model.ImportEntry, total *int, e entry) {
 }
 
 func shorten(text string) string {
-	if letters := []rune(text); len(letters) > maxReportedText {
-		return string(letters[:maxReportedText]) + "…"
+	if short := charset.Cut(text, maxReportedText); short != text {
+		return short + "…"
 	}
 	return text
 }

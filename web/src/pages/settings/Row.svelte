@@ -25,7 +25,7 @@
 {#snippet content()}
   <span class="icon"><Icon d={icon} size={26} /></span>
   <span class="text">
-    <strong>{title}</strong>
+    <strong dir="auto">{title}</strong>
     {#if detail}<span class="detail">{detail}</span>{/if}
     {#if problem}
       <span class="problem"><Icon d={glyphs.warning} size={18} /><span>{problem}</span></span>

@@ -3,10 +3,11 @@
 // Playwright isn't a dependency, because it downloads browsers. This uses one that is installed on
 // the computer, and does nothing without it. Each step goes on where the one before it ended.
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { album, other, songs } from './music.js';
+import { album, hebrew, italian, other, songs } from './music.js';
 import { password, startYamusi, until } from './server.js';
 import { startStation } from './station.js';
 
@@ -21,7 +22,9 @@ try {
 
 const yamusi = await startYamusi();
 const station = await startStation();
-const browser = await chromium.launch().catch(async (error) => {
+// Without a UTF-8 locale, Chromium on Linux can't name downloads in other scripts.
+const env = { ...process.env, LC_ALL: 'C.UTF-8' };
+const browser = await chromium.launch({ env }).catch(async (error) => {
   station?.stop();
   await yamusi.stop();
   throw error;
@@ -323,6 +326,90 @@ const steps = {
     await button('Delete playlist').click();
     await page.getByText('Night sea deleted').waitFor();
     assert.equal(new URL(page.url()).pathname, '/playlists');
+  },
+
+  'finds, plays, and collects songs with Hebrew and Italian names': async () => {
+    const [, peace, station7] = hebrew.songs;
+    const find = async (text) => {
+      await page.getByRole('link', { name: 'Search' }).first().click();
+      const field = page.getByRole('textbox', { name: /search/i });
+      await field.fill(text);
+      return field;
+    };
+    /** Where a text is on the screen. */
+    const places = (element) => element.evaluate((node) => {
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const { left, right } = range.getBoundingClientRect();
+      return { left, right, direction: getComputedStyle(node).direction };
+    });
+
+    await find('perche no');
+    await button(new RegExp(`^${italian.songs[0]}`)).waitFor();
+    await find('שלום ים'); // Without the vowel points
+    await button(new RegExp(`^${peace}`)).waitFor();
+    const field = await find('צה"ל 7');
+    const row = button(new RegExp(`^${station7.slice(0, 10)}`));
+    await row.waitFor();
+    assert.equal(await field.evaluate((node) => getComputedStyle(node).direction), 'rtl');
+    await page.reload();
+    assert.equal(await field.inputValue(), 'צה"ל 7');
+    const title = await places(row.getByText(station7));
+    const artist = await places(row.getByText(hebrew.artist));
+    const from = await places(row.getByText(hebrew.title));
+    assert.equal(title.direction, 'rtl');
+    assert(Math.abs(title.left - artist.left) < 2, 'the lines start at the same side');
+    assert(artist.right < from.left, 'the artist comes before the album');
+
+    await entry('Cooking').click(); // A reload forgets the zones.
+    await row.click();
+    await until(async () => (await hears('Kitchen'))?.now.title === station7, 'the Hebrew song');
+    await page.getByText('is playing in Cooking').waitFor();
+
+    await button(`More for \u2068${station7}\u2069`).click();
+    await page.getByRole('menuitem', { name: 'Add to playlist' }).click();
+    const picker = dialog('Add to playlist').getByRole('button', { name: 'New playlist' });
+    const naming = dialog('New playlist').getByLabel('Name'); // Comes at once if there is no playlist yet.
+    await picker.or(naming).waitFor();
+    await page.waitForTimeout(400); // Dialogs ignore taps right after they open.
+    if (await picker.isVisible()) await picker.click();
+    const name = 'הרשימה שלי: è così';
+    await naming.fill(name);
+    await page.keyboard.press('Enter');
+    await until(async () => (await request('GET', '/playlists')).items.some((p) => p.name === name), 'the playlist');
+    const { items } = await request('GET', '/playlists');
+    const { id } = items.find((playlist) => playlist.name === name);
+    await request('POST', `/playlists/${id}/tracks`, {
+      items: (await request('GET', '/library/search?q=perche')).tracks.map((t) => ({ kind: 'track', id: t.id })),
+    });
+    await page.getByRole('link', { name: 'Playlists' }).first().click();
+    await page.getByRole('link', { name }).click();
+    await page.getByRole('heading', { name }).waitFor();
+    await button(`More for \u2068${name}\u2069`).click();
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('menuitem', { name: 'Export' }).click(),
+    ]);
+    assert.equal(download.suggestedFilename(), 'הרשימה שלי_ è così.m3u8');
+    await page.getByRole('link', { name: 'Playlists' }).first().click();
+    await page.locator('input[type=file]').setInputFiles({
+      name: 'עותק.m3u8',
+      mimeType: 'audio/x-mpegurl',
+      buffer: await readFile(await download.path()),
+    });
+    await page.waitForURL(/\/playlists\/\d+$/);
+    await page.getByRole('heading', { name }).waitFor(); // The file holds the name, too.
+    const copy = { id: page.url().split('/').at(-1) };
+    assert.notEqual(copy.id, id);
+    const copied = (await request('GET', `/playlists/${copy.id}/tracks`)).items.map((e) => e.track.title);
+    assert.deepEqual(copied, [station7, italian.songs[0]]);
+
+    // Back to the album for the next steps.
+    const { items: albums } = await request('GET', '/library/albums');
+    const { id: first } = albums.find((found) => found.title === album.title);
+    const zoneIds = [(await zone('Living room')).id, (await zone('Kitchen')).id];
+    await request('POST', '/play', { item: { kind: 'album', id: first }, zoneIds });
+    await until(async () => (await hears('Kitchen'))?.now.album === album.title, 'the album');
   },
 
   'asks before it changes other zones': async () => {

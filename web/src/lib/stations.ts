@@ -1,4 +1,5 @@
 // Radio stations: saved ones, and those that a search found.
+import { isolated } from './bidi';
 import { actions } from './actions.svelte';
 import { api, call } from './api/client';
 import type { Stream } from './api/types';
@@ -41,7 +42,7 @@ export function saveStation(foundId: string): Promise<boolean> {
 /** Asks first, because the name and the place that people gave it are lost. */
 export async function deleteStation({ id, name }: { id: string; name: string }): Promise<boolean> {
   const answer = await questions.ask({
-    title: `Delete ${name}?`,
+    title: `Delete ${isolated(name)}?`,
     body: "This can't be undone.",
     options: [{ id: 'delete', label: 'Delete station' }],
   });

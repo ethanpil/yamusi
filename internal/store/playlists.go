@@ -9,6 +9,7 @@ import (
 	"slices"
 	"unicode/utf8"
 
+	"github.com/ethanpil/yamusi/internal/charset"
 	"github.com/ethanpil/yamusi/internal/model"
 )
 
@@ -76,11 +77,7 @@ func ownPlaylistID(id string) (int64, error) {
 
 // CleanPlaylistName makes text from elsewhere fit for a name.
 func CleanPlaylistName(name string) string {
-	name = cleanText(name)
-	if utf8.RuneCountInString(name) > MaxPlaylistName {
-		name = cleanText(string([]rune(name)[:MaxPlaylistName]))
-	}
-	return name
+	return cleanText(charset.Cut(cleanText(name), MaxPlaylistName))
 }
 
 const playlistColumns = "SELECT id, name, updated_at FROM playlists "
@@ -135,8 +132,8 @@ func (s *Store) Playlist(ctx context.Context, id string) (Playlist, error) {
 // unfinished. There are never so many that an index would help.
 func (s *Store) SearchPlaylists(ctx context.Context, text string, limit int) ([]Playlist, error) {
 	list := []Playlist{}
-	terms := searchTerms(text)
-	if len(terms) == 0 {
+	wanted := newSearch(text)
+	if wanted.prefix == last {
 		return list, nil
 	}
 	for _, a := range automaticPlaylists {
@@ -147,8 +144,8 @@ func (s *Store) SearchPlaylists(ctx context.Context, text string, limit int) ([]
 		if err != nil {
 			return err
 		}
-		list = slices.DeleteFunc(append(list, own...), func(p Playlist) bool { return score(p.Name, terms) == 0 })
-		slices.SortStableFunc(list, func(a, b Playlist) int { return cmp.Compare(score(b.Name, terms), score(a.Name, terms)) })
+		list = slices.DeleteFunc(append(list, own...), func(p Playlist) bool { return wanted.score(p.Name) == 0 })
+		slices.SortStableFunc(list, func(a, b Playlist) int { return cmp.Compare(wanted.score(b.Name), wanted.score(a.Name)) })
 		list = list[:min(len(list), limit)]
 		return measureAll(ctx, tx, list)
 	})
@@ -687,7 +684,8 @@ func (s *Store) PlaylistNames(ctx context.Context) ([]string, error) {
 }
 
 // SameText returns text in a form in which two spellings of a name are alike: without case, accents, and extra spaces.
-func SameText(text string) string { return fold(text) }
+// The name of a file can be in an old encoding.
+func SameText(text string) string { return fold(charset.Decode(text)) }
 
 // Lost tracks. Only removing a music folder deletes tracks. Songs in playlists leave a trace here then, so that adding the
 // folder again, even at another place, makes the playlists whole.

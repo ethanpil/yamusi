@@ -1,4 +1,5 @@
 import type { IconName, NowPlaying, Receiver, State, Stream, Zone } from './api/types';
+import { isolated } from './bidi';
 import { clock } from './clock.svelte';
 import { live } from './live.svelte';
 
@@ -104,14 +105,13 @@ export class House {
     const zone = this.zone(zoneId);
     if (!zone) return '';
     if (!this.#shared.has(zone.name)) return zone.name;
-    return `${zone.name} (${this.receiver(zone.receiverId)?.name})`;
+    return `${isolated(zone.name)} (${isolated(this.receiver(zone.receiverId)?.name ?? '')})`;
   }
 
   /** Such as "Kitchen + Patio". */
   names(zoneIds: Iterable<string>): string {
-    return this.sort(zoneIds)
-      .map((id) => this.name(id))
-      .join(' + ');
+    const names = this.sort(zoneIds).map((id) => this.name(id));
+    return names.length > 1 ? names.map(isolated).join(' + ') : (names[0] ?? '');
   }
 
   /** What to call a selection: Everywhere, a group, a whole receiver, or its zones. */
@@ -122,19 +122,21 @@ export class House {
     if (sameZones(this.everywhere.zoneIds, ids)) return this.everywhere.name;
     if (group) return group.name;
     const receiver = this.receiverEntries.find((entry) => sameZones(entry.zoneIds, ids));
-    return receiver ? `All of ${receiver.name}` : this.names(ids);
+    return receiver ? `All of ${isolated(receiver.name)}` : this.names(ids);
   }
 
-  /** What a zone plays, and with whom: ["Paused: Paper Moons", ", with Kitchen"]. */
-  says(zone: Zone): [what: string, others?: string] {
+  /**
+   * What a zone plays, and with whom, in pieces: ["", "Paper Moons", ", with ", "Kitchen"]. Every second one is a
+   * name, which must be an element of its own. Otherwise, a name in Hebrew loses its start if there is no room.
+   */
+  says(zone: Zone): string[] {
     if (!this.online(zone.id)) return ['Offline'];
     if (!zone.power) return ['Off'];
     const stream = this.stream(zone.streamId);
     if (!stream || stream.now.kind === 'none') return ['Not playing'];
     const others = this.names(stream.zoneIds.filter((id) => id !== zone.id));
-    const title = titleOf(stream.now);
-    const what = isPlaying(stream) ? title : `Paused: ${title}`;
-    return others ? [what, `, with ${others}`] : [what];
+    const what = [isPlaying(stream) ? '' : 'Paused: ', titleOf(stream.now)];
+    return others ? [...what, ', with ', others] : what;
   }
 
   /** How far the music is, in seconds. In a component, it moves on while the music plays. */

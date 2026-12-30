@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isolated } from '$lib/bidi';
   import type { Group, IconName } from '$lib/api/types';
   import { house, type Entry } from '$lib/house.svelte';
   import { iconPath } from '$lib/icons';
@@ -34,7 +35,7 @@
     <Row
       icon={iconPath(group.icon)}
       title={group.name}
-      detail={house.names(group.zoneIds)}
+      detail={isolated(house.names(group.zoneIds))}
       onclick={() => (editing = { entry: entryOf(group) })}
     />
   {:else}

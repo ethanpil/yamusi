@@ -71,12 +71,27 @@ func Embed(t testing.TB, path string, picture []byte) {
 // File writes a file and creates its directory.
 func File(t testing.TB, path string, content []byte) {
 	t.Helper()
+	if err := TryFile(path, content); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TryFile is File for names that some systems refuse.
+func TryFile(path string, content []byte) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(path, content, 0o644)
+}
+
+// Copy copies a file.
+func Copy(t testing.TB, from, to string) {
+	t.Helper()
+	content, err := os.ReadFile(from)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(path, content, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	File(t, to, content)
 }
 
 // JPEG returns a picture filled with one color.

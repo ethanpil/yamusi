@@ -1,5 +1,7 @@
 <script lang="ts">
   // Songs that people put in order: with a handle to drag, the arrow keys, or the menu.
+  import Line from '$lib/ui/Line.svelte';
+  import { isolated } from '$lib/bidi';
   import { onDestroy, tick, type Snippet } from 'svelte';
   import type { Track } from '$lib/api/types';
   import { toasts } from '$lib/toasts.svelte';
@@ -113,7 +115,7 @@
     const next = to > from ? to + 1 : to;
     // Pages that aren't on the screen don't follow what others change, so the server knows better.
     const before = list.isNear(next) ? list.at(next)?.id : undefined;
-    said = `${row.track.title}: ${to + 1} of ${list.total}`;
+    said = `${isolated(row.track.title)}: ${to + 1} of ${list.total}`;
     await list.move({ from, to }, version, async () => {
       try {
         const behind = before ?? (next < (list.total ?? 0) ? await list.idAt(next) : undefined);
@@ -200,8 +202,8 @@
   <div class="floating" style:left={`${left}px`} style:top={`${top}px`} style:width={`${width}px`}>
     <Cover src={row.track.artUrl} name={row.track.album || row.track.title} pixels={44} />
     <span>
-      <strong class="clip">{row.track.title}</strong>
-      <span class="clip muted">{detail?.(row.track) ?? row.track.artist}</span>
+      <strong class="clip" dir="auto">{row.track.title}</strong>
+      <span class="muted"><Line text={detail?.(row.track) ?? row.track.artist} /></span>
     </span>
     <Icon d={glyphs.grip} size={22} stroke={2.2} />
   </div>

@@ -79,7 +79,7 @@ func (s GroupServices) save(ctx context.Context, id string, in GroupInput, save 
 		case err != nil:
 			return nil, err
 		case !zone.Music:
-			return nil, huma.Error422UnprocessableEntity(zone.Name + " can't play music. Choose another zone.")
+			return nil, huma.Error422UnprocessableEntity(model.Isolated(zone.Name) + " can't play music. Choose another zone.")
 		}
 	}
 	group, err := save(ctx, model.Group{ID: id, Name: in.Name, Icon: string(in.Icon), ZoneIDs: in.ZoneIDs})

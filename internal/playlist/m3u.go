@@ -7,11 +7,16 @@ import (
 	"math"
 	"net/url"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf16"
 	"unicode/utf8"
 
+	"golang.org/x/text/unicode/norm"
+
+	"github.com/ethanpil/yamusi/internal/charset"
 	"github.com/ethanpil/yamusi/internal/store"
 )
 
@@ -79,44 +84,64 @@ func parseInfo(value string) (duration float64, title string) {
 	return duration, title
 }
 
-// windows1252 has the characters that Windows puts where Latin-1 has invisible ones.
-var windows1252 = [32]rune{
-	'€', 0x81, '‚', 'ƒ', '„', '…', '†', '‡', 'ˆ', '‰', 'Š', '‹', 'Œ', 0x8d, 'Ž', 0x8f,
-	0x90, '‘', '’', '“', '”', '•', '–', '—', '˜', '™', 'š', '›', 'œ', 0x9d, 'ž', 'Ÿ',
-}
-
 // decode returns a file's text. Files don't say which encoding they use. Text in another one is hardly ever valid UTF-8.
 func decode(data []byte) string {
 	if rest, ok := bytes.CutPrefix(data, []byte("\xef\xbb\xbf")); ok {
 		data = rest
-	} else if len(data) >= 2 && (data[0] == 0xff && data[1] == 0xfe || data[0] == 0xfe && data[1] == 0xff) {
-		return decodeUTF16(data)
+	} else if order, ok := utf16Order(data); ok {
+		return decodeUTF16(data, order)
 	}
 	if utf8.Valid(data) {
 		return string(data)
 	}
-	var b strings.Builder
-	b.Grow(len(data) + len(data)/8)
-	for _, c := range data {
-		if c >= 0x80 && c < 0xa0 {
-			b.WriteRune(windows1252[c-0x80])
-		} else {
-			b.WriteRune(rune(c))
+	lines := strings.Split(string(data), "\n")
+	if !slices.ContainsFunc(lines, isForeignUTF8) {
+		charset.DecodeLines(lines)
+		return strings.Join(lines, "\n")
+	}
+	// UTF-8 with the names of some files that aren't, as yamusi exports them.
+	for i, line := range lines {
+		if !utf8.ValidString(line) {
+			lines[i] = readablePath(line)
 		}
 	}
-	return b.String()
+	return strings.Join(lines, "\n")
 }
 
-func decodeUTF16(data []byte) string {
-	var order binary.ByteOrder = binary.LittleEndian
-	if data[0] == 0xfe {
-		order = binary.BigEndian
+func isForeignUTF8(line string) bool {
+	return utf8.ValidString(line) && strings.ContainsFunc(line, func(r rune) bool { return r > unicode.MaxASCII })
+}
+
+// readablePath returns a path in UTF-8, with accents in one piece. Each name in it can have its own encoding.
+func readablePath(p string) string {
+	names := strings.Split(p, "/")
+	for i, name := range names {
+		names[i] = norm.NFC.String(charset.Decode(name))
 	}
+	return strings.Join(names, "/")
+}
+
+// utf16Order reports whether text is UTF-16. Without a byte order mark, the first character tells, which is "#" or
+// another one of ASCII.
+func utf16Order(data []byte) (order binary.ByteOrder, ok bool) {
+	if len(data) < 2 {
+		return nil, false
+	}
+	switch first, second := data[0], data[1]; {
+	case first == 0xff && second == 0xfe, first != 0 && second == 0:
+		return binary.LittleEndian, true
+	case first == 0xfe && second == 0xff, first == 0 && second != 0:
+		return binary.BigEndian, true
+	}
+	return nil, false
+}
+
+func decodeUTF16(data []byte, order binary.ByteOrder) string {
 	units := make([]uint16, 0, len(data)/2)
-	for data = data[2:]; len(data) >= 2; data = data[2:] {
+	for ; len(data) >= 2; data = data[2:] {
 		units = append(units, order.Uint16(data))
 	}
-	return string(utf16.Decode(units))
+	return strings.TrimPrefix(string(utf16.Decode(units)), "\ufeff")
 }
 
 // isAddress reports whether a location is on the internet, and not a file.

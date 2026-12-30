@@ -1,5 +1,6 @@
 <script lang="ts">
   // Volume and power of one zone.
+  import { isolated } from '$lib/bidi';
   import { actions } from '$lib/actions.svelte';
   import type { Zone } from '$lib/api/types';
   import { house } from '$lib/house.svelte';
@@ -31,7 +32,7 @@
     muted={zone.muted}
   />
   <IconButton
-    label={`Turn ${zone.power ? 'off' : 'on'} ${name}`}
+    label={`Turn ${zone.power ? 'off' : 'on'} ${isolated(name)}`}
     icon={glyphs.power}
     size={20}
     disabled={!online}

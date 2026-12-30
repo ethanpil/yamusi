@@ -9,7 +9,7 @@
   import { glyphs } from '$lib/ui/glyphs';
   import Icon from '$lib/ui/Icon.svelte';
   import VolumeControl from '$lib/zones/VolumeControl.svelte';
-  import { zonesLabel } from '$lib/zones/label';
+  import ZonesLabel from '$lib/zones/ZonesLabel.svelte';
   import JoinButton from './JoinButton.svelte';
   import { now } from './now.svelte';
   import Transport from './Transport.svelte';
@@ -44,15 +44,15 @@
     {#if !compact}
       <div class="target">
         <span>Controlling{selection.listed ? ` ${selection.listed} zones` : ''}</span>
-        <strong>{selection.title}</strong>
+        <strong dir="auto">{selection.title}</strong>
       </div>
     {/if}
     <div class="now">
       <button type="button" class="open" aria-haspopup="dialog" onclick={() => (playerView.open = true)}>
         <span class="art"><Cover src={now.item?.artUrl} name={now.item?.album || now.title} pixels={52} eager /></span>
         <span class="text">
-          <strong class="clip">{now.title}</strong>
-          <span class="clip" title={now.problem || undefined}>
+          <strong class="clip" dir="auto">{now.title}</strong>
+          <span class="clip" dir="auto" title={now.problem || undefined}>
             {#if now.problem}<Icon d={glyphs.warning} size={14} stroke={2.2} />{/if}
             {now.detail}
           </span>
@@ -79,7 +79,7 @@
   {/if}
   {#if compact}
     <button type="button" class="zones clip" onclick={openZones}>
-      {selection.ids.length ? zonesLabel(selection) : 'Choose zones'}
+      {#if selection.ids.length}<ZonesLabel {selection} />{:else}Choose zones{/if}
     </button>
   {/if}
 </div>

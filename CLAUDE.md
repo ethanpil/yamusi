@@ -97,3 +97,11 @@ Self-hosted MusicCast server and controller. Go server with an embedded Svelte a
   Browser, and whatever a server on the internet redirects or links to. Many devices at home, receivers
   included, take commands as plain requests. Only people may enter an address at home (`media/guard.go`).
   Each run of FFmpeg has one `trail` for all its requests, or an HLS station could lead back home.
+- **`fold` is stored** in sort keys and the search index. After a change to it, old databases need a new scan.
+- **Some articles count when sorting** ("die", "i", "los", "las"), because they are also words or places in English.
+- **TagLib can't open names that aren't UTF-8**, so `tags` gives it a link with a plain name (`utf8Path`).
+- **Don't guess encodings more boldly in `charset`.** Italian and French tags must never change. Some short Hebrew
+  tags stay broken for that. Test changes with word lists: "CAFÉ’S" and "Spaß…" are also valid UTF-8 when read as
+  Windows text, and Russian in small letters uses the bytes of Hebrew.
+- **`dir="auto"` doesn't skip isolated names**, so a sentence that starts with one must not have it.
+- **`.clip` uses `overflow: clip`**, because `hidden` cuts vowel points and stacked accents.

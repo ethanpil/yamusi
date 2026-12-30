@@ -1,5 +1,6 @@
 // Puts songs into playlists. Every menu with "Add to playlist" only calls add, and the dialog that App
 // shows asks for the rest.
+import { cut, isolated } from './bidi';
 import type { Playable } from './actions.svelte';
 import { api, call } from './api/client';
 import type { Playlist, PlayItem, Stream } from './api/types';
@@ -45,7 +46,7 @@ export class Playlists {
       const among = items.filter((playlist) => !playlist.automatic && offer(playlist)).sort(newest);
       // Two playlists with the same name would be hard to tell apart.
       const taken = items.some((playlist) => playlist.name === name);
-      this.asking = { songs, among, name: taken ? '' : name.slice(0, maxName) };
+      this.asking = { songs, among, name: taken ? '' : cut(name, maxName) };
     } catch (error) {
       toasts.error(error);
     }
@@ -60,7 +61,7 @@ export class Playlists {
       const added = call(api.POST('/api/v1/playlists/{id}/tracks', { params, body: asking.songs }));
       // The second tap of a double tap must not reach a song behind the dialog.
       await Promise.all([added, new Promise((done) => setTimeout(done, settleMs))]);
-      toasts.show(`Added to ${name}`);
+      toasts.show(`Added to ${isolated(name)}`);
     } catch (error) {
       toasts.error(error);
     }
@@ -73,7 +74,7 @@ export class Playlists {
     const { songs } = this.asking;
     const { id } = await call(api.POST('/api/v1/playlists', { body: { name, ...songs } }));
     this.close();
-    if (songs.items) toasts.show(`Added to ${name}`);
+    if (songs.items) toasts.show(`Added to ${isolated(name)}`);
     else if (songs.streamId) toasts.show('Playlist saved');
     else router.go(`/playlists/${id}`);
   }

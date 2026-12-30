@@ -1,5 +1,6 @@
 <script lang="ts">
   // Saves a station that a search found, or deletes the saved one.
+  import { isolated } from '$lib/bidi';
   import { deleteStation, saveStation } from '$lib/stations';
   import { glyphs } from '$lib/ui/glyphs';
   import IconButton from '$lib/ui/IconButton.svelte';
@@ -29,7 +30,7 @@
 </script>
 
 <IconButton
-  label={`${savedId ? 'Delete' : 'Save'} ${name}`}
+  label={`${savedId ? 'Delete' : 'Save'} ${isolated(name)}`}
   icon={savedId ? glyphs.check : glyphs.plus}
   aria-busy={busy || undefined}
   onclick={flip}

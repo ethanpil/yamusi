@@ -1,5 +1,6 @@
 <script lang="ts">
   // Picks a folder on the server, by tapping through its folders or by typing its path.
+  import { isolated } from '$lib/bidi';
   import { tick } from 'svelte';
   import { api, call } from '$lib/api/client';
   import Button from '$lib/ui/Button.svelte';
@@ -88,7 +89,7 @@
 {#snippet folder(icon: string, name: string, goal: string)}
   <li>
     <button type="button" onclick={() => open(goal)}>
-      <Icon d={icon} size={22} /><span>{name}</span>
+      <Icon d={icon} size={22} /><span dir="auto">{name}</span>
     </button>
   </li>
 {/snippet}
@@ -97,6 +98,7 @@
   <form {id} onsubmit={save} novalidate>
     <Field
       label="Folder path"
+      dir="ltr"
       autocapitalize="none"
       spellcheck={false}
       maxlength={4096}
@@ -120,7 +122,7 @@
   </form>
   {#snippet actions()}
     <Button variant="primary" type="submit" form={id} {busy} disabled={!path.trim()}>
-      <span class="action">{typed ? 'Open folder' : `Use ${nameOf(path) || 'folder'}`}</span>
+      <span class="action">{typed ? 'Open folder' : `Use ${isolated(nameOf(path)) || 'folder'}`}</span>
     </Button>
     <Button variant="plain" onclick={onclose}>Cancel</Button>
   {/snippet}

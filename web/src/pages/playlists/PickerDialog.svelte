@@ -80,8 +80,8 @@
           <button type="button" onclick={() => choose(playlist)}>
             <span class="lead"><Cover src={playlist.artUrls} name={playlist.name} pixels={44} /></span>
             <span class="text">
-              <strong class="clip">{playlist.name}</strong>
-              <span class="clip muted">{count(playlist.trackCount, 'song')}</span>
+              <strong class="clip" dir="auto">{playlist.name}</strong>
+              <span class="clip muted" dir="auto">{count(playlist.trackCount, 'song')}</span>
             </span>
             {#if chosen === playlist.id}<Icon d={glyphs.check} size={22} stroke={2.4} />{/if}
           </button>

@@ -1,5 +1,6 @@
 <script lang="ts">
   // A row of cards that scrolls sideways, with a title.
+  import { isolated } from '$lib/bidi';
   import type { Snippet } from 'svelte';
   import { glyphs } from '$lib/ui/glyphs';
   import IconButton from '$lib/ui/IconButton.svelte';
@@ -53,8 +54,8 @@
     {#if canBack || canGo}
       <!-- Fingers swipe, and the keyboard moves from card to card. -->
       <div class="turn">
-        <IconButton label={`Back in ${title}`} icon={glyphs.back} size={20} tabindex={-1} disabled={!canBack} onclick={() => turn(-1)} />
-        <IconButton label={`More of ${title}`} icon={forward} size={20} tabindex={-1} disabled={!canGo} onclick={() => turn(1)} />
+        <IconButton label={`Back in ${isolated(title)}`} icon={glyphs.back} size={20} tabindex={-1} disabled={!canBack} onclick={() => turn(-1)} />
+        <IconButton label={`More of ${isolated(title)}`} icon={forward} size={20} tabindex={-1} disabled={!canGo} onclick={() => turn(1)} />
       </div>
     {/if}
   </header>

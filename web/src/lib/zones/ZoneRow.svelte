@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isolated } from '$lib/bidi';
   import type { Zone } from '$lib/api/types';
   import { house } from '$lib/house.svelte';
   import type { Selection } from '$lib/selection.svelte';
@@ -37,16 +38,16 @@
       disabled={!selection.canPick([zone.id])}
       onclick={() => selection.pick([zone.id])}
     >
-      <strong>{zone.name}</strong>
-      <span class="says" title={says.join('')}>
-        {#each says as part (part)}<span class="clip">{part}</span>{/each}
+      <strong dir="auto">{zone.name}</strong>
+      <span class="says" title={says.map((part, i) => (i % 2 ? isolated(part) : part)).join('')}>
+        {#each says as part, i (i)}{#if i % 2}<span class="clip" dir="auto">{part}</span>{:else}{part}{/if}{/each}
       </span>
     </button>
     {#if on && onsound && zone.soundVersion}
       <button
         type="button"
         class="more sound arriving"
-        aria-label={`Sound in ${house.name(zone.id)}`}
+        aria-label={`Sound in ${isolated(house.name(zone.id))}`}
         title="Sound"
         onclick={onsound}
       >
@@ -57,7 +58,7 @@
       <button
         type="button"
         class="more"
-        aria-label={`${on ? 'Remove' : 'Add'} ${house.name(zone.id)}`}
+        aria-label={`${on ? 'Remove' : 'Add'} ${isolated(house.name(zone.id))}`}
         title={on ? 'Remove' : 'Add'}
         onclick={toggle}
       >
@@ -111,6 +112,7 @@
   /* Always one line, so that a new song never moves the rows below. */
   .says {
     display: flex;
+    white-space: pre;
     color: var(--muted);
     font-size: var(--size-s);
     line-height: 1.3;
@@ -118,14 +120,13 @@
 
   .says span {
     flex: 0 1 auto;
-    min-width: 0;
     white-space: pre;
   }
 
   /* Who else hears it gives way to the song, but never all of it. */
-  .says span:first-child:not(:only-child) {
-    flex-shrink: 0;
-    max-width: calc(100% - 90px);
+  .says span:not(:first-child, :only-child) {
+    flex-shrink: 1000;
+    min-width: 3em;
   }
 
   .on .says {

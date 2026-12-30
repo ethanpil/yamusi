@@ -267,7 +267,7 @@ type Artist struct {
 
 // Letter is where the names that start with it begin in a sorted list.
 type Letter struct {
-	Letter string `json:"letter" doc:"A to Z, # for numbers and symbols, or … for other scripts and empty names"`
+	Letter string `json:"letter" doc:"A capital letter of any script, # for numbers and symbols, or … for empty names"`
 	Offset int    `json:"offset" doc:"The first item with this letter"`
 }
 

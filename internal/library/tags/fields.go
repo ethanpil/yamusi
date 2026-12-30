@@ -6,6 +6,8 @@ import (
 	"unicode/utf8"
 
 	"go.senan.xyz/taglib"
+
+	"github.com/ethanpil/yamusi/internal/charset"
 )
 
 // maxText keeps a file with nonsense in its tags from filling the database. Real names are far
@@ -14,7 +16,7 @@ const maxText = 1000
 
 // fromTags picks what yamusi uses out of a file's tags, whose names are in upper case.
 func fromTags(tags map[string][]string) Info {
-	return Info{
+	info := Info{
 		Title:       text(tags, taglib.Title),
 		Artist:      text(tags, taglib.Artist, taglib.Artists),
 		AlbumArtist: text(tags, taglib.AlbumArtist, "ALBUM ARTIST"),
@@ -25,6 +27,12 @@ func fromTags(tags map[string][]string) Info {
 		Disc:        number(text(tags, taglib.DiscNumber)),
 		Number:      number(text(tags, taglib.TrackNumber)),
 	}
+	garbled := []*string{&info.Title, &info.Artist, &info.AlbumArtist, &info.Album}
+	for i := range info.Genres {
+		garbled = append(garbled, &info.Genres[i])
+	}
+	charset.Repair(garbled...)
+	return info
 }
 
 // text returns the first of the named tags that isn't blank. Several values, such as two artists,

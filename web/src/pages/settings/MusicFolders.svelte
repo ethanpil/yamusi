@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isolated, isolatedPath } from '$lib/bidi';
   import { api, call } from '$lib/api/client';
   import type { Settings, Source } from '$lib/api/types';
   import { count, facts } from '$lib/format';
@@ -47,7 +48,7 @@
 
   async function remove({ id, name }: Source) {
     const answer = await questions.ask({
-      title: `Remove ${name}?`,
+      title: `Remove ${isolated(name)}?`,
       body: 'Its songs lose their favorites and play counts. The files stay.',
       options: [{ id: 'remove', label: 'Remove folder' }],
     });
@@ -55,7 +56,7 @@
     removing.add(id);
     try {
       await call(api.DELETE('/api/v1/library/sources/{id}', { params: { path: { id } } }));
-      toasts.show(`${name} removed`);
+      toasts.show(`${isolated(name)} removed`);
     } catch (error) {
       toasts.error(error);
     } finally {
@@ -88,13 +89,13 @@
         <Row
           icon={drawings.folder}
           title={folder.name}
-          detail={busy ? 'Removing…' : facts(count(folder.trackCount, 'song'), folder.path)}
+          detail={busy ? 'Removing…' : facts(count(folder.trackCount, 'song'), isolatedPath(folder.path))}
           problem={busy ? '' : folder.problem}
         >
           {#snippet end()}
             {#if !busy}
               <Menu
-                label={`More for ${folder.name}`}
+                label={`More for ${isolated(folder.name)}`}
                 items={[
                   { label: 'Rename', run: () => (renaming = folder) },
                   { label: 'Change location', run: () => (moving = folder) },
@@ -135,7 +136,7 @@
 {:else if moving}
   {const folder = $derived(moving)}
   <FolderDialog
-    title={`Where is ${folder.name} now?`}
+    title={`Where is ${isolated(folder.name)} now?`}
     beside={folder.path}
     onsave={(path) => change(folder, { path })}
     onclose={() => (moving = null)}

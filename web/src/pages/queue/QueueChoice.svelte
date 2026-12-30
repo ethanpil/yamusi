@@ -17,8 +17,8 @@
 <button type="button" onclick={() => selection.set(zoneIds)}>
   <Cover src={stream.now.artUrl} name={stream.now.album || stream.now.title || ''} pixels={52} />
   <span>
-    <strong>{house.title(zoneIds)}</strong>
-    <span class="clip">{titleOf(stream.now)}</span>
+    <strong dir="auto">{house.title(zoneIds)}</strong>
+    <span class="clip" dir="auto">{titleOf(stream.now)}</span>
   </span>
 </button>
 

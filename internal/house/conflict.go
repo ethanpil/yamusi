@@ -3,6 +3,7 @@ package house
 import (
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/ethanpil/yamusi/internal/model"
 )
@@ -235,7 +236,7 @@ const maxLabelName = 14
 // namer writes zones for people.
 type namer struct{ world *world }
 
-// name returns the zone's name, with the receiver's if another zone has the same one.
+// name returns the zone's name for a sentence, with the receiver's if another zone has the same one.
 func (n namer) name(id string) string {
 	r, z := n.world.zone(id)
 	if z == nil {
@@ -243,9 +244,9 @@ func (n namer) name(id string) string {
 	}
 	same := n.world.zoneIDs(func(_ *receiver, other *zone) bool { return strings.EqualFold(other.name, z.name) })
 	if len(same) > 1 {
-		return z.name + " (" + r.name + ")"
+		return model.Isolated(z.name) + " (" + model.Isolated(r.name) + ")"
 	}
-	return z.name
+	return model.Isolated(z.name)
 }
 
 func (n namer) list(ids []string) string {
@@ -269,8 +270,8 @@ func (n namer) list(ids []string) string {
 // short returns a name that fits in a button, or else a general word.
 func (n namer) short(ids []string, otherwise string) string {
 	if len(ids) == 1 {
-		if _, z := n.world.zone(ids[0]); z != nil && len(z.name) <= maxLabelName {
-			return z.name
+		if _, z := n.world.zone(ids[0]); z != nil && utf8.RuneCountInString(z.name) <= maxLabelName {
+			return model.Isolated(z.name)
 		}
 	}
 	if len(ids) > 1 {

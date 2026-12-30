@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isolated } from '$lib/bidi';
   import { actions } from '$lib/actions.svelte';
   import type { Track } from '$lib/api/types';
   import { glyphs } from './glyphs';
@@ -10,7 +11,7 @@
 
 <span class={{ on }}>
   <IconButton
-    label={`Favorite ${track.title}`}
+    label={`Favorite ${isolated(track.title)}`}
     aria-pressed={on}
     icon={glyphs.heart}
     size={20}

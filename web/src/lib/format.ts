@@ -1,4 +1,5 @@
 import type { Track } from './api/types';
+import { isolated, plain } from './bidi';
 
 /** A length or position, such as 3:07 or 1:02:45. */
 export function clockTime(seconds: number): string {
@@ -34,9 +35,18 @@ export function count(n: number, word: string, plural = `${word}s`): string {
   return `${n.toLocaleString('en-US')} ${n === 1 ? word : plural}`;
 }
 
+/** What stands between two facts. */
+export const separator = ' · ';
+
 /** Joins facts that exist, such as "2019 · 12 songs · 48 min". */
 export function facts(...parts: (string | number | false | null | undefined)[]): string {
-  return parts.filter(Boolean).join(' · ');
+  const real = parts.filter(Boolean).map(String);
+  return real.length > 1 ? real.map(isolated).join(separator) : (real[0] ?? '');
+}
+
+/** Takes apart what facts joined. Text without names that need care stays in one piece. */
+export function factsIn(text: string): string[] {
+  return text.includes('\u2068') ? text.split(separator).map(plain) : [text];
 }
 
 /** What the file holds, such as "FLAC · 24 bit · 96 kHz" or "MP3 · 320 kbit/s". */

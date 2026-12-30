@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isolated } from '$lib/bidi';
   import { api, call } from '$lib/api/client';
   import { facts } from '$lib/format';
   import { house } from '$lib/house.svelte';
@@ -24,7 +25,7 @@
 
   async function remove(name: string) {
     const answer = await questions.ask({
-      title: `Remove ${name}?`,
+      title: `Remove ${isolated(name)}?`,
       body: 'Its zones leave your groups. To bring it back, add it by address.',
       options: [{ id: 'remove', label: 'Remove receiver' }],
     });
@@ -32,7 +33,7 @@
     removing = true;
     try {
       await call(api.DELETE('/api/v1/receivers/{id}', { params: { path: { id } } }));
-      toasts.show(`${name} removed`);
+      toasts.show(`${isolated(name)} removed`);
       if (router.path.endsWith(`/${encodeURIComponent(id)}`)) router.go(back.href, { replace: true });
     } catch (error) {
       toasts.error(error);

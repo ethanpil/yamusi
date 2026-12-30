@@ -1,5 +1,7 @@
 <script lang="ts">
   // A row that leads to a folder or genre, with ways to play all of it.
+  import Line from '$lib/ui/Line.svelte';
+  import { isolated } from '$lib/bidi';
   import type { Playable } from '$lib/actions.svelte';
   import Cover from '$lib/ui/Cover.svelte';
   import { solids } from '$lib/ui/glyphs';
@@ -29,12 +31,12 @@
       {#if icon}<span class="icon"><Icon d={icon} size={24} /></span>{:else}<Cover name={item.title} />{/if}
     </span>
     <span class="text">
-      <strong class="clip">{item.title}</strong>
-      <span class="clip detail">{detail}</span>
+      <strong class="clip" dir="auto">{item.title}</strong>
+      <span class="detail"><Line text={detail} /></span>
     </span>
   </a>
-  <IconButton label={`Play ${item.title}`} icon={solids.play} solid size={18} onclick={() => play(item)} />
-  <Menu label={`More for ${item.title}`} items={menu(item)} />
+  <IconButton label={`Play ${isolated(item.title)}`} icon={solids.play} solid size={18} onclick={() => play(item)} />
+  <Menu label={`More for ${isolated(item.title)}`} items={menu(item)} />
 </div>
 
 <style>

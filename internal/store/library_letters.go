@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"unicode"
 
 	"github.com/ethanpil/yamusi/internal/model"
 )
@@ -48,7 +49,41 @@ func (s *Store) Letters(ctx context.Context, list, sort string) ([]model.Letter,
 	return letters, nil
 }
 
-var letterNames = strings.Split("#ABCDEFGHIJKLMNOPQRSTUVWXYZ…", "")
+// letterStarts are the first characters of the letters after "#", in the order of sort keys. What isn't
+// in the list, such as Turkish "ə", counts to the letter before it. Scripts with too many letters, or
+// few songs, are one letter.
+var letterStarts = []rune("abcdefghijklmnopqrstuvwxyz" + "αβγδεζηθικλμνξοπρστυφχψω" +
+	"абвгдежзиклмнопрстуфхцчшщъыьэюяђєѕіјљњћџ" + "ա" + // The last one is Armenian.
+	"\u05d0\u05d1\u05d2\u05d3\u05d4\u05d5\u05d6\u05d7\u05d8\u05d9\u05db\u05dc\u05de\u05e0\u05e1\u05e2\u05e4\u05e6\u05e7\u05e8\u05e9\u05ea" + // Hebrew
+	"\u0627\u0628\u062a\u062b\u062c\u062d\u062e\u062f\u0630\u0631\u0632\u0633\u0634\u0635\u0636\u0637\u0638\u0639\u063a" + // Arabic
+	"\u0641\u0642\u0643\u0644\u0645\u0646\u0647\u0648\u064a\u067e\u0686\u0698\u06af" +
+	"अঅਅઅଅஅఅಅഅ" + // India
+	"กა" + // Thai and Georgian
+	"あア漢가나다라마바사아자차카타파하")
+
+// unnamed is where empty names start, and signs that no script has.
+const unnamed = "\ue000"
+
+// letterBounds are the sort keys at which the letters begin.
+var letterBounds = func() []string {
+	bounds := make([]string, 0, len(letterStarts)+1)
+	for _, r := range letterStarts {
+		if r == '漢' {
+			r = 0x3400 // The first of all Chinese characters. This one is only the best known.
+		}
+		bounds = append(bounds, string(r))
+	}
+	return append(bounds, unnamed)
+}()
+
+// letterNames are the names of "#", letterStarts, and the empty names.
+var letterNames = func() []string {
+	names := []string{"#"}
+	for _, r := range letterStarts {
+		names = append(names, string(unicode.ToTitle(r))) // Georgian stays as it is, unlike with ToUpper.
+	}
+	return append(names, "…")
+}()
 
 // lettersQuery counts the items of each letter, in the order of letterNames. Each count reads its
 // own part of the index, so together they read it once. Grouping by letter would sort everything.
@@ -59,11 +94,14 @@ func lettersQuery(list, sort string) (query, bool) {
 	}
 	table, where, key := from[0], from[1], from[2]
 	// Sort keys are lowercase, without accents, and with numbers and symbols before letters.
-	parts := []string{key + " < 'a'"}
-	for c := 'a'; c <= 'z'; c++ {
-		parts = append(parts, fmt.Sprintf("%s >= '%c' AND %[1]s < '%[3]c'", key, c, c+1))
+	parts := []string{key + " < '" + letterBounds[0] + "'"}
+	for i, start := range letterBounds {
+		part := key + " >= '" + start + "'"
+		if i+1 < len(letterBounds) {
+			part += " AND " + key + " < '" + letterBounds[i+1] + "'"
+		}
+		parts = append(parts, part)
 	}
-	parts = append(parts, key+" >= '{'") // The character after z.
 	for i, part := range parts {
 		parts[i] = "SELECT count(*) FROM " + table + " WHERE " + where + " AND " + part
 	}

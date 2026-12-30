@@ -1,5 +1,6 @@
 <script lang="ts">
   // Previous, play or pause, and next, for the selected zones.
+  import { isolated } from '$lib/bidi';
   import { actions } from '$lib/actions.svelte';
   import { player } from '$lib/player.svelte';
   import { selection } from '$lib/selection.svelte';
@@ -43,7 +44,7 @@
   {/if}
   <span class="main">
     <IconButton
-      label={`${main.word} ${selection.title}`}
+      label={`${main.word} ${isolated(selection.title)}`}
       icon={main.icon}
       solid
       size={large ? 30 : 22}

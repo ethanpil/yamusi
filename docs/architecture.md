@@ -16,6 +16,7 @@ web (Svelte) ── HTTP/JSON + SSE ──► internal/api ──► internal/pl
 | `cmd/yamusi` | Commands: `serve` (default), `check`, `simulate`, `healthcheck`, `version` |
 | `internal/config` | Flags and `YAMUSI_*` environment variables |
 | `internal/model` | Types shared by packages and the API. No logic beyond small helpers |
+| `internal/charset` | Text in old encodings, and cutting names between characters |
 | `internal/store` | SQLite, migrations, and every SQL statement. One file per feature |
 | `internal/musiccast` | Protocol only: `yxc` client, `upnp` (SSDP, AVTransport), `events` (UDP), `sim` (fake receivers) |
 | `internal/house` | Known receivers and zones, polling, live state, volume, power, inputs, links, and the conflict rules |
@@ -29,6 +30,24 @@ web (Svelte) ── HTTP/JSON + SSE ──► internal/api ──► internal/pl
 | `web` | Svelte 5 + Vite + TypeScript single-page app |
 
 Dependencies point downward only. `house` never imports `player`. Features never import `api`.
+
+## Names in many scripts
+
+- **Paths stay as they are on the disk**, byte for byte, in the database and for FFmpeg. Names can be invalid UTF-8,
+  or write "è" as one character or as two.
+- **People see `store.ReadableName`**: one line, decoded from an old encoding if necessary, with accents in one piece.
+- **`fold` in `internal/store/library_text.go` decides what is the same** for albums, artists, search, and sorting. It drops
+  case, accents, and Hebrew and Arabic vowel points, and treats final Hebrew letters as usual ones. Go code outside the
+  store compares with `store.SameText`.
+- **Scripts without spaces** (Chinese, Japanese, Korean, Thai, and more) are indexed as single characters and searched as phrases.
+- **Damaged tags** (Hebrew or Russian marked as Latin-1) are repaired by `charset.Repair`, only if no Western
+  reading makes sense.
+- **A path can change between one-piece and separate accents**, part by part. Songs are recognized by their content, and
+  directories by `respelledDirectory`, which also moves their subdirectories. `followSpelling` does it for music folders.
+- **In the app**, a name alone in an element gets `dir="auto"`, and joined facts go into `Line`. In a sentence, wrap the
+  name in `isolated` (`lib/bidi.ts`), or in `model.Isolated` on the server. In one line that can be cut off,
+  the name needs an element of its own even within a sentence, or Hebrew loses its start. Names stay at the left, like
+  all others in a list.
 
 ## Rules
 

@@ -72,6 +72,7 @@
 
 body {
   margin: 0;
+  text-align: left; /* Not "start", so that names in Hebrew stay in line with the others. */
 }
 
 h1,
@@ -119,8 +120,11 @@ a {
   outline-offset: 2px;
 }
 
+/* Add dir="auto" for names, or those in Hebrew lose their start and not their end. */
 .clip {
+  min-width: 0;
   overflow: hidden;
+  overflow: clip visible; /* Vowel points and accents can be higher than the line. */
   text-overflow: ellipsis;
   white-space: nowrap;
 }

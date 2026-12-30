@@ -26,6 +26,7 @@
     {id}
     {type}
     autocomplete="off"
+    dir="auto"
     {...rest}
     aria-invalid={problem ? true : undefined}
     aria-describedby={`${id}-problem`}

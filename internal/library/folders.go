@@ -10,6 +10,7 @@ import (
 	"slices"
 	"syscall"
 	"time"
+	"unicode/utf8"
 
 	"github.com/ethanpil/yamusi/internal/library/deadline"
 	"github.com/ethanpil/yamusi/internal/model"
@@ -121,7 +122,7 @@ func (s *Service) folder(ctx context.Context, id string) (model.MusicFolder, err
 // AddFolder adds a music folder and scans it soon. The name may be empty, for the directory's own.
 // A folder that can't be used gives store.ErrInvalid with a reason for people.
 func (s *Service) AddFolder(ctx context.Context, path, name string) (Folder, error) {
-	path, err := s.checkFolder(ctx, path, "")
+	path, err := s.checkFolder(ctx, s.onDisk(ctx, path), "")
 	if err != nil {
 		return Folder{}, err
 	}
@@ -140,7 +141,12 @@ func (s *Service) UpdateFolder(ctx context.Context, id, path, name string) (Fold
 	if err != nil {
 		return Folder{}, err
 	}
-	if filepath.Clean(path) == old.Path {
+	path = s.onDisk(ctx, filepath.Clean(path))
+	// If the disk isn't connected, a name that isn't UTF-8 can't be found.
+	if asInJSON(path) == asInJSON(old.Path) && !utf8.ValidString(old.Path) {
+		path = old.Path
+	}
+	if path == old.Path {
 		updated, err := s.store.UpdateMusicFolder(ctx, id, path, name)
 		return s.describe(updated), err
 	}
@@ -251,6 +257,7 @@ func (s *Service) seed(ctx context.Context, dirs []string) error {
 		return err
 	}
 	for _, dir := range dirs {
+		dir = s.onDisk(ctx, dir)
 		err := s.checkPlace(ctx, dir, "")
 		if err == nil {
 			_, err = s.store.AddMusicFolder(ctx, dir, "")

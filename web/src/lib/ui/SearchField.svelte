@@ -41,6 +41,7 @@
   <input
     bind:this={element}
     type="text"
+    dir="auto"
     inputmode="search"
     enterkeyhint="search"
     aria-label={label}

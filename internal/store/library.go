@@ -143,7 +143,7 @@ func checkMusicFolder(ctx context.Context, tx *sql.Tx, id int64, path, name stri
 		return "", "", fmt.Errorf("%w: enter the full path of the folder", ErrInvalid)
 	}
 	if name = strings.TrimSpace(name); name == "" {
-		name = filepath.Base(path)
+		name = ReadableName(filepath.Base(path))
 	}
 	others, err := queryAll(ctx, tx, scanString, "SELECT path FROM music_folders WHERE id <> ?", id)
 	if err != nil {

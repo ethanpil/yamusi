@@ -1,5 +1,6 @@
 <script lang="ts">
   // The FM, AM, or DAB radio inside a receiver.
+  import { isolated } from '$lib/bidi';
   import { api, call } from '$lib/api/client';
   import { house } from '$lib/house.svelte';
   import { playedBy } from '$lib/player/presets';
@@ -46,7 +47,7 @@
   </div>
 {/if}
 {#if receiver && !receiver.online}
-  <EmptyState text={`${receiver.name} is offline`} />
+  <EmptyState text={`${isolated(receiver.name)} is offline`} />
 {:else if receiver}
   <Loaded resource={tuner}>
     {#snippet children(tuner)}

@@ -1,5 +1,6 @@
 <script lang="ts">
   // A station that the search found. A tap plays it, and + saves it.
+  import Line from '$lib/ui/Line.svelte';
   import type { FoundStation } from '$lib/api/types';
   import { facts } from '$lib/format';
   import SaveStation from '$lib/player/SaveStation.svelte';
@@ -34,8 +35,8 @@
   <button type="button" aria-current={now || undefined} onclick={() => playStation(known)}>
     <span class="lead"><Cover src={station.artUrl} name={station.name} pixels={44} /></span>
     <span class="text">
-      <strong class="clip">{station.name}</strong>
-      <span class="clip detail">{detail}</span>
+      <strong class="clip" dir="auto">{station.name}</strong>
+      <span class="detail"><Line text={detail} /></span>
     </span>
     {#if now}<Icon d={glyphs.volume} size={20} stroke={2.2} />{/if}
   </button>

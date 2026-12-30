@@ -755,7 +755,7 @@
         "additionalProperties": false,
         "properties": {
           "letter": {
-            "description": "A to Z, # for numbers and symbols, or … for other scripts and empty names",
+            "description": "A capital letter of any script, # for numbers and symbols, or … for empty names",
             "type": "string"
           },
           "offset": {

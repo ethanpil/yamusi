@@ -13,6 +13,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 // Tracks per transaction. Readers never wait for a writer, but other writers do, so a batch must
@@ -428,9 +430,7 @@ func (b *libraryBatch) directory(ctx context.Context, at directoryPath) (directo
 	if dir, ok := b.directories[at]; ok {
 		return dir, nil
 	}
-	var dir directory
-	found, err := b.get(ctx, []any{&dir.id, &dir.key},
-		"SELECT id, tree_key FROM directories WHERE music_folder_id = ? AND path = ?", at.musicFolderID, at.path)
+	dir, found, err := b.storedDirectory(ctx, at)
 	if err != nil {
 		return directory{}, err
 	}
@@ -442,16 +442,85 @@ func (b *libraryBatch) directory(ctx context.Context, at directoryPath) (directo
 		if err != nil {
 			return directory{}, err
 		}
-		name := path.Base(at.path)
-		dir.key = directoryKey(parent.key, name)
-		dir.id, err = b.insert(ctx, "INSERT INTO directories (music_folder_id, parent_id, path, name, tree_key) VALUES (?, ?, ?, ?, ?)",
-			at.musicFolderID, parent.id, at.path, cleanText(name), dir.key)
-		if err != nil {
+		// If the parent has only another spelling now, this one came along.
+		if dir, found, err = b.storedDirectory(ctx, at); err != nil {
 			return directory{}, err
+		}
+		if !found {
+			if dir, err = b.newDirectory(ctx, at, parent); err != nil {
+				return directory{}, err
+			}
 		}
 	}
 	b.directories[at] = dir
 	return dir, nil
+}
+
+func (b *libraryBatch) storedDirectory(ctx context.Context, at directoryPath) (dir directory, found bool, err error) {
+	found, err = b.get(ctx, []any{&dir.id, &dir.key},
+		"SELECT id, tree_key FROM directories WHERE music_folder_id = ? AND path = ?", at.musicFolderID, at.path)
+	return dir, found, err
+}
+
+func (b *libraryBatch) newDirectory(ctx context.Context, at directoryPath, parent directory) (directory, error) {
+	name := path.Base(at.path)
+	dir := directory{key: directoryKey(parent.key, name)}
+	var err error
+	if dir.id, err = b.respelledDirectory(ctx, at, parent, dir.key); err != nil || dir.id != 0 {
+		return dir, err
+	}
+	dir.id, err = b.insert(ctx, "INSERT INTO directories (music_folder_id, parent_id, path, name, tree_key) VALUES (?, ?, ?, ?, ?)",
+		at.musicFolderID, parent.id, at.path, ReadableName(name), dir.key)
+	return dir, err
+}
+
+// respelledDirectory finds the row of a new directory under the same name with its accents apart or in one
+// piece, if nothing is there anymore, and gives it the new path. A share can change that for all names, for
+// example when it is connected in another way. The ID is 0 if there is no such row.
+func (b *libraryBatch) respelledDirectory(ctx context.Context, at directoryPath, parent directory, key string) (id int64, err error) {
+	name := path.Base(at.path)
+	composed := norm.NFC.String(name)
+	if composed == name && norm.NFD.String(name) == name {
+		return 0, nil // There is only one way to write it.
+	}
+	first := parent.key + sepPart + fileKey(name) // Then come those that differ in accents or case.
+	others, err := b.paths(ctx, "SELECT id, path, tree_key FROM directories WHERE parent_id = ? AND tree_key >= ? AND tree_key <= ? AND track_count = 0",
+		parent.id, first, first+sepTwin+last)
+	if err != nil {
+		return 0, err
+	}
+	for _, old := range others {
+		_, inUse := b.directories[directoryPath{at.musicFolderID, old.path}]
+		if inUse || norm.NFC.String(path.Base(old.path)) != composed {
+			continue
+		}
+		// What was inside moves along, or it would not be found at its own turn.
+		inside, err := b.paths(ctx, "SELECT id, path, tree_key FROM directories WHERE music_folder_id = ? AND tree_key > ? AND tree_key <= ?",
+			at.musicFolderID, old.key+sepPart, old.key+sepPart+last)
+		if err != nil {
+			return 0, err
+		}
+		for _, dir := range append(inside, old) {
+			if err := b.exec(ctx, "UPDATE directories SET path = ?, tree_key = ? WHERE id = ?",
+				at.path+strings.TrimPrefix(dir.path, old.path), key+strings.TrimPrefix(dir.key, old.key), dir.id); err != nil {
+				return 0, err
+			}
+		}
+		return old.id, nil
+	}
+	return 0, nil
+}
+
+type directoryRow struct {
+	id        int64
+	path, key string
+}
+
+func (b *libraryBatch) paths(ctx context.Context, query string, args ...any) ([]directoryRow, error) {
+	return queryAll(ctx, b.tx, func(row scanner) (d directoryRow, err error) {
+		err = row.Scan(&d.id, &d.path, &d.key)
+		return d, err
+	}, query, args...)
 }
 
 // parentPath returns the directory of a path, with "" for the top.
@@ -664,7 +733,7 @@ func contentKey(f AudioFile) []byte {
 	name := ""
 	if f.Title == "" && f.Artist == "" && f.Album == "" {
 		// Untagged files of the same length are easily alike.
-		name = path.Base(f.Path)
+		name = norm.NFC.String(path.Base(f.Path)) // A copy on another system can have it apart.
 	}
 	sum := sha256.Sum256(fmt.Appendf(nil, "%d %d %d %d %q %q %q %q %q %q", f.Size, f.Disc, f.Number,
 		int64(math.Round(f.Duration*1000)), f.Title, f.Artist, f.AlbumArtist, f.Album, f.Format, name))
@@ -678,7 +747,7 @@ func tidyTags(f AudioFile) AudioFile {
 	}
 	if f.Title == "" {
 		base := path.Base(f.Path)
-		f.Title = cleanText(strings.TrimSuffix(base, path.Ext(base)))
+		f.Title = ReadableName(strings.TrimSuffix(base, path.Ext(base)))
 	}
 	switch fold(f.AlbumArtist) {
 	case "various", "various artists", "va", "v.a.":

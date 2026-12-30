@@ -2,14 +2,27 @@ import { fireEvent, render, screen } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { html } from '../../test/snippets';
+import { facts } from '../format';
 import { Toasts } from '../toasts.svelte';
 import Button from './Button.svelte';
 import ConnectionBanner from './ConnectionBanner.svelte';
 import Dialog from './Dialog.svelte';
+import Line from './Line.svelte';
 import Menu from './Menu.svelte';
 import Select from './Select.svelte';
 import Slider from './Slider.svelte';
 import Toast from './Toast.svelte';
+
+describe('Line', () => {
+  it('gives each fact its own direction', async () => {
+    const [artist, album] = ['\u05e0\u05d5\u05e2\u05d4', 'Citt\u00e0 (1)'];
+    const { container, rerender } = render(Line, { text: facts(artist, album) });
+    expect(container).toHaveTextContent(`${artist} · ${album}`);
+    for (const fact of [artist, album]) expect(screen.getByText(fact)).toHaveAttribute('dir', 'auto');
+    await rerender({ text: artist });
+    expect(screen.getByText(artist)).toHaveAttribute('dir', 'auto');
+  });
+});
 
 describe('Button', () => {
   it('ignores clicks while busy but keeps the focus', async () => {

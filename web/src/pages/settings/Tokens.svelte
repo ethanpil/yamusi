@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isolated } from '$lib/bidi';
   import { api, call } from '$lib/api/client';
   import { clock } from '$lib/clock.svelte';
   import { questions } from '$lib/questions.svelte';
@@ -28,7 +29,7 @@
 
   async function remove(id: string, name: string) {
     const answer = await questions.ask({
-      title: `Delete ${name}?`,
+      title: `Delete ${isolated(name)}?`,
       body: "Apps that use this token stop working. This can't be undone.",
       options: [{ id: 'delete', label: 'Delete token' }],
     });
@@ -59,7 +60,7 @@
         >
           {#snippet end()}
             <IconButton
-              label={`Delete ${name}`}
+              label={`Delete ${isolated(name)}`}
               icon={glyphs.close}
               onclick={() => remove(id, name)}
             />

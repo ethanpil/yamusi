@@ -18,7 +18,7 @@
 <button type="button" class={{ on }} aria-pressed={on} {onclick}>
   <Icon d={icon} size={24} />
   <span class="text">
-    <span>{title}</span>
+    <span dir="auto">{title}</span>
     {#if detail}<span class="detail">{detail}</span>{/if}
   </span>
   {#if on}<Icon d={glyphs.check} size={20} stroke={2.4} />{/if}

@@ -1,5 +1,6 @@
 <script lang="ts">
   // The inputs and presets that the selected zones can play, or all of them if none is selected.
+  import { isolated } from '$lib/bidi';
   import { actions } from '$lib/actions.svelte';
   import type { Input, Receiver } from '$lib/api/types';
   import { house } from '$lib/house.svelte';
@@ -81,7 +82,7 @@
   </section>
 {:else}
   {#if house.loaded}
-    <EmptyState text={offline ? `${offline.name} is offline` : 'No inputs here'} />
+    <EmptyState text={offline ? `${isolated(offline.name)} is offline` : 'No inputs here'} />
   {/if}
 {/each}
 

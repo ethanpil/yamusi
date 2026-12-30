@@ -1,5 +1,6 @@
 <script lang="ts">
   // Music that gave way to something else, such as the TV.
+  import { isolated } from '$lib/bidi';
   import { actions } from '$lib/actions.svelte';
   import type { Resumable } from '$lib/api/types';
   import { titleOf } from '$lib/house.svelte';
@@ -23,12 +24,12 @@
 <div class="offer">
   <span class="art"><Cover src={item.now.artUrl} name={item.now.album || title} pixels={44} /></span>
   <p>
-    <strong class="clip">{title}</strong>
+    <strong class="clip" dir="auto">{title}</strong>
     <span>{item.reason}</span>
   </p>
-  <Button variant="primary" {busy} aria-label={`Resume ${title}`} onclick={resume}>Resume</Button>
+  <Button variant="primary" {busy} aria-label={`Resume ${isolated(title)}`} onclick={resume}>Resume</Button>
   <IconButton
-    label={`Dismiss ${title}`}
+    label={`Dismiss ${isolated(title)}`}
     icon={glyphs.close}
     size={18}
     onclick={() => actions.dismissResumable(item.id)}

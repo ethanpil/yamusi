@@ -47,8 +47,8 @@ type wantedFile struct {
 // filePlace is the path of a file, as names that can be compared. The last one has no extension.
 type filePlace struct {
 	names []string
-	// exact is the path as it is.
-	exact string
+	// exact is the path as people see it. raw is what the disk has, which can write accents in another way.
+	exact, raw string
 }
 
 // maxDepth is how many names at the end of a path count. A hostile file can have millions.
@@ -59,7 +59,7 @@ func placeOf(p string) filePlace {
 	for strings.HasPrefix(p, "../") {
 		p = p[3:]
 	}
-	place := filePlace{exact: strings.TrimPrefix(p, "/")}
+	place := filePlace{exact: strings.TrimPrefix(readablePath(p), "/"), raw: strings.TrimPrefix(p, "/")}
 	rest := strings.TrimSuffix(p, path.Ext(p))
 	for rest != "" && len(place.names) < maxDepth {
 		slash := strings.LastIndexByte(rest, '/')
@@ -161,8 +161,8 @@ func (m *matcher) find(w wantedFile) (trackID string, ok bool) {
 type match struct {
 	*candidate
 	// shared is how many names the paths have in common, from the end.
-	shared int
-	exact  bool
+	shared     int
+	exact, raw bool
 	// known says what else fits.
 	known evidence
 }
@@ -184,6 +184,7 @@ func (w wantedFile) matches(p filePlace, candidates []*candidate) []match {
 		got := match{candidate: c, shared: sharedNames(p.names, c.full.names), known: w.compare(c)}
 		if got.enough(p, informative, plain) {
 			got.exact = strings.HasSuffix("/"+p.exact, "/"+c.place.exact) || strings.HasSuffix("/"+c.full.exact, "/"+p.exact)
+			got.raw = strings.HasSuffix("/"+p.raw, "/"+c.place.raw) || strings.HasSuffix("/"+c.full.raw, "/"+p.raw)
 			matches = append(matches, got)
 		}
 	}
@@ -194,7 +195,7 @@ func (w wantedFile) matches(p filePlace, candidates []*candidate) []match {
 func choose(matches []match) (trackID string, ok bool) {
 	order := func(a, b match) int {
 		return cmp.Or(yesFirst(a.known > fitsNothing, b.known > fitsNothing),
-			cmp.Compare(b.shared, a.shared), yesFirst(a.exact, b.exact), cmp.Compare(b.known, a.known))
+			cmp.Compare(b.shared, a.shared), yesFirst(a.exact, b.exact), yesFirst(a.raw, b.raw), cmp.Compare(b.known, a.known))
 	}
 	slices.SortStableFunc(matches, func(a, b match) int { return cmp.Or(order(a, b), yesFirst(!a.Missing, !b.Missing)) })
 	best := matches[0]

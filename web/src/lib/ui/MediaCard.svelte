@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Line from './Line.svelte';
+  import { isolated } from '$lib/bidi';
   import type { Snippet } from 'svelte';
   import Cover from './Cover.svelte';
   import { glyphs, solids } from './glyphs';
@@ -29,13 +31,13 @@
 <article class={['card', { ended: end }]}>
   <Cover src={art} name={title} {round} pixels={220} />
   {#if href}
-    <a {href} class="title clip" {title}>{title}</a>
+    <a {href} class="title clip" dir="auto" {title}>{title}</a>
   {:else}
-    <button type="button" class="title clip" {title} aria-current={current || undefined} onclick={onplay}>
+    <button type="button" class="title clip" dir="auto" {title} aria-current={current || undefined} onclick={onplay}>
       {title}
     </button>
   {/if}
-  <span class="clip detail">{detail}</span>
+  <span class="detail"><Line text={detail} /></span>
   {#if !href}
     <div class="play" aria-hidden="true">
       <span class={{ current }}>
@@ -44,7 +46,7 @@
     </div>
   {:else if onplay}
     <div class="play">
-      <IconButton label={`Play ${title}`} icon={solids.play} solid size={18} onclick={onplay} />
+      <IconButton label={`Play ${isolated(title)}`} icon={solids.play} solid size={18} onclick={onplay} />
     </div>
   {/if}
   {#if end}<div class="end">{@render end()}</div>{/if}

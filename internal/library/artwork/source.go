@@ -27,12 +27,19 @@ const (
 	maxDirPictures = 100
 )
 
-// Names of image files, best first, in lower case and without extension.
+// Names of image files, best first, in the form of store.SameText and without extension. The later ones
+// mean "cover" in Italian, French, Spanish, Portuguese, German, Russian, and Hebrew. ownName stands for
+// the name of the directory.
 var (
-	coverNames  = []string{"cover", "folder", "front", "album"}
-	artistNames = []string{"artist"}
+	coverNames = []string{
+		"cover", "folder", "front", "album", "copertina", "pochette", "couverture", "portada", "caratula", "capa",
+		"titelbild", "обложка", "\u05e2\u05d8\u05d9\u05e4\u05d4", "\u05e2\u05d8\u05d9\u05e4\u05ea \u05d4\u05d0\u05dc\u05d1\u05d5\u05de", ownName,
+	}
+	artistNames = []string{"artist", "artista", "artiste"}
 	pictureExts = []string{".jpg", ".jpeg", ".png", ".webp"}
 )
+
+const ownName = "/"
 
 // discDir matches directories that hold one disc of an album, whose cover is often one level up.
 var discDir = regexp.MustCompile(`(?i)^(?:disc|disk|cd)[\s_.-]*\d{1,2}$`)
@@ -263,7 +270,7 @@ type listing struct {
 
 type pictureFile struct {
 	path    string
-	name    string // In lower case, without extension.
+	name    string // As in coverNames.
 	ext     string
 	size    int64
 	modTime time.Time
@@ -323,11 +330,15 @@ func listPictures(dir string) ([]pictureFile, error) {
 	if err != nil {
 		return nil, err
 	}
+	own := store.SameText(filepath.Base(dir))
 	var found []pictureFile
 	for _, entry := range entries {
-		lower := strings.ToLower(entry.Name())
-		ext := path.Ext(lower)
-		name := strings.TrimSuffix(lower, ext)
+		ext := path.Ext(entry.Name())
+		name := store.SameText(strings.TrimSuffix(entry.Name(), ext))
+		ext = strings.ToLower(ext)
+		if name == own && !slices.Contains(coverNames, name) {
+			name = ownName
+		}
 		if !slices.Contains(pictureExts, ext) || !slices.Contains(coverNames, name) && !slices.Contains(artistNames, name) {
 			continue
 		}

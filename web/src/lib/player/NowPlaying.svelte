@@ -23,7 +23,7 @@
   import Slider from '$lib/ui/Slider.svelte';
   import ToastList from '$lib/ui/ToastList.svelte';
   import VolumeControl from '$lib/zones/VolumeControl.svelte';
-  import { zonesLabel } from '$lib/zones/label';
+  import ZonesLabel from '$lib/zones/ZonesLabel.svelte';
   import ZoneVolume from '$lib/zones/ZoneVolume.svelte';
   import InputGrid from './InputGrid.svelte';
   import JoinButton from './JoinButton.svelte';
@@ -94,9 +94,9 @@
   <header>
     <IconButton label="Close" icon={glyphs.down} onclick={onclose} />
     {#if openZones}
-      <button type="button" class="target clip" onclick={openZones}>{zonesLabel(selection)}</button>
+      <button type="button" class="target clip" onclick={openZones}><ZonesLabel {selection} /></button>
     {:else}
-      <strong class="target clip">{selection.title}</strong>
+      <strong class="target clip" dir="auto">{selection.title}</strong>
     {/if}
   </header>
 
@@ -108,20 +108,20 @@
     <div class="side">
       <div class="title">
         <div>
-          <h2>{now.title}</h2>
+          <h2 dir="auto">{now.title}</h2>
           {#if now.problem}
             <p class="problem" role="alert"><Icon d={glyphs.warning} size={18} /> {now.problem}</p>
           {:else if stream?.now.kind === 'track'}
-            <p>
+            <p dir="auto">
               {#if track?.artistId}<a href={`/artists/${track.artistId}`}>{now.detail}</a>{:else}{now.detail}{/if}
             </p>
             {#if album}
-              <p>
+              <p dir="auto">
                 {#if stream.now.albumId}<a href={`/albums/${stream.now.albumId}`}>{album}</a>{:else}{album}{/if}
               </p>
             {/if}
           {:else if now.detail}
-            <p>{now.detail}</p>
+            <p dir="auto">{now.detail}</p>
           {/if}
           {#if track}<p class="quality">{quality(track)}</p>{/if}
           {#if stream?.tuner && !now.starting}
@@ -140,7 +140,7 @@
           {#each player.streams as other (other.id)}
             <li>
               <button type="button" onclick={() => selection.set(other.zoneIds.filter((id) => selection.has(id)))}>
-                <strong class="clip">{titleOf(other.now)}</strong>
+                <strong class="clip" dir="auto">{titleOf(other.now)}</strong>
                 <span>{house.names(other.zoneIds.filter((id) => selection.has(id)))}</span>
               </button>
             </li>
@@ -217,7 +217,7 @@
         {/if}
         <ul>
           {#each player.zones as zone (zone.id)}
-            <li><span class="clip">{house.name(zone.id)}</span><ZoneVolume {zone} /></li>
+            <li><span class="clip" dir="auto">{house.name(zone.id)}</span><ZoneVolume {zone} /></li>
           {/each}
         </ul>
       </div>

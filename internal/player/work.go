@@ -323,7 +323,7 @@ func (p *Player) receiverName(id string) string {
 	if err != nil {
 		return "The receiver"
 	}
-	return r.Name
+	return model.Isolated(r.Name)
 }
 
 // maxFailures is how many songs in a row may fail. Then something else is wrong.
@@ -375,7 +375,7 @@ func (p *Player) tellSkipped(ctx context.Context, trackID, why string) {
 	if track, err := p.store.Track(ctx, trackID); err == nil {
 		title = track.Title
 	}
-	p.Notify(LevelWarning, fmt.Sprintf("Skipped %s. %s", title, why))
+	p.Notify(LevelWarning, fmt.Sprintf("Skipped %s. %s", model.Isolated(title), why))
 }
 
 // giveUp pauses the stream with an error. mu is held.

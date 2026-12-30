@@ -34,8 +34,8 @@
     <div class="cover"><Cover src={cover.src} name={title} round={cover.round} pixels={220} eager /></div>
   {/if}
   <div class="text">
-    <h1>{title}</h1>
-    {#if byline}<p>{@render byline()}</p>{/if}
+    <h1 dir="auto">{title}</h1>
+    {#if byline}<p dir="auto">{@render byline()}</p>{/if}
     {#if detail}<p class="muted">{detail}</p>{/if}
     {#if actions}<div class="actions">{@render actions()}</div>{/if}
   </div>

@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"sync"
 
+	"github.com/ethanpil/yamusi/internal/charset"
 	"github.com/ethanpil/yamusi/internal/model"
 	"github.com/ethanpil/yamusi/internal/player"
 	"github.com/ethanpil/yamusi/internal/store"
@@ -141,8 +142,7 @@ func freeName(name string, taken []string) string {
 	for n := 2; ; n++ {
 		number := " " + strconv.Itoa(n)
 		// A long name makes room for the number.
-		letters := []rune(name)
-		try := string(letters[:min(len(letters), store.MaxPlaylistName-len(number))]) + number
+		try := charset.Cut(name, store.MaxPlaylistName-len(number)) + number
 		if !slices.Contains(taken, try) {
 			return try
 		}

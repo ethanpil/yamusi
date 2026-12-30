@@ -5,7 +5,6 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"strings"
 	"time"
 )
 
@@ -176,7 +175,7 @@ func (s *Store) Receivers(ctx context.Context) ([]Receiver, error) {
 func (s *Store) UpdateReceiver(ctx context.Context, id, name, icon string) error {
 	err := s.write(ctx, func(tx *sql.Tx) error {
 		return execOne(ctx, tx, "UPDATE receivers SET name = ?, icon = ? WHERE id = ?",
-			strings.TrimSpace(name), icon, id)
+			cleanText(name), icon, id)
 	})
 	if err != nil {
 		return fmt.Errorf("update receiver %s: %w", id, err)
@@ -192,7 +191,7 @@ func (s *Store) UpdateZone(ctx context.Context, id string, z ZoneSettings) error
 	err := s.write(ctx, func(tx *sql.Tx) error {
 		return execOne(ctx, tx, `
 			UPDATE zones SET name = ?, max_volume = ?, announce_volume = ?, do_not_disturb = ? WHERE id = ?`,
-			strings.TrimSpace(z.Name), z.MaxVolume, z.AnnounceVolume, z.DoNotDisturb, id)
+			cleanText(z.Name), z.MaxVolume, z.AnnounceVolume, z.DoNotDisturb, id)
 	})
 	if err != nil {
 		return fmt.Errorf("update zone %s: %w", id, err)

@@ -1,5 +1,6 @@
 <script lang="ts">
   // A song with a handle to drag it. SortableSongs decides what happens.
+  import { isolated } from '$lib/bidi';
   import type { Track } from '$lib/api/types';
   import { glyphs } from '$lib/ui/glyphs';
   import Icon from '$lib/ui/Icon.svelte';
@@ -57,7 +58,7 @@
   {#if track}
     <span class={['remove', { hidden: current }]}>
       <IconButton
-        label={`Remove ${title}`}
+        label={`Remove ${isolated(title)}`}
         icon={glyphs.close}
         size={18}
         disabled={current}
@@ -68,7 +69,7 @@
       type="button"
       class="grip"
       data-grip
-      aria-label={`Move ${title}`}
+      aria-label={`Move ${isolated(title)}`}
       aria-describedby={hint}
       title="Drag, or press ↑ or ↓"
       onpointerdown={ongrip}

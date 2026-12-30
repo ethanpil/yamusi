@@ -1,5 +1,6 @@
 <script lang="ts">
   // A saved station. A tap plays it.
+  import { isolated } from '$lib/bidi';
   import type { Station } from '$lib/api/types';
   import { hearing, playStation } from '$lib/stations';
   import MediaCard from '$lib/ui/MediaCard.svelte';
@@ -15,7 +16,7 @@
 </script>
 
 {#snippet menu()}
-  <Menu label={`More for ${station.name}`} items={items ?? []} />
+  <Menu label={`More for ${isolated(station.name)}`} items={items ?? []} />
 {/snippet}
 
 <MediaCard

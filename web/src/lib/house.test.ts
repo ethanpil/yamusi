@@ -24,6 +24,7 @@ describe('House', () => {
     expect(says('b.zone2')).toBe('Off');
     house.update(household({ streams: [stream('s1', ['a.main'], { state: 'paused' })] }));
     expect(says('a.main')).toBe('Paused: Harbour Lights');
+    expect(house.says(house.zone('a.main')!)).toEqual(['Paused: ', 'Harbour Lights']); // Names are apart.
   });
 
   it('adds the receiver to names that several zones have', () => {

@@ -16,6 +16,8 @@ import (
 	"syscall"
 	"time"
 
+	"golang.org/x/text/unicode/norm"
+
 	"github.com/ethanpil/yamusi/internal/library/deadline"
 	"github.com/ethanpil/yamusi/internal/library/tags"
 	"github.com/ethanpil/yamusi/internal/model"
@@ -81,6 +83,11 @@ func (s *Service) scanFolders(ctx context.Context, req request) (problems []stri
 	if err != nil {
 		return nil, err
 	}
+	for i, folder := range folders {
+		if folders[i], err = s.followSpelling(ctx, folder); err != nil {
+			return nil, err
+		}
+	}
 	roots := s.realRoots(ctx, folders)
 	var plans []plan
 	for _, folder := range folders {
@@ -117,6 +124,24 @@ func (s *Service) scanFolders(ctx context.Context, req request) (problems []stri
 		}
 	}
 	return problems, s.saveImported(ctx, req)
+}
+
+// followSpelling finds a music folder again whose path has its accents apart now, or in one piece, because
+// a share was connected in another way.
+func (s *Service) followSpelling(ctx context.Context, folder model.MusicFolder) (model.MusicFolder, error) {
+	if norm.NFD.String(folder.Path) == norm.NFC.String(folder.Path) {
+		return folder, nil
+	}
+	path := s.onDisk(ctx, folder.Path)
+	if path == folder.Path || norm.NFC.String(path) != norm.NFC.String(folder.Path) {
+		return folder, nil
+	}
+	s.forget(folder)
+	updated, err := s.store.UpdateMusicFolder(ctx, folder.ID, path, folder.Name)
+	if errors.Is(err, store.ErrInvalid) {
+		return folder, nil // Another music folder is there.
+	}
+	return updated, err
 }
 
 // look compares a music folder with the library. It updates what needs no reading, and returns the

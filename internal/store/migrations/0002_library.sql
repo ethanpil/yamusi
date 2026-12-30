@@ -152,13 +152,13 @@ CREATE INDEX plays_by_time ON plays (last_played_at);
 CREATE INDEX plays_by_count ON plays (count, last_played_at);
 
 -- Search. The row IDs are those of the tables. The text comes folded from searchText, and isn't
--- kept a second time (content = '').
+-- kept a second time (content = ''). Marks are part of words, such as vowels in Hindi and Thai.
 CREATE VIRTUAL TABLE tracks_fts USING fts5 (
-    title, artist, album, content = '', contentless_delete = 1, prefix = '1 2 3', tokenize = 'unicode61'
+    title, artist, album, content = '', contentless_delete = 1, prefix = '1 2 3', tokenize = "unicode61 remove_diacritics 0 categories 'L* N* Co M*'"
 );
 CREATE VIRTUAL TABLE albums_fts USING fts5 (
-    title, artist, content = '', contentless_delete = 1, prefix = '1 2 3', tokenize = 'unicode61'
+    title, artist, content = '', contentless_delete = 1, prefix = '1 2 3', tokenize = "unicode61 remove_diacritics 0 categories 'L* N* Co M*'"
 );
 CREATE VIRTUAL TABLE artists_fts USING fts5 (
-    name, content = '', contentless_delete = 1, prefix = '1 2 3', tokenize = 'unicode61'
+    name, content = '', contentless_delete = 1, prefix = '1 2 3', tokenize = "unicode61 remove_diacritics 0 categories 'L* N* Co M*'"
 );

@@ -9,7 +9,8 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode/utf8"
+
+	"github.com/ethanpil/yamusi/internal/charset"
 )
 
 // Station is a radio station.
@@ -40,11 +41,7 @@ func scanStation(row scanner) (Station, error) {
 
 // CleanStationName makes a name from elsewhere fit to show in one line.
 func CleanStationName(name string) string {
-	name = cleanText(name)
-	if utf8.RuneCountInString(name) > maxStationName {
-		name = strings.TrimSpace(string([]rune(name)[:maxStationName]))
-	}
-	return name
+	return strings.TrimSpace(charset.Cut(cleanText(name), maxStationName))
 }
 
 // Stations lists the saved stations in the order that people gave them.
@@ -155,8 +152,8 @@ func (s *Store) MoveStation(ctx context.Context, id, before string) error {
 // SearchStations returns the saved stations whose names have every word, the best matches first. The last word may be
 // unfinished. There are never so many that an index would help.
 func (s *Store) SearchStations(ctx context.Context, text string, limit int) ([]Station, error) {
-	terms := searchTerms(text)
-	if len(terms) == 0 {
+	wanted := newSearch(text)
+	if wanted.prefix == last {
 		return []Station{}, nil
 	}
 	list, err := s.Stations(ctx)
@@ -165,7 +162,7 @@ func (s *Store) SearchStations(ctx context.Context, text string, limit int) ([]S
 	}
 	scores := make(map[string]int, len(list))
 	list = slices.DeleteFunc(list, func(st Station) bool {
-		scores[st.ID] = score(st.Name, terms)
+		scores[st.ID] = wanted.score(st.Name)
 		return scores[st.ID] == 0
 	})
 	slices.SortStableFunc(list, func(a, b Station) int { return cmp.Compare(scores[b.ID], scores[a.ID]) })

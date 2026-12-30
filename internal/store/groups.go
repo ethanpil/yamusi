@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/ethanpil/yamusi/internal/model"
 )
@@ -63,7 +62,7 @@ func (s *Store) DeleteGroup(ctx context.Context, id string) error {
 
 // saveGroup checks g, stores its own row with saveRow, and replaces its members.
 func (s *Store) saveGroup(ctx context.Context, g model.Group, saveRow func(*sql.Tx, model.Group) error) (model.Group, error) {
-	g.Name = strings.TrimSpace(g.Name)
+	g.Name = cleanText(g.Name)
 	g.ZoneIDs = unique(g.ZoneIDs)
 	if g.Name == "" {
 		return model.Group{}, fmt.Errorf("%w: enter a group name", ErrInvalid)

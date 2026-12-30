@@ -70,6 +70,7 @@
   <form {id} onsubmit={save} novalidate>
     <Field
       label="Address"
+      dir="ltr"
       inputmode="url"
       autocapitalize="off"
       spellcheck="false"

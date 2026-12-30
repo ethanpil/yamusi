@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isolated } from '$lib/bidi';
   import { api, call } from '$lib/api/client';
   import { count, facts } from '$lib/format';
   import { house } from '$lib/house.svelte';
@@ -19,7 +20,7 @@
     try {
       const { items, added } = await call(api.POST('/api/v1/receivers/search'));
       const names = items.filter(({ id }) => added.includes(id)).map(({ name }) => name);
-      toasts.show(names.length ? `Found ${names.join(', ')}` : 'No new receivers found');
+      toasts.show(names.length ? `Found ${names.map(isolated).join(', ')}` : 'No new receivers found');
     } catch (error) {
       toasts.error(error);
     } finally {
@@ -29,7 +30,7 @@
 
   async function add(host: string) {
     const { name } = await call(api.POST('/api/v1/receivers', { body: { host } }));
-    toasts.show(`${name} added`);
+    toasts.show(`${isolated(name)} added`);
   }
 </script>
 

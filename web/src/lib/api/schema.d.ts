@@ -1909,7 +1909,7 @@ export interface components {
             zoneIds: string[];
         };
         Letter: {
-            /** @description A to Z, # for numbers and symbols, or … for other scripts and empty names */
+            /** @description A capital letter of any script, # for numbers and symbols, or … for empty names */
             letter: string;
             /**
              * Format: int64

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isolated } from '$lib/bidi';
   import { api, call } from '$lib/api/client';
   import type { Settings } from '$lib/api/types';
   import { count } from '$lib/format';
@@ -55,7 +56,7 @@
     icon={icons.Receiver}
     title="Receivers and zones"
     detail={count(house.receivers.length, 'receiver')}
-    problem={offline.length ? `Offline: ${offline.map((r) => r.name).join(', ')}` : ''}
+    problem={offline.length ? `Offline: ${offline.map((r) => isolated(r.name)).join(', ')}` : ''}
   />
   <Row
     href="/settings/groups"
@@ -68,7 +69,7 @@
     icon={drawings.folder}
     title="Music folders"
     detail={songs === undefined ? '' : count(songs, 'song')}
-    problem={unread.length ? `Can't read ${unread.map((folder) => folder.name).join(', ')}` : ''}
+    problem={unread.length ? `Can't read ${unread.map((folder) => isolated(folder.name)).join(', ')}` : ''}
   />
   <Row
     href="/settings/password"

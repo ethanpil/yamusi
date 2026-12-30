@@ -268,7 +268,7 @@ func (h *House) Why(zoneID, receiverID string) string {
 	}
 	for _, d := range h.devices {
 		if d.id == s.receiver {
-			return name + " switched to " + d.inputName(s.input)
+			return name + " switched to " + model.Isolated(d.inputName(s.input))
 		}
 	}
 	return ""

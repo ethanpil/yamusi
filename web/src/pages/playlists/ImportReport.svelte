@@ -1,6 +1,7 @@
 <script lang="ts">
   // What an import couldn't put into the playlist.
   import type { PlaylistImport } from '$lib/api/types';
+  import { isolatedPath } from '$lib/bidi';
   import { count } from '$lib/format';
   import Button from '$lib/ui/Button.svelte';
   import Dialog from '$lib/ui/Dialog.svelte';
@@ -30,8 +31,8 @@
     <ul aria-label={name}>
       {#each entries as entry (entry.line)}
         <li>
-          {#if entry.title}<strong>{entry.title}</strong>{/if}
-          <span class={{ muted: entry.title }}>{entry.location}</span>
+          {#if entry.title}<strong dir="auto">{entry.title}</strong>{/if}
+          <span class={{ muted: entry.title }}>{isolatedPath(entry.location)}</span>
         </li>
       {/each}
       {#if total > entries.length}

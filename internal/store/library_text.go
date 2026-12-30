@@ -1,73 +1,34 @@
 package store
 
 import (
+	"cmp"
 	"path"
 	"regexp"
 	"strconv"
 	"strings"
 	"unicode"
+
+	"golang.org/x/text/unicode/norm"
+
+	"github.com/ethanpil/yamusi/internal/charset"
 )
 
-// accents maps letters to what people type for them. Combining marks are handled separately. The
-// table is written out because Go's standard library can't take letters apart.
-var accents = accentTable([][2]string{
-	{"a", "àáâãäåāăąǎǟǡǻȁȃȧḁạảấầẩẫậắằẳẵặ"},
-	{"ae", "æǣǽ"},
-	{"b", "ḃḅḇ"},
-	{"c", "çćĉċčḉ"},
-	{"d", "ðďđḋḍḏḑḓ"},
-	{"e", "èéêëēĕėęěȅȇȩḕḗḙḛḝẹẻẽếềểễệ"},
-	{"f", "ḟ"},
-	{"g", "ĝğġģǧǵḡ"},
-	{"h", "ĥħȟḣḥḧḩḫẖ"},
-	{"i", "ìíîïĩīĭįıǐȉȋḭḯỉị"},
-	{"j", "ĵǰ"},
-	{"k", "ķĸǩḱḳḵ"},
-	{"l", "ĺļľłḷḹḻḽ"},
-	{"m", "ḿṁṃ"},
-	{"n", "ñńņňŋǹṅṇṉṋ"},
-	{"o", "òóôõöøōŏőơǒǫǭǿȍȏȫȭȯȱṍṏṑṓọỏốồổỗộớờởỡợ"},
-	{"oe", "œ"},
-	{"p", "ṕṗ"},
-	{"r", "ŕŗřȑȓṙṛṝṟ"},
-	{"s", "śŝşšſșṡṣṥṧṩ"},
-	{"ss", "ßẞ"},
-	{"t", "ţťŧțṫṭṯṱẗ"},
-	{"th", "þ"},
-	{"u", "ùúûüũūŭůűųưǔǖǘǚǜȕȗṳṵṷṹṻụủứừửữự"},
-	{"v", "ṽṿ"},
-	{"w", "ŵẁẃẅẇẉẘ"},
-	{"x", "ẋẍ"},
-	{"y", "ýÿŷȳẏẙỳỵỷỹ"},
-	{"z", "źżžẑẓẕ"},
-	{"α", "άἀἁἂἃἄἅἆἇὰάᾀᾁᾂᾃᾄᾅᾆᾇᾰᾱᾲᾳᾴᾶᾷ"},
-	{"ε", "έἐἑἒἓἔἕὲέ"},
-	{"η", "ήἠἡἢἣἤἥἦἧὴήᾐᾑᾒᾓᾔᾕᾖᾗῂῃῄῆῇ"},
-	{"ι", "ΐίϊἰἱἲἳἴἵἶἷὶίιῐῑῒΐῖῗ"},
-	{"ο", "όὀὁὂὃὄὅὸό"},
-	{"ρ", "ῤῥ"},
+// lookAlikes maps lowercase letters and signs to what people type for them, where Unicode doesn't take
+// them apart. It takes apart "é" and wide letters, for example.
+var lookAlikes = lookAlikeTable([][2]string{
+	{"ae", "æ"}, {"oe", "œ"}, {"ss", "ß"}, {"th", "þ"},
+	{"d", "đð"}, {"h", "ħ"}, {"i", "ı"}, {"k", "ĸ"}, {"l", "ł"}, {"n", "ŋ"}, {"o", "ø"}, {"t", "ŧ"},
 	{"σ", "ς"},
-	{"υ", "ΰϋύὐὑὒὓὔὕὖὗὺύῠῡῢΰῦῧ"},
-	{"ω", "ώὠὡὢὣὤὥὦὧὼώᾠᾡᾢᾣᾤᾥᾦᾧῲῳῴῶῷ"},
-	{"а", "ӑӓ"},
-	{"г", "ѓ"},
-	{"е", "ѐёӗ"},
-	{"ж", "ӂӝ"},
-	{"з", "ӟ"},
-	{"и", "йѝӣӥ"},
-	{"к", "ќ"},
-	{"о", "ӧ"},
-	{"у", "ўӯӱӳ"},
-	{"ч", "ӵ"},
-	{"ы", "ӹ"},
-	{"э", "ӭ"},
-	{"і", "ї"},
-	{"ә", "ӛ"},
-	{"ө", "ӫ"},
-	{"'", "‘’‛ʼ´`"},
-	{`"`, "“”„"},
-	{"-", "‐‑‒–—―−"},
-	{"...", "…"},
+	{"г", "ґ"},
+	// Final forms of Hebrew letters, and those that Yiddish writes together.
+	{"\u05db", "\u05da"}, {"\u05de", "\u05dd"}, {"\u05e0", "\u05df"}, {"\u05e4", "\u05e3"}, {"\u05e6", "\u05e5"},
+	{"\u05d5\u05d5", "\u05f0"}, {"\u05d5\u05d9", "\u05f1"}, {"\u05d9\u05d9", "\u05f2"},
+	// Arabic letters that keyboards and habits mix up: alef, ta marbuta, and Persian yeh and kaf.
+	{"\u0627", "\u0671"}, {"\u0647", "\u0629"}, {"\u064a", "\u0649\u06cc"}, {"\u0643", "\u06a9"},
+	// Quotes, also geresh and gershayim, and hyphens, also maqaf.
+	{"'", "‘’‛ʼʻ´`′\u05f3"},
+	{`"`, "“”„‟\u05f4"},
+	{"-", "‐‑‒–—―−\u05be"},
 })
 
 // last sorts after every name, for songs without an artist or album.
@@ -89,7 +50,7 @@ var (
 	discFolder = regexp.MustCompile(`(?i)^(?:disc|disk|cd)[\s_.-]*(\d{1,2})$`)
 )
 
-func accentTable(rows [][2]string) map[rune]string {
+func lookAlikeTable(rows [][2]string) map[rune]string {
 	table := make(map[rune]string)
 	for _, row := range rows {
 		for _, r := range row[1] {
@@ -103,42 +64,55 @@ func accentTable(rows [][2]string) map[rune]string {
 // control characters become a space. Characters that change the writing direction go away, because
 // one without its counterpart turns around what the page shows after it. The browser finds the
 // direction of Arabic and Hebrew without them. The byte order mark is what some taggers leave at
-// the start.
+// the start. Accents become part of their letters, because macOS and some programs write them apart.
+// Text that would show nothing is empty.
 func cleanText(s string) string {
 	var b strings.Builder
 	b.Grow(len(s))
-	gap := false
+	gap, visible, before := false, false, ' '
 	for _, r := range strings.ToValidUTF8(s, "\uFFFD") {
 		switch {
-		case unicode.IsControl(r):
+		case unicode.In(r, unicode.Cc, unicode.Zl, unicode.Zp):
 			gap = true
 			continue
 		case r >= 0x202a && r <= 0x202e, r >= 0x2066 && r <= 0x2069, r == 0xfeff:
 			continue
 		}
-		if gap {
+		if gap && before != ' ' && r != ' ' {
 			b.WriteByte(' ')
-			gap = false
 		}
+		gap, before = false, r
+		visible = visible || !unicode.IsSpace(r) && !unicode.Is(unicode.Cf, r)
 		b.WriteRune(r)
 	}
-	return strings.TrimSpace(b.String())
+	if !visible {
+		return ""
+	}
+	return strings.TrimSpace(norm.NFC.String(b.String()))
 }
 
-// fold returns s in lower case, without accents, control characters, and repeated spaces. Two
-// spellings of a name that fold alike count as the same name.
+// ReadableName returns the name of a file or directory to show. Names on old disks can be in another
+// encoding, and there is always something to show.
+func ReadableName(name string) string {
+	return cmp.Or(cleanText(charset.Decode(name)), "?")
+}
+
+// fold returns s in lower case, without accents, vowel points, control characters, and repeated spaces.
+// Two spellings of a name that fold alike count as the same name.
 func fold(s string) string {
+	if isPlain(s) {
+		return strings.ToLower(s)
+	}
 	var b strings.Builder
 	b.Grow(len(s))
 	space := false
-	for _, r := range s {
+	// This sign would become a space with an accent.
+	for _, r := range norm.NFKD.String(strings.ReplaceAll(s, "´", "'")) {
 		if unicode.IsSpace(r) {
 			space = b.Len() > 0
 			continue
 		}
-		// U+0300 to U+036F are the combining accents that macOS writes in file names. Other marks,
-		// such as Hindi vowels, matter.
-		if unicode.IsControl(r) || r >= 0x300 && r <= 0x36f {
+		if isIgnored(r) {
 			continue
 		}
 		if space {
@@ -146,13 +120,40 @@ func fold(s string) string {
 			space = false
 		}
 		r = unicode.ToLower(r)
-		if plain, ok := accents[r]; ok {
+		if plain, ok := lookAlikes[r]; ok {
 			b.WriteString(plain)
 		} else {
 			b.WriteRune(r)
 		}
 	}
-	return b.String()
+	// Puts together what must not be apart, such as Korean syllables.
+	return norm.NFC.String(b.String())
+}
+
+// isPlain reports whether folding only has to change the case, which is quick.
+func isPlain(s string) bool {
+	for i := range len(s) {
+		if c := s[i]; c < ' ' || c >= 0x7f || c == '`' || c == ' ' && (i == 0 || i == len(s)-1 || s[i+1] == ' ') {
+			return false
+		}
+	}
+	return true
+}
+
+// isIgnored reports whether a character makes no difference to a name: control and direction
+// characters, accents, and the vowels that Hebrew and Arabic write only sometimes. Other marks matter,
+// such as Hindi vowels and the Japanese ones that change a letter.
+func isIgnored(r rune) bool {
+	switch {
+	case r < 0x300:
+		return unicode.IsControl(r) || r == 0xad
+	case r <= 0x36f, // Latin, Greek, and Cyrillic accents
+		r >= 0x591 && r <= 0x5bd, r == 0x5bf, r == 0x5c1, r == 0x5c2, r == 0x5c4, r == 0x5c5, r == 0x5c7, // Hebrew
+		r >= 0x610 && r <= 0x61a, r == 0x640, r >= 0x64b && r <= 0x65f, r == 0x670, r >= 0x6d6 && r <= 0x6dc, // Arabic
+		r >= 0xfe00 && r <= 0xfe0f: // Signs that choose between a colorful picture and a plain one.
+		return true
+	}
+	return unicode.Is(unicode.Cf, r)
 }
 
 // sortKey returns the text that puts names in the order people expect: without case, accents,
@@ -177,8 +178,12 @@ func trimPunctuation(s string) string {
 	return strings.TrimLeftFunc(s, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsNumber(r) })
 }
 
+// articles are those that hardly ever begin a name in another language. "Die" and "i" aren't here because
+// of "Die Another Day" and "I Will Survive", and "los" because of "Los Angeles".
+var articles = []string{"the ", "a ", "an ", "il ", "lo ", "la ", "gli ", "le ", "l'", "les ", "der ", "das ", "el "}
+
 func withoutArticle(folded string) string {
-	for _, article := range []string{"the ", "a ", "an "} {
+	for _, article := range articles {
 		if rest, ok := strings.CutPrefix(folded, article); ok && rest != "" {
 			return rest
 		}
@@ -187,7 +192,7 @@ func withoutArticle(folded string) string {
 }
 
 // fileKey orders file and directory names as file managers do, with "2" before "10".
-func fileKey(name string) string { return padNumbers(fold(name)) }
+func fileKey(name string) string { return padNumbers(fold(charset.Decode(name))) }
 
 // padNumbers puts each number's length before it, so that comparing text also compares numbers.
 func padNumbers(s string) string {
@@ -252,13 +257,18 @@ func folderDisc(dir string) int {
 }
 
 // words splits text into the words that search compares. Apostrophes don't split, so that "dont"
-// finds "Don't". Chinese and Japanese don't put spaces between words, so each character counts as
-// one, or only the start of a name would be found.
-func words(s string) []string {
+// finds "Don't", and neither do quotes in Hebrew abbreviations.
+//
+// Some languages don't put spaces between words, or not between all. Their characters count one by one, or
+// only the start of a name would be found. Such a run is one word here, with a space after each character.
+func words(s string) []string { return split(fold(s), "") }
+
+// split is words for folded text. Each apostrophe becomes the given text first.
+func split(folded, apostrophe string) []string {
 	var (
 		out   []string
 		word  strings.Builder
-		alone bool // word is a character that others don't join.
+		alone bool // The last character in word is one that counts by itself.
 	)
 	flush := func() {
 		if word.Len() > 0 {
@@ -266,7 +276,8 @@ func words(s string) []string {
 			word.Reset()
 		}
 	}
-	for _, r := range strings.ReplaceAll(fold(s), "'", "") {
+	text := strings.ReplaceAll(withoutHebrewQuotes(folded), "'", apostrophe)
+	for _, r := range text {
 		switch {
 		case unicode.IsMark(r):
 			word.WriteRune(r)
@@ -274,8 +285,10 @@ func words(s string) []string {
 			flush()
 		default:
 			spaceless := isSpaceless(r)
-			if alone || spaceless {
+			if alone != spaceless {
 				flush()
+			} else if spaceless && word.Len() > 0 {
+				word.WriteByte(' ')
 			}
 			alone = spaceless
 			word.WriteRune(r)
@@ -285,20 +298,43 @@ func words(s string) []string {
 	return out
 }
 
-// isSpaceless reports whether a character is Chinese or Japanese. The last one makes vowels long.
+// withoutHebrewQuotes writes abbreviations in one piece. They have a quote before the last letter.
+func withoutHebrewQuotes(folded string) string {
+	if !strings.Contains(folded, `"`) {
+		return folded
+	}
+	letters := []rune(folded)
+	out := make([]rune, 0, len(letters))
+	for i, r := range letters {
+		if r == '"' && i > 0 && i < len(letters)-1 && isHebrewLetter(letters[i-1]) && isHebrewLetter(letters[i+1]) {
+			continue
+		}
+		out = append(out, r)
+	}
+	return string(out)
+}
+
+func isHebrewLetter(r rune) bool { return r >= 0x5d0 && r <= 0x5ea }
+
+// isSpaceless reports whether a character is from a script without spaces between words, or with so
+// few that people look for parts, as in Korean. The last one makes Japanese vowels long.
 func isSpaceless(r rune) bool {
-	return unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana) || r == 'ー'
+	return r >= 0xe00 && unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Hangul,
+		unicode.Thai, unicode.Lao, unicode.Khmer, unicode.Myanmar) || r == 'ー'
 }
 
 // searchText returns what the search index stores for s. Names such as "AC/DC" and "R.E.M." are
-// also stored in one piece.
+// also stored in one piece, and names such as "L'estate" also in two.
 func searchText(s string) string {
 	var out []string
-	for field := range strings.FieldsSeq(s) {
-		parts := words(field)
+	for field := range strings.FieldsSeq(fold(s)) {
+		parts := split(field, "")
 		out = append(out, parts...)
 		if len(parts) > 1 {
-			out = append(out, strings.Join(parts, ""))
+			out = append(out, strings.ReplaceAll(strings.Join(parts, ""), " ", ""))
+		}
+		if apart := split(field, " "); len(apart) > len(parts) {
+			out = append(out, apart...)
 		}
 	}
 	return strings.Join(out, " ")

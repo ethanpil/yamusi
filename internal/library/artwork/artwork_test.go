@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"hash/crc32"
 	"image"
 	"image/color"
@@ -205,6 +206,22 @@ func TestFolderPictures(t *testing.T) {
 	b.shows(Folder, top, red)
 	b.shows(Folder, artist, green)
 	b.shows(Folder, folderID(artist), red)
+}
+
+func TestCoversWithForeignNames(t *testing.T) {
+	b := newBench(t, nil)
+	greenJPEG := audiotest.JPEG(t, 50, 50, green)
+	for i, picture := range []string{
+		"Copertina.JPG", "\u05e2\u05d8\u05d9\u05e4\u05d4.jpg", "\u041e\u0411\u041b\u041e\u0416\u041a\u0410.jpeg", "car\u00e1tula.jpg", "cara\u0301tula.jpg", "COVER.jpg",
+		"\u05d9\u05dd \u05e9\u05c1\u05e7\u05d8.jpg", // The album's own name, with and without niqqud.
+	} {
+		dir := fmt.Sprintf("%d %% #?\u202e/\u05d9\u05dd \u05e9\u05e7\u05d8", i)
+		track := b.song(dir+"/1.wav", "A", fmt.Sprint("Album ", i), nil)
+		b.image(dir+"/"+picture, greenJPEG)
+		b.image(dir+"/other.jpg", audiotest.JPEG(t, 50, 50, red))
+		b.shows(Album, track.AlbumID, green)
+		b.shows(Folder, track.FolderID, green)
+	}
 }
 
 func TestSizes(t *testing.T) {

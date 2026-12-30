@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ethanpil/yamusi/internal/library/audiotest"
 	"github.com/ethanpil/yamusi/internal/store"
 )
 
@@ -371,5 +372,41 @@ func TestDSD(t *testing.T) {
 	_, data := get(t, item.URL)
 	if got := probeData(t, data); got.Codec != "flac" || got.Rate != "44100" || got.Bits != "24" || math.Abs(got.Duration-2) > 0.1 {
 		t.Errorf("got %+v", got)
+	}
+}
+
+// FFmpeg gives a meaning to some characters in names: "-" at the start, "%d", and "protocol:".
+func TestConvertsFilesWithAnyName(t *testing.T) {
+	made := makeAudio(t, "a.wav", 1)
+	data, err := os.ReadFile(made)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{
+		"-y.wav", "%03d 100%.wav", "concat:a|b.wav", "http:x?y#z&'\"\\.wav", "a\nb\t.wav",
+		"\u05d2\u05dc\u05d9\u05dd \u05e6\u05d4\"\u05dc.wav", "Perche\u0301 \u6d77 \U0001f469\u200d\U0001f680 \u202e.wav",
+		"\xf9\xec\xe5\xed citt\xe0.wav",
+	} {
+		path := filepath.Join(t.TempDir(), name, name)
+		if err := audiotest.TryFile(path, data); err != nil {
+			t.Logf("this file system has no %q: %v", name, err)
+			continue
+		}
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s := newSetup(t)
+		s.lib.tracks["1"] = store.TrackFile{
+			TrackID: "1", Path: path, Size: info.Size(), ModTime: info.ModTime(),
+			Format: "wav", SampleRate: 48_000, BitDepth: 16, Channels: 2, Duration: 1,
+		}
+		if _, got := get(t, s.track(t, "1", 0).URL); !bytes.Equal(got, data) {
+			t.Errorf("%q: the original has %d bytes, want %d", name, len(got), len(data))
+		}
+		item := s.track(t, "1", 500*time.Millisecond) // This needs FFmpeg.
+		if _, got := get(t, item.URL); len(got) == 0 || math.Abs(probeData(t, got).Duration-0.5) > 0.1 {
+			t.Errorf("%q: got %d bytes", name, len(got))
+		}
 	}
 }

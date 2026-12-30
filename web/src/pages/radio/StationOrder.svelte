@@ -1,5 +1,6 @@
 <script lang="ts">
   // Puts the saved stations in another order, with a mouse, finger, or keyboard.
+  import { isolated } from '$lib/bidi';
   import { onDestroy, tick } from 'svelte';
   import { api, call } from '$lib/api/client';
   import type { Station } from '$lib/api/types';
@@ -48,7 +49,7 @@
     if (station?.id !== id || to < 0 || to >= list.length || to === from) return;
     const next = list.toSpliced(from, 1).toSpliced(to, 0, station);
     moved = next;
-    said = `${station.name}: ${to + 1} of ${next.length}`;
+    said = `${isolated(station.name)}: ${to + 1} of ${next.length}`;
     sending++;
     last = last.then(() => send(id, next[to + 1]?.id));
   }
@@ -91,7 +92,7 @@
 
 {#snippet face(station: Station)}
   <span class="lead"><Cover src={station.artUrl} name={station.name} pixels={44} /></span>
-  <strong class="clip">{station.name}</strong>
+  <strong class="clip" dir="auto">{station.name}</strong>
 {/snippet}
 
 <ul
@@ -111,7 +112,7 @@
       {@render face(station)}
       <button
         type="button"
-        aria-label={`Move ${station.name}`}
+        aria-label={`Move ${isolated(station.name)}`}
         title="Drag, or press ↑ or ↓"
         onpointerdown={(event) => pick(event, station, at)}
         onkeydown={(event) => gripKey(event, at)}

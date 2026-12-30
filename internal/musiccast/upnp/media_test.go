@@ -71,6 +71,30 @@ func TestDIDL(t *testing.T) {
 	}
 }
 
+// Receivers must get every script as it is, also through the second round of escaping.
+func TestScriptsReachTheReceiver(t *testing.T) {
+	for _, title := range []string{
+		"Perch\u00e9 \u00e8 cos\u00ec & \"gi\u00e0\"", "\u05e6\u05d4\"\u05dc \u05d1\u05d9\u05ea\u05be\u05e1\u05e4\u05e8", "\u05e9\u05c1\u05b8\u05dc\u05d5\u05b9\u05dd \u200f\u202ex",
+		"\u0623\u063a\u0646\u064a\u0629", "\u6d77 \ud55c \u0e17\u0e35\u0e48", "\U0001f469\u200d\U0001f680 <\u2764\ufe0f>",
+	} {
+		m := Media{URL: "http://192.0.2.1/x", MIME: "audio/flac", Title: title, Artist: title, Album: title}
+		request := action{name: "SetAVTransportURI", args: []argument{{"CurrentURIMetaData", m.didl()}}}
+		var envelope struct {
+			Meta string `xml:"Body>SetAVTransportURI>CurrentURIMetaData"`
+		}
+		if err := xml.Unmarshal([]byte(request.envelope("service")), &envelope); err != nil {
+			t.Fatal(err)
+		}
+		var got didlXML
+		if err := xml.Unmarshal([]byte(envelope.Meta), &got); err != nil {
+			t.Fatal(err)
+		}
+		if got.Item.Title != title || text(got.Item.Artist) != title || text(got.Item.Album) != title {
+			t.Errorf("got %+v, want %q", got.Item, title)
+		}
+	}
+}
+
 func TestDIDLWithoutDetails(t *testing.T) {
 	m := Media{URL: "http://192.0.2.1/radio", MIME: "audio/mpeg", Title: "Jazz\x00 FM\xff"}
 	item := readDIDL(t, m).Item

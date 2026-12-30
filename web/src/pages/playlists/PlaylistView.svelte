@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isolated } from '$lib/bidi';
   import { untrack } from 'svelte';
   import { actions } from '$lib/actions.svelte';
   import { api, call } from '$lib/api/client';
@@ -91,14 +92,14 @@
 
   async function destroy({ name }: Playlist) {
     const answer = await questions.ask({
-      title: `Delete ${name}?`,
+      title: `Delete ${isolated(name)}?`,
       body: "The songs stay in your library. This can't be undone.",
       options: [{ id: 'delete', label: 'Delete playlist' }],
     });
     if (!answer) return;
     const done = await send(() => call(api.DELETE('/api/v1/playlists/{id}', { params })));
     if (!done) return;
-    toasts.show(`${name} deleted`);
+    toasts.show(`${isolated(name)} deleted`);
     router.go('/playlists', { replace: true });
   }
 
@@ -139,7 +140,7 @@
         {#if playlist.trackCount}
           <PlayButtons item={{ kind: 'playlist', id, title: playlist.name }} more={more(playlist)} />
         {:else}
-          <Menu label={`More for ${playlist.name}`} items={more(playlist)} />
+          <Menu label={`More for ${isolated(playlist.name)}`} items={more(playlist)} />
         {/if}
       {/snippet}
     </PageHeader>
