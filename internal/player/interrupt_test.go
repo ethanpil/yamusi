@@ -666,10 +666,9 @@ func TestReserveInARow(t *testing.T) {
 	var second said
 	var running sync.WaitGroup
 	running.Go(func() { second = l.interrupt(l.interruption(60*time.Second, "a.main")) })
-	time.Sleep(50 * time.Millisecond) // By now, it waits.
-	_, free := l.reserve(time.Now(), "a.main")
 	l.wantDone(first, true)
-	running.Wait() // It was next, so the schedule comes after it.
+	running.Wait() // Right after the first ends, a schedule could also win, and the second would wait for it.
+	_, free := l.reserve(time.Now(), "a.main")
 	l.wantDone(second, true)
 	third := make(chan said, 1)
 	running.Go(func() { third <- l.interrupt(l.interruption(60*time.Second, "a.main")) })
