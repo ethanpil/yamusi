@@ -1,31 +1,31 @@
-import type { QueueRow } from './queueList.svelte';
 import type { Shift } from './order';
+import type { SongEntry } from './movable.svelte';
 
 /** How close to the edge of the page a drag makes it scroll, and how fast at most. */
 const edge = 72;
 const pixelsPerSecond = 1400;
 
-export interface Drag extends Shift {
-  row: QueueRow;
+export interface Drag<Row = SongEntry> extends Shift {
+  row: Row;
   /** Where the floating row is on the screen. */
   left: number;
   top: number;
   width: number;
 }
 
-interface Options {
+interface Options<Row> {
   rowHeight: number;
   /** How many rows there are. */
   total: () => number;
   /** Runs when the person drops the row in another place. */
-  ondrop: (drag: Drag) => void;
+  ondrop: (drag: Drag<Row>) => void;
 }
 
 /** Drags a row of a list whose rows come and go while it scrolls, with a mouse, pen, or finger. */
-export class Dragging {
-  now = $state.raw<Drag | null>(null);
+export class Dragging<Row = SongEntry> {
+  now = $state.raw<Drag<Row> | null>(null);
 
-  #options: Options;
+  #options: Options<Row>;
   #box: HTMLElement | null = null;
   #page: HTMLElement | null = null;
   #pointer = 0;
@@ -37,12 +37,12 @@ export class Dragging {
   #frame = 0;
   #last = 0;
 
-  constructor(options: Options) {
+  constructor(options: Options<Row>) {
     this.#options = options;
   }
 
   /** Picks up the row at this place. The box must stay on the page while its rows come and go. */
-  start(event: PointerEvent, box: HTMLElement, element: HTMLElement, row: QueueRow, index: number) {
+  start(event: PointerEvent, box: HTMLElement, element: HTMLElement, row: Row, index: number) {
     if (this.now || event.button !== 0) return;
     const page = box.closest('main');
     if (!page) return;

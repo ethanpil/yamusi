@@ -36,12 +36,18 @@
 
   h2 {
     padding: 22px 22px 0;
+    overflow-wrap: anywhere; /* Names can be one long word. */
   }
 
   .body {
     min-height: 0;
     padding: 10px 22px 12px;
     overflow-y: auto;
+  }
+
+  /* The dialog would cut it off outside. */
+  .body:focus-visible {
+    outline-offset: -3px;
   }
 
   .body:last-child {

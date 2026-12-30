@@ -27,6 +27,8 @@ class Now {
     if (this.starting) return 'Starting…';
     if (this.problem) return this.problem;
     if (this.#offer) return this.#offer.reason;
+    // Some stations take many seconds, and some never answer.
+    if (player.stream?.state === 'loading' && this.item?.kind === 'station') return 'Connecting…';
     if (this.item) return detailOf(this.item);
     return player.streams.map((stream) => titleOf(stream.now)).join(' · ');
   });

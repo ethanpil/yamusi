@@ -43,8 +43,8 @@ type Zone struct {
 	Input          string   `json:"input" doc:"Input ID the zone is on now"`
 	Inputs         []Input  `json:"inputs"`
 	Features       []string `json:"features"`
-	// SoundVersion changes with the values that the sound route returns.
-	SoundVersion int64 `json:"soundVersion" doc:"Changes when the zone's sound settings do, so clients know when to fetch them again"`
+	// SoundVersion changes with the values that the sound route returns. It is 0 if there are none.
+	SoundVersion int64 `json:"soundVersion" doc:"Changes when the zone's sound settings do, so clients know when to fetch them again. 0 if it has none"`
 	// StreamID names the stream the zone hears, or is empty.
 	StreamID string `json:"streamId,omitempty"`
 	// SleepAt is when the sleep timer turns the zone off.

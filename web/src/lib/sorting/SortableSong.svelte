@@ -1,57 +1,51 @@
 <script lang="ts">
-  // A song in the queue, with a handle to drag it.
+  // A song with a handle to drag it. SortableSongs decides what happens.
+  import type { Track } from '$lib/api/types';
   import { glyphs } from '$lib/ui/glyphs';
   import Icon from '$lib/ui/Icon.svelte';
   import IconButton from '$lib/ui/IconButton.svelte';
   import type { MenuItem } from '$lib/ui/Menu.svelte';
   import SongRow from '$lib/ui/SongRow.svelte';
-  import type { QueueRow } from './queueList.svelte';
 
   interface Props {
     /** Undefined while it loads. */
-    row: QueueRow | undefined;
+    track: Track | undefined;
     at: number;
-    current: boolean;
+    /** The ID of the text that explains the handle. */
+    hint: string;
+    detail?: string;
+    menu: MenuItem[];
+    /** The song that a queue plays. Undefined outside of queues. */
+    current?: boolean;
     /** It's above the current song. */
     played: boolean;
-    last: boolean;
     /** How many pixels it makes room for the song that someone drags. */
     offset: number;
     /** Someone drags it, so its place is empty. */
     lifted: boolean;
     onplay: () => void;
-    onmove: (to: number) => void;
-    /** Puts it after the current song. */
-    onnext: () => void;
     onremove: () => void;
     ongrip: (event: PointerEvent) => void;
     onkey: (event: KeyboardEvent) => void;
   }
 
   let {
-    row,
+    track,
     at,
+    hint,
+    detail,
+    menu,
     current,
     played,
-    last,
     offset,
     lifted,
     onplay,
-    onmove,
-    onnext,
     onremove,
     ongrip,
     onkey,
   }: Props = $props();
 
-  const title = $derived(row?.track.title ?? '');
-  const items: MenuItem[] = $derived([
-    ...(current ? [] : [{ label: 'Play next', run: onnext }]),
-    { label: 'Move up', run: () => onmove(at - 1), disabled: at === 0 },
-    { label: 'Move down', run: () => onmove(at + 1), disabled: last },
-    // The current song can only be skipped.
-    ...(current ? [] : [{ label: 'Remove from queue', run: onremove }]),
-  ]);
+  const title = $derived(track?.title ?? '');
 </script>
 
 <div
@@ -59,8 +53,8 @@
   data-row={at}
   style:transform={offset ? `translateY(${offset}px)` : null}
 >
-  <div class="song"><SongRow track={row?.track} {current} {onplay} first={items} /></div>
-  {#if row}
+  <div class="song"><SongRow {track} {detail} {current} {onplay} first={menu} /></div>
+  {#if track}
     <span class={['remove', { hidden: current }]}>
       <IconButton
         label={`Remove ${title}`}
@@ -75,7 +69,7 @@
       class="grip"
       data-grip
       aria-label={`Move ${title}`}
-      aria-describedby="queue-grip"
+      aria-describedby={hint}
       title="Drag, or press ↑ or ↓"
       onpointerdown={ongrip}
       onkeydown={onkey}

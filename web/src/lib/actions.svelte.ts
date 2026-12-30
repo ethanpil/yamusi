@@ -21,6 +21,7 @@ import { house, titleOf } from './house.svelte';
 import { latest } from './latest';
 import { live } from './live.svelte';
 import { player } from './player.svelte';
+import { tuning } from './player/tuner';
 import { questions } from './questions.svelte';
 import { selection } from './selection.svelte';
 import { toasts } from './toasts.svelte';
@@ -31,12 +32,16 @@ const undoMs = 30_000;
 /** Something to play, with the name that questions and messages use. */
 export interface Playable extends PlayItem {
   title: string;
+  /** The receiver that has it, such as for a preset. If no zone is selected, only its zones are offered. */
+  receiverId?: string;
 }
 
 /** What a song belongs to on the page where someone taps it. The rest of it plays afterward. */
 export type Context = Pick<PlayItem, 'kind' | 'id'>;
 
-type Command = 'pause' | 'resume' | 'next' | 'previous' | 'seek' | 'jump';
+type Command = 'pause' | 'resume' | 'next' | 'previous' | 'seek' | 'jump' | 'shuffle' | 'repeat';
+
+export type TunerStep = 'up' | 'down' | 'search_up' | 'search_down' | 'stop';
 
 interface Told {
   /** What happened, such as "Kitchen stopped". Empty to say nothing. */
@@ -64,9 +69,10 @@ class Actions {
    * Plays something in the selected zones, or asks where if none is selected. "next" and "end" add
    * songs to the queue there.
    */
-  async play({ title, ...item }: Playable, mode: PlayMode = 'replace'): Promise<boolean> {
+  async play({ title, receiverId, ...item }: Playable, mode: PlayMode = 'replace'): Promise<boolean> {
     const before = selection.ids;
-    const zoneIds = selection.musicIds.length ? selection.musicIds : await chooser.ask(title);
+    const among = receiverId ? reach(receiverId) : null;
+    const zoneIds = selection.musicIds.length ? selection.musicIds : await chooser.ask(title, among);
     if (!zoneIds?.length) return false;
     selection.set(zoneIds);
     const starting = { title, zoneIds };
@@ -75,7 +81,9 @@ class Actions {
     try {
       return await this.#act(
         (ids, resolve) =>
-          call(api.POST('/api/v1/play', { body: { zoneIds: ids, item, mode, resolve } })),
+          item.kind === 'tuner'
+            ? tuneTo(item.id, ids, resolve)
+            : call(api.POST('/api/v1/play', { body: { zoneIds: ids, item, mode, resolve } })),
         zoneIds,
         // Adding to a queue where nothing plays starts it, and only that can be undone.
         (ids, outcome) => ({
@@ -156,6 +164,18 @@ class Actions {
       selection.ids,
       null,
       null,
+    );
+  }
+
+  /**
+   * Moves the tuner that plays in the selected zones to another frequency. For a certain station, play
+   * an item of the kind tuner.
+   */
+  async tune(stream: Stream, step: TunerStep): Promise<boolean> {
+    // The stream of what a receiver plays by itself is named after the receiver.
+    const params = { path: { id: stream.id.split('.')[0] ?? '' } };
+    return this.#edit(stream, (body) =>
+      call(api.POST('/api/v1/receivers/{id}/tuner/tune', { params, body: { ...body, step } })),
     );
   }
 
@@ -294,7 +314,7 @@ class Actions {
     return done;
   }
 
-  /** Sends a change of the queue for the selected zones that hear it. */
+  /** Sends a change of the queue or the tuner for the selected zones that hear it. */
   async #edit(
     stream: Stream,
     send: (body: { zoneIds: string[]; resolve?: string }, path: { id: string }) => Promise<unknown>,
@@ -381,6 +401,15 @@ class Actions {
 function reach(receiverId: string): string[] {
   const zones = house.receiver(receiverId)?.zones ?? [];
   return zones.filter((zone) => zone.music).map((zone) => zone.id);
+}
+
+/** Zones that hear the tuner already keep hearing it together, also those that only follow its receiver. */
+function tuneTo(item: string, zoneIds: string[], resolve?: string): Promise<Outcome> {
+  const { receiverId, ...to } = tuning(item);
+  const params = { path: { id: receiverId } };
+  return call(
+    api.POST('/api/v1/receivers/{id}/tuner/tune', { params, body: { zoneIds, ...to, resolve } }),
+  );
 }
 
 function isPlaying(title: string, zoneIds: string[]): string {

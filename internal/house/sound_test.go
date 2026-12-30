@@ -56,6 +56,11 @@ func TestSoundFollowsTheReport(t *testing.T) {
 		if got := strings.Join(ids, " "); got != want {
 			t.Errorf("%s has %q, want %q", zone, got, want)
 		}
+		z, err := l.Zone(l.id(zone))
+		must(t, err)
+		if (z.SoundVersion == 0) != (want == "") {
+			t.Errorf("%s has the sound version %d with the settings %q", zone, z.SoundVersion, want)
+		}
 	}
 	program := l.control("a.main", "sound_program")
 	if program.Kind != model.SoundChoice || len(program.Options) != 27 || program.Options[6].Name != "Village Vanguard" {

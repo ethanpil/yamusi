@@ -104,6 +104,15 @@ describe('play', () => {
     expect(selection.ids).toEqual(['b.main']);
   });
 
+  it('tunes through the receiver, which keeps the zones together', async () => {
+    const tune = vi.fn((_body: unknown) => done());
+    fakeServer({ 'POST /api/v1/receivers/a/tuner/tune': tune });
+    selection.pick(['a.main']);
+    await actions.play({ kind: 'tuner', id: 'a:fm:93900', title: 'FM 93.90 MHz' });
+    expect(tune.mock.calls[0]?.[0]).toEqual({ zoneIds: ['a.main'], band: 'fm', frequency: 93900 });
+    expect(texts()).toEqual(['FM 93.90 MHz is playing in Living room']);
+  });
+
   it('says which zones failed or are late, and names the others', async () => {
     fakeServer({
       'POST /api/v1/play': () =>

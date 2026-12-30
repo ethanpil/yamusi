@@ -13,8 +13,8 @@
     detail?: string;
     /** The page above this one. */
     back?: { label: string; href: string };
-    /** Shows a large cover, for an album or an artist. */
-    cover?: { src?: string; round?: boolean };
+    /** Shows a large cover, for an album, artist, or playlist. */
+    cover?: { src?: string | string[]; round?: boolean };
     /** A line under the title, such as links to the artist. */
     byline?: Snippet;
     /** Buttons, such as Play. */

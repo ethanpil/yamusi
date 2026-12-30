@@ -5,6 +5,7 @@
   import { house, sameZones, type Entry } from '$lib/house.svelte';
   import { selection as shared, type Selection } from '$lib/selection.svelte';
   import { router } from '$lib/router.svelte';
+  import SoundSheet from '$lib/sound/SoundSheet.svelte';
   import Button from '$lib/ui/Button.svelte';
   import EmptyState from '$lib/ui/EmptyState.svelte';
   import EntryDialog from './EntryDialog.svelte';
@@ -39,6 +40,7 @@
       : house.receiverEntries,
   );
   let editing = $state.raw<{ entry?: Entry; zoneIds?: string[] } | null>(null);
+  let sounding = $state('');
   const edit = (entry: Entry) => (choosing ? undefined : () => (editing = { entry }));
 </script>
 
@@ -64,7 +66,14 @@
         <EntryRow {entry} {selection} onedit={edit(entry)} />
         <ul class="zones" aria-label={entry.name}>
           {#each zones.filter((zone) => (!choosing || zone.music) && offers(zone.id)) as zone (zone.id)}
-            <li><ZoneRow {zone} {selection} volume={!choosing} /></li>
+            <li>
+              <ZoneRow
+                {zone}
+                {selection}
+                volume={!choosing}
+                onsound={choosing ? undefined : () => (sounding = zone.id)}
+              />
+            </li>
           {/each}
         </ul>
       </li>
@@ -88,6 +97,9 @@
   {/if}
 </div>
 
+{#if sounding}
+  <SoundSheet zoneIds={[sounding]} onclose={() => (sounding = '')} />
+{/if}
 {#if editing}
   <EntryDialog {...editing} onclose={() => (editing = null)} />
 {/if}

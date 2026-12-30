@@ -9,6 +9,8 @@ import Search from './Search.svelte';
 const answer = (...titles: string[]) => ({
   artists: [],
   albums: [],
+  playlists: [],
+  stations: [],
   tracks: titles.map((title, i) => ({ id: `${i}`, title, artist: 'Ann', album: 'X', duration: 9 })),
 });
 

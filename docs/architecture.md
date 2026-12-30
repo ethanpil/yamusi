@@ -139,8 +139,21 @@ Everything is in `web/src`. Pages only use what `lib` offers:
   single things.
 - **Follow `changed` with `live.onChanged`.** The server doesn't repeat what a tab missed while it was hidden or
   offline, so the handler also runs after a gap.
-- **The queue page** (`pages/queue`) shows a move before the server confirms it. `QueueList` applies its own
-  moves to pages that don't have them yet, going by the queue's version, so rows never jump back.
+- **Songs that people put in order** (`lib/sorting`) are in the queue and in playlists. A move shows before the
+  server confirms it. `MovableList` applies its own moves to pages that don't have them yet, so rows never jump
+  back. The queue goes by its version. Playlists have none, so `EntryList` loads again only after its moves are done.
+- **`playlists` puts songs into playlists.** Menus only call `playlists.add`. `PickerDialog` asks for the rest.
+- **Stations** (`lib/stations.ts`) are saved ones or found ones. Both play through `actions.play`.
+- **The tuner** plays through `POST /receivers/{id}/tuner/tune` and not `/play`, because zones that hear it already
+  must stay together. `actions.play` does that for items of the kind `tuner`. The Tuner page can show another
+  receiver's tuner, when a selected zone follows that receiver.
+- **Station search** asks servers that can be slow, so an old answer goes away after a moment instead of looking like
+  the new one.
+- **Inputs and presets** are both in `InputGrid`, so every source is in one place.
+- **Sound** has no list of settings in the app. `SoundControls` shows what the server lists, and loads it again when
+  the zone's `soundVersion` changes. 0 means that the zone has none.
+- **Menus keep the entries that they opened with,** because another song can take the row meanwhile. An entry
+  must hold the song that it works on, and not read a prop when it runs.
 - **Letters:** `LongList` adds letters to jump to. They come from `GET /library/letters`, because the app
   knows only the pages that it loaded.
 - **Pages** are registered in `pages/index.ts`, with the navigation.
@@ -189,7 +202,8 @@ need different IP addresses, so `simulate` uses 127.0.0.1 and 127.0.0.2 on Linux
 
 `make e2e` runs `web/e2e/run.js`: the built program, simulated receivers, a tiny generated library, and a real
 browser, on free ports. It needs an installed Playwright and is skipped without one. Its steps build on each
-other.
+other. `web/e2e/station.js` is a radio station that needs no internet. It uses the computer's network address, because
+yamusi refuses loopback, and its steps are left out on a computer without one.
 
 `scripts/demo-music DIRECTORY` creates 40 made-up albums in many formats, for hand testing and
 screenshots. It takes about a minute.

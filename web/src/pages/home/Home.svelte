@@ -2,6 +2,7 @@
   import { api, call } from '$lib/api/client';
   import { facts } from '$lib/format';
   import Notices from '$lib/player/Notices.svelte';
+  import { newest } from '$lib/playlists.svelte';
   import { resource } from '$lib/resource.svelte';
   import Button from '$lib/ui/Button.svelte';
   import EmptyState from '$lib/ui/EmptyState.svelte';
@@ -11,6 +12,7 @@
   import { allSongs, favorites, shuffle } from '../library/collections';
   import LibraryEmpty from '../library/LibraryEmpty.svelte';
   import Shelf from '../library/Shelf.svelte';
+  import PlaylistCard from '../playlists/PlaylistCard.svelte';
 
   const query = (limit: number) => ({ params: { query: { limit } } });
   const recent = resource(() => call(api.GET('/api/v1/library/recent', query(20))));
@@ -19,6 +21,18 @@
     () => call(api.GET('/api/v1/library/favorites', query(6))),
     ['library', 'favorites'],
   );
+  const all = resource(() => call(api.GET('/api/v1/playlists')), ['playlists', 'library']);
+
+  const maxCards = 20;
+  /** The automatic ones that this page doesn't show already. */
+  const heard = ['recently-played', 'most-played'];
+  const lists = $derived.by(() => {
+    const items = all.data?.items.filter((playlist) => playlist.trackCount) ?? [];
+    return [
+      ...items.filter((playlist) => heard.includes(playlist.id)),
+      ...items.filter((playlist) => !playlist.automatic).sort(newest),
+    ].slice(0, maxCards);
+  });
 </script>
 
 {#snippet buttons()}
@@ -36,6 +50,11 @@
     {#each recent.data.items as album (album.id)}<li><AlbumCard {album} /></li>{/each}
   </Shelf>
 {/if}
+{#if lists.length}
+  <Shelf title="Playlists" href="/playlists">
+    {#each lists as playlist (playlist.id)}<li><PlaylistCard {playlist} /></li>{/each}
+  </Shelf>
+{/if}
 {#if songs.data?.total === 0}
   <LibraryEmpty />
 {:else if songs.problem && !songs.data}
@@ -44,7 +63,7 @@
   </EmptyState>
 {/if}
 {#if loved.data?.items.length}
-  <h2><a href="/favorites">Favorites</a></h2>
+  <h2><a href="/playlists/favorites">Favorites</a></h2>
   <ul aria-label="Favorites">
     {#each loved.data.items as track (track.id)}
       <li><SongRow {track} detail={facts(track.artist, track.album)} context={favorites} /></li>

@@ -16,6 +16,8 @@
   let { large = false, short = false }: Props = $props();
 
   const canSkip = $derived(player.streams.some((stream) => stream.canSkip));
+  // A tuner has no songs, but receivers go through its presets.
+  const what = $derived(player.stream?.tuner ? ' preset' : '');
   const canPause = $derived(player.streams.some((stream) => stream.canPause));
   // Inputs such as HDMI can't pause, only stop.
   const main = $derived(
@@ -31,7 +33,7 @@
 <div class={['transport', { large }]}>
   {#if !short}
     <IconButton
-      label="Previous"
+      label={`Previous${what}`}
       icon={solids.previous}
       solid
       size={large ? 28 : 22}
@@ -50,7 +52,7 @@
     />
   </span>
   <IconButton
-    label="Next"
+    label={`Next${what}`}
     icon={solids.next}
     solid
     size={large ? 28 : 22}

@@ -1,7 +1,6 @@
 import type { Component } from 'svelte';
 import { match, type Params } from '$lib/router.svelte';
 import type { NavItem } from '$lib/ui/Shell.svelte';
-import Favorites from './favorites/Favorites.svelte';
 import Home from './home/Home.svelte';
 import Inputs from './inputs/Inputs.svelte';
 import Album from './library/Album.svelte';
@@ -13,7 +12,12 @@ import Folders from './library/Folders.svelte';
 import Genre from './library/Genre.svelte';
 import Genres from './library/Genres.svelte';
 import Songs from './library/Songs.svelte';
+import Playlist from './playlists/Playlist.svelte';
+import Playlists from './playlists/Playlists.svelte';
 import Queue from './queue/Queue.svelte';
+import FindStations from './radio/FindStations.svelte';
+import Stations from './radio/Stations.svelte';
+import Tuner from './radio/Tuner.svelte';
 import Search from './search/Search.svelte';
 import Groups from './settings/Groups.svelte';
 import MusicFolders from './settings/MusicFolders.svelte';
@@ -47,9 +51,13 @@ export const pages: Page[] = [
   { path: '/artists/:id', component: Artist },
   { path: '/genres/:id', component: Genre },
   { path: '/folders/:id', component: Folder },
+  { path: '/radio', component: Stations },
+  { path: '/radio/search', component: FindStations },
+  { path: '/radio/tuner', component: Tuner },
   { path: '/inputs', component: Inputs },
   { path: '/search', component: Search },
-  { path: '/favorites', component: Favorites },
+  { path: '/playlists', component: Playlists },
+  { path: '/playlists/:id', component: Playlist },
   { path: '/queue', component: Queue },
   { path: '/settings', component: Settings },
   { path: '/settings/receivers', component: Receivers },
@@ -61,18 +69,22 @@ export const pages: Page[] = [
 ];
 
 /** Addresses that lead to another page. */
-export const redirects: Record<string, string> = { '/library': '/library/albums' };
+export const redirects: Record<string, string> = {
+  '/library': '/library/albums',
+  '/favorites': '/playlists/favorites',
+};
 
 /**
- * The navigation. Playlists and Radio go after Library, and Schedules, Scenes, and Announcements
- * after Queue, with more: true.
+ * The navigation. Favorites is one of the playlists. Schedules, Scenes, and Announcements go after Queue,
+ * with more: true. Phones have Inputs in the player, too.
  */
 export const nav: NavItem[] = [
   { label: 'Home', href: '/' },
   { label: 'Library', href: '/library', also: ['/albums', '/artists', '/genres', '/folders'] },
-  { label: 'Inputs', href: '/inputs' },
+  { label: 'Playlists', href: '/playlists' },
+  { label: 'Radio', href: '/radio' },
+  { label: 'Inputs', href: '/inputs', more: true },
   { label: 'Search', href: '/search' },
-  { label: 'Favorites', href: '/favorites', more: true },
   { label: 'Queue', href: '/queue', more: true },
   { label: 'Settings', href: '/settings', more: true },
 ];

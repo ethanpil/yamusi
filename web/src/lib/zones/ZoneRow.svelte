@@ -11,9 +11,11 @@
     selection: Selection;
     /** Shows the volume while the zone is selected. */
     volume: boolean;
+    /** Opens the sound settings. */
+    onsound?: () => void;
   }
 
-  let { zone, selection, volume }: Props = $props();
+  let { zone, selection, volume, onsound }: Props = $props();
   const on = $derived(selection.has(zone.id));
   const says = $derived(house.says(zone));
   let name = $state<HTMLButtonElement>();
@@ -40,6 +42,17 @@
         {#each says as part (part)}<span class="clip">{part}</span>{/each}
       </span>
     </button>
+    {#if on && onsound && zone.soundVersion}
+      <button
+        type="button"
+        class="more sound arriving"
+        aria-label={`Sound in ${house.name(zone.id)}`}
+        title="Sound"
+        onclick={onsound}
+      >
+        <Icon d={glyphs.sound} size={22} stroke={2.2} />
+      </button>
+    {/if}
     {#if selection.canToggle(zone.id)}
       <button
         type="button"
@@ -126,6 +139,10 @@
     width: 52px;
     height: 52px;
     padding: 0;
+  }
+
+  .sound {
+    width: var(--tap);
   }
 
   @media (hover: hover) {

@@ -15,6 +15,10 @@
   interface Props {
     /** Names the button and the menu, such as "More for Paper Moons". */
     label: string;
+    /**
+     * While the menu is open, it keeps those that it opened with, because the row around it can get
+     * another song. So run must hold what it works on, and not read a prop when it's called.
+     */
     items: MenuItem[];
     icon?: string;
   }
@@ -22,14 +26,15 @@
   let { label, items, icon = glyphs.more }: Props = $props();
 
   const gap = 4;
-  let open = $state(false);
+  let opened = $state.raw<{ label: string; items: MenuItem[] } | null>(null);
+  const open = $derived(opened !== null);
   let button = $state<HTMLButtonElement>();
   let layer = $state<HTMLDivElement>();
   let list = $state<HTMLDivElement>();
   const id = $props.id();
 
   async function show(focus: 'first' | 'last' = 'first') {
-    open = true;
+    opened = { label, items };
     await tick();
     layer?.showPopover?.(); // Browsers without it show it anyway.
     place();
@@ -38,7 +43,7 @@
 
   function hide() {
     if (!open) return;
-    open = false;
+    opened = null;
     button?.focus({ preventScroll: true });
   }
 
@@ -112,7 +117,7 @@
   onclick={() => (open ? hide() : show())}
   onkeydown={buttonKey}
 />
-{#if open}
+{#if opened}
   <!-- The layer catches presses outside the menu, so that they don't press what is behind it. -->
   <div
     bind:this={layer}
@@ -121,8 +126,8 @@
     role="presentation"
     onclick={(event) => event.target === layer && hide()}
   >
-    <div {id} class="menu" role="menu" tabindex="-1" aria-label={label} bind:this={list} onkeydown={menuKey}>
-      {#each items as item (item.label)}
+    <div {id} class="menu" role="menu" tabindex="-1" aria-label={opened.label} bind:this={list} onkeydown={menuKey}>
+      {#each opened.items as item (item.label)}
         <button
           type="button"
           role="menuitem"

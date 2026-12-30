@@ -1,16 +1,17 @@
 <script lang="ts">
-  // The inputs that the selected zones can play, or all of them if none is selected.
+  // The inputs and presets that the selected zones can play, or all of them if none is selected.
   import { actions } from '$lib/actions.svelte';
   import type { Input, Receiver } from '$lib/api/types';
   import { house } from '$lib/house.svelte';
   import { selection } from '$lib/selection.svelte';
   import EmptyState from '$lib/ui/EmptyState.svelte';
-  import { glyphs } from '$lib/ui/glyphs';
-  import Icon from '$lib/ui/Icon.svelte';
   import { inputIcon } from './inputs';
+  import Presets from './Presets.svelte';
+  import Tile from './Tile.svelte';
+  import Tiles from './Tiles.svelte';
 
   interface Props {
-    /** Runs when an input was chosen. */
+    /** Runs when something was chosen. */
     onplay?: () => void;
   }
 
@@ -23,6 +24,14 @@
     house.receivers
       .map((receiver) => ({ receiver, inputs: inputsOf(receiver) }))
       .filter(({ inputs }) => inputs.length),
+  );
+
+  /** A receiver that would have inputs here if it answered. */
+  const offline = $derived(
+    house.receivers.find(
+      ({ online, zones }) =>
+        !online && (!selection.ids.length || zones.some((zone) => selection.has(zone.id))),
+    ),
   );
 
   /** What at least one of the zones can play. Sockets come first, then what comes by network. */
@@ -50,75 +59,38 @@
 
 {#each receivers as { receiver, inputs } (receiver.id)}
   <section aria-label={receiver.name}>
-    {#if receivers.length > 1}<h2>{receiver.name}</h2>{/if}
-    <ul>
+    <h2 class={{ 'visually-hidden': receivers.length < 2 }}>{receiver.name}</h2>
+    <Tiles label="Inputs">
       {#each inputs as input (input.id)}
-        {const on = $derived(isOn(receiver, input))}
         <li>
-          <button type="button" class={{ on }} aria-pressed={on} onclick={() => play(receiver, input)}>
-            <Icon d={inputIcon(input)} size={24} />
-            <span>{input.name}</span>
-            {#if on}<Icon d={glyphs.check} size={20} stroke={2.4} />{/if}
-          </button>
+          <Tile
+            icon={inputIcon(input)}
+            title={input.name}
+            on={isOn(receiver, input)}
+            onclick={() => play(receiver, input)}
+          />
         </li>
       {/each}
-    </ul>
+    </Tiles>
+    <Presets
+      receiverId={receiver.id}
+      tuner={inputs.some((input) => input.id === 'tuner')}
+      network={inputs.some((input) => input.network)}
+      {onplay}
+    />
   </section>
 {:else}
-  <EmptyState text="No inputs here" />
+  {#if house.loaded}
+    <EmptyState text={offline ? `${offline.name} is offline` : 'No inputs here'} />
+  {/if}
 {/each}
 
 <style>
   section + section {
-    margin-top: 24px;
+    margin-top: 28px;
   }
 
   h2 {
     margin-bottom: 10px;
-  }
-
-  ul {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-    gap: 8px;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-
-  button {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    width: 100%;
-    min-height: 56px;
-    padding: 6px 12px;
-    border: 0;
-    border-radius: var(--radius);
-    background: var(--card);
-    font-weight: var(--bold);
-    text-align: left;
-  }
-
-  @media (hover: hover) {
-    button:hover {
-      background: var(--raised);
-    }
-  }
-
-  button :global(svg) {
-    flex: none;
-  }
-
-  span {
-    flex: 1;
-    min-width: 0;
-    overflow-wrap: anywhere;
-  }
-
-  .on,
-  .on:hover {
-    background: var(--accent);
-    color: var(--on-accent);
   }
 </style>

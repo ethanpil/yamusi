@@ -5,38 +5,46 @@
   import { glyphs } from '$lib/ui/glyphs';
   import IconButton from '$lib/ui/IconButton.svelte';
 
-  type Queue = NonNullable<Stream['queue']>;
-
   interface Props {
     kind: 'shuffle' | 'repeat';
+    /** With a queue, or with the mode that the receiver reports for its own sources. */
     stream: Stream;
-    queue: Queue;
+    /** The queue, if it isn't the stream's. */
+    queue?: Stream['queue'];
   }
 
-  let { kind, stream, queue }: Props = $props();
+  let { kind, stream, queue = stream.queue }: Props = $props();
 
   const after = { off: 'all', all: 'one', one: 'off' } as const;
   const names = { off: 'Repeat', all: 'Repeat all', one: 'Repeat one' } as const;
+  const repeat = $derived(queue?.repeat ?? (stream.repeat === 'one' || stream.repeat === 'all' ? stream.repeat : 'off'));
+  // Receivers have more words for shuffle than on, such as "songs".
+  const shuffle = $derived(queue?.shuffle ?? (stream.shuffle ?? 'off') !== 'off');
+  /** Whether there is something to change. */
+  const useful = $derived(!!queue || stream[kind] !== undefined);
+
   const button = $derived(
     kind === 'shuffle'
-      ? {
-          on: queue.shuffle,
-          label: 'Shuffle',
-          icon: glyphs.shuffle,
-          run: () => actions.order(stream, { shuffle: !queue.shuffle }),
-        }
+      ? { on: shuffle, label: 'Shuffle', icon: glyphs.shuffle }
       : {
-          on: queue.repeat !== 'off',
-          label: names[queue.repeat],
-          icon: queue.repeat === 'one' ? glyphs.repeatOne : glyphs.repeat,
-          run: () => actions.order(stream, { repeat: after[queue.repeat] }),
+          on: repeat !== 'off',
+          label: names[repeat],
+          icon: repeat === 'one' ? glyphs.repeatOne : glyphs.repeat,
         },
   );
+
+  function run() {
+    // Receivers only know how to go on to the next mode.
+    if (!queue) void actions.control(kind);
+    else void actions.order(stream, kind === 'shuffle' ? { shuffle: !shuffle } : { repeat: after[repeat] });
+  }
 </script>
 
-<span class={{ on: button.on }}>
-  <IconButton label={button.label} aria-pressed={button.on} icon={button.icon} onclick={button.run} />
-</span>
+{#if useful}
+  <span class={{ on: button.on }}>
+    <IconButton label={button.label} aria-pressed={button.on} icon={button.icon} onclick={run} />
+  </span>
+{/if}
 
 <style>
   span {

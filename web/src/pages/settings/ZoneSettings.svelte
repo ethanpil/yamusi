@@ -5,7 +5,7 @@
   import { toasts } from '$lib/toasts.svelte';
   import Slider from '$lib/ui/Slider.svelte';
   import Field from './Field.svelte';
-  import Switch from './Switch.svelte';
+  import Switch from '$lib/ui/Switch.svelte';
 
   let { zone }: { zone: Zone } = $props();
 

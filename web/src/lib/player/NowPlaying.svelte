@@ -4,12 +4,14 @@
   import { api, call } from '$lib/api/client';
   import type { Track } from '$lib/api/types';
   import { clock } from '$lib/clock.svelte';
-  import { clockTime, length, quality, spokenTime } from '$lib/format';
+  import { clockTime, facts, length, quality, spokenTime } from '$lib/format';
   import { house, titleOf } from '$lib/house.svelte';
   import { player } from '$lib/player.svelte';
   import { resource } from '$lib/resource.svelte';
   import { router } from '$lib/router.svelte';
   import { selection } from '$lib/selection.svelte';
+  import SoundSheet from '$lib/sound/SoundSheet.svelte';
+  import { isFound } from '$lib/stations';
   import { toasts } from '$lib/toasts.svelte';
   import Cover from '$lib/ui/Cover.svelte';
   import FavoriteButton from '$lib/ui/FavoriteButton.svelte';
@@ -29,7 +31,10 @@
   import OrderButton from './OrderButton.svelte';
   import ResumeOffer from './ResumeOffer.svelte';
   import SleepDialog from './SleepDialog.svelte';
+  import SaveStation from './SaveStation.svelte';
   import Transport from './Transport.svelte';
+  import TunerButtons from './TunerButtons.svelte';
+  import { reception, tunedTo } from './tuner';
 
   interface Props {
     onclose: () => void;
@@ -51,6 +56,7 @@
   const seeking = $derived(drag?.song === song ? drag.position : null);
   let inputsOpen = $state(false);
   let sleepOpen = $state(false);
+  let soundOpen = $state(false);
 
   // The live state has no artist address, format, or favorite mark.
   const trackId = $derived(stream?.now.trackId);
@@ -61,6 +67,14 @@
     ).catch(() => null);
   }, ['library', 'favorites']);
   const track = $derived(details.data?.id === trackId ? details.data : null);
+  /** Set while a station plays that a search found. */
+  const foundId = $derived(isFound(stream?.now.stationId) ? stream.now.stationId : undefined);
+  const stations = resource(
+    async () => (foundId ? call(api.GET('/api/v1/stations')) : null),
+    ['stations'],
+  );
+  const savedId = $derived(stations.data?.items.find((station) => station.foundId === foundId)?.id);
+  const withSound = $derived(player.zones.filter((zone) => zone.soundVersion).map((zone) => zone.id));
   const album = $derived(stream?.now.album ?? '');
   const asleepIn = $derived(player.sleepAt ? (player.sleepAt - clock.now) / 1000 : null);
 
@@ -74,9 +88,9 @@
     if (!selection.ids.length) onclose();
   });
 
-  function showQueue() {
+  function show(path: string) {
     onclose();
-    router.go('/queue');
+    router.go(path);
   }
 </script>
 
@@ -121,8 +135,15 @@
             <p>{now.detail}</p>
           {/if}
           {#if track}<p class="quality">{quality(track)}</p>{/if}
+          {#if stream?.tuner && !now.starting}
+            {const tuned = $derived(tunedTo(stream.tuner))}
+            <p class="quality">{facts(tuned !== now.title && tuned, reception(stream.tuner))}</p>
+          {/if}
         </div>
         {#if track}<FavoriteButton {track} />{/if}
+        {#if foundId && stations.data && !now.starting}
+          <SaveStation name={now.title} {foundId} {savedId} />
+        {/if}
       </div>
 
       {#if player.streams.length > 1}
@@ -138,7 +159,7 @@
         </ul>
       {/if}
 
-      {#if stream?.now.duration && !now.starting}
+      {#if stream?.now.duration && stream.now.kind !== 'station' && !now.starting}
         {const total = $derived(stream.now.duration)}
         <div class="seek">
           <!-- Keyed, so that a drag ends with its song and doesn't move the next one. -->
@@ -163,10 +184,11 @@
       {/if}
 
       <div class="controls">
-        {#if stream && queue}<OrderButton kind="shuffle" {stream} {queue} />{/if}
+        {#if stream}<OrderButton kind="shuffle" {stream} />{/if}
         <Transport large />
-        {#if stream && queue}<OrderButton kind="repeat" {stream} {queue} />{/if}
+        {#if stream}<OrderButton kind="repeat" {stream} />{/if}
       </div>
+      {#if stream?.tuner && !now.starting}<TunerButtons {stream} />{/if}
 
       <JoinButton />
       {#if player.resumable && player.streams.length}
@@ -174,8 +196,12 @@
       {/if}
 
       <div class="tools">
-        {#if queue}{@render tool(glyphs.queue, 'Queue', showQueue)}{/if}
+        {#if queue}{@render tool(glyphs.queue, 'Queue', () => show('/queue'))}{/if}
+        {#if stream?.tuner}{@render tool(glyphs.radio, 'Tuner', () => show('/radio/tuner'))}{/if}
         {@render tool(glyphs.inputs, 'Inputs', () => (inputsOpen = true))}
+        {#if withSound.length}
+          {@render tool(glyphs.sound, 'Sound', () => (soundOpen = true))}
+        {/if}
         {@render tool(
           glyphs.sleep,
           asleepIn === null ? 'Sleep timer' : `Off in ${length(asleepIn)}`,
@@ -213,6 +239,9 @@
   <Sheet open={inputsOpen} title="Inputs" onclose={() => (inputsOpen = false)}>
     <InputGrid onplay={() => (inputsOpen = false)} />
   </Sheet>
+  {#if soundOpen && withSound.length}
+    <SoundSheet zoneIds={withSound} onclose={() => (soundOpen = false)} />
+  {/if}
   {#if sleepOpen}<SleepDialog onclose={() => (sleepOpen = false)} />{/if}
 </Modal>
 

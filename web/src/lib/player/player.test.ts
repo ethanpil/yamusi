@@ -2,10 +2,11 @@ import { render, screen } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { fakeServer, json } from '../../test/fakes';
-import { household, stream } from '../../test/house';
+import { household, receiver, stream, zone } from '../../test/house';
 import { house } from '../house.svelte';
 import { router } from '../router.svelte';
 import { selection } from '../selection.svelte';
+import InputGrid from './InputGrid.svelte';
 import NowPlaying from './NowPlaying.svelte';
 
 beforeEach(() => {
@@ -31,4 +32,41 @@ it.each([
   expect(router.path).toBe(path);
   expect(history.length).toBe(length);
   stop();
+});
+
+it('sends shuffle and repeat to receivers that play by themselves', async () => {
+  const now = { kind: 'track' as const, title: 'One', input: 'spotify' };
+  const own = stream('a.spotify', ['a.main'], { owned: false, now, shuffle: 'songs', repeat: 'one' });
+  house.update(household({ streams: [own] }));
+  const control = vi.fn((_body: unknown) => json(200, { failed: [], late: [] }));
+  fakeServer({ 'POST /api/v1/control': control });
+  render(NowPlaying, { onclose: vi.fn() });
+  expect(screen.getByRole('button', { name: 'Shuffle' })).toHaveAttribute('aria-pressed', 'true');
+  await userEvent.click(screen.getByRole('button', { name: 'Repeat one' }));
+  expect(control.mock.lastCall?.[0]).toMatchObject({ command: 'repeat' });
+});
+
+it('shows a station without a place to seek to', () => {
+  const now = { kind: 'station' as const, title: 'Night Jazz', artist: 'Late Night Quartet', stationId: '1' };
+  house.update(household({ streams: [stream('s1', ['a.main'], { now, canSeek: false })] }));
+  render(NowPlaying, { onclose: vi.fn() });
+  expect(screen.getByText('Late Night Quartet')).toBeInTheDocument();
+  expect(screen.queryByRole('slider', { name: 'Position' })).toBeNull();
+});
+
+it('says that a station connects', () => {
+  const now = { kind: 'station' as const, title: 'Night Jazz', stationId: '1' };
+  house.update(household({ streams: [stream('s1', ['a.main'], { now, state: 'loading' })] }));
+  render(NowPlaying, { onclose: vi.fn() });
+  expect(screen.getByText('Connecting…')).toBeInTheDocument();
+});
+
+it('says why there are no inputs', () => {
+  house.update({ ...household(), receivers: [receiver('a', 'RX-A6A', [zone('a.main', 'Living room')], false)] });
+  const { unmount } = render(InputGrid);
+  expect(screen.getByText('RX-A6A is offline')).toBeInTheDocument();
+  unmount();
+  house.update({ ...household(), receivers: [receiver('a', 'RX-A6A', [zone('a.main', 'Living room')])] });
+  render(InputGrid);
+  expect(screen.getByText('No inputs here')).toBeInTheDocument();
 });

@@ -2577,7 +2577,7 @@ export interface components {
             sleepAt?: string;
             /**
              * Format: int64
-             * @description Changes when the zone's sound settings do, so clients know when to fetch them again
+             * @description Changes when the zone's sound settings do, so clients know when to fetch them again. 0 if it has none
              */
             soundVersion: number;
             streamId?: string;

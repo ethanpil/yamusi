@@ -19,7 +19,14 @@ export class Finder {
   /** Whether the answer has nothing in it. */
   get empty(): boolean {
     const { result } = this;
-    return !!result && !result.artists.length && !result.albums.length && !result.tracks.length;
+    return (
+      !!result &&
+      !result.artists.length &&
+      !result.albums.length &&
+      !result.tracks.length &&
+      !result.playlists.length &&
+      !result.stations.length
+    );
   }
 
   find(text: string): void {

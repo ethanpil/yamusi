@@ -1,33 +1,53 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import Cover from './Cover.svelte';
-  import { solids } from './glyphs';
+  import { glyphs, solids } from './glyphs';
+  import Icon from './Icon.svelte';
   import IconButton from './IconButton.svelte';
 
   interface Props {
-    href: string;
+    /** The page it leads to. Without one, the whole card plays. */
+    href?: string;
     title: string;
     /** The second line, such as the artist. */
     detail?: string;
-    art?: string;
+    art?: string | string[];
     /** For people. */
     round?: boolean;
     /** Adds a play button to the cover. */
     onplay?: () => void;
+    /** The selected zones hear it. */
+    current?: boolean;
+    /** Buttons at the end of the text, such as a Menu. */
+    end?: Snippet;
   }
 
-  let { href, title, detail = '', art, round, onplay }: Props = $props();
+  let { href, title, detail = '', art, round, onplay, current = false, end }: Props = $props();
 </script>
 
 <!-- The height is fixed for long lists: the cover, and cardText from CardGrid. -->
-<article class="card">
+<article class={['card', { ended: end }]}>
   <Cover src={art} name={title} {round} pixels={220} />
-  <a {href} class="clip" {title}>{title}</a>
+  {#if href}
+    <a {href} class="title clip" {title}>{title}</a>
+  {:else}
+    <button type="button" class="title clip" {title} aria-current={current || undefined} onclick={onplay}>
+      {title}
+    </button>
+  {/if}
   <span class="clip detail">{detail}</span>
-  {#if onplay}
+  {#if !href}
+    <div class="play" aria-hidden="true">
+      <span class={{ current }}>
+        <Icon d={current ? glyphs.volume : solids.play} solid={!current} size={current ? 22 : 18} stroke={2.2} />
+      </span>
+    </div>
+  {:else if onplay}
     <div class="play">
       <IconButton label={`Play ${title}`} icon={solids.play} solid size={18} onclick={onplay} />
     </div>
   {/if}
+  {#if end}<div class="end">{@render end()}</div>{/if}
 </article>
 
 <style>
@@ -38,33 +58,37 @@
     min-width: 0;
   }
 
-  a {
+  .title {
     margin-top: 9px;
+    padding: 0;
+    border: 0;
+    background: none;
+    text-align: left;
     color: inherit;
     font-weight: var(--bold);
     line-height: 22px;
     text-decoration: none;
   }
 
-  /* The whole card is the link. */
-  a::after {
+  /* The whole card is the link or button. */
+  .title::after {
     content: '';
     position: absolute;
     inset: 0;
     border-radius: var(--radius-s);
   }
 
-  a:focus-visible {
+  .title:focus-visible {
     outline: none;
   }
 
-  a:focus-visible::after {
+  .title:focus-visible::after {
     outline: 3px solid var(--focus);
     outline-offset: 2px;
   }
 
   @media (hover: hover) {
-    .card:hover a {
+    .card:hover .title {
       text-decoration: underline;
     }
   }
@@ -90,10 +114,39 @@
     pointer-events: none;
   }
 
+  .play span {
+    display: grid;
+    place-items: center;
+    width: var(--tap);
+    height: var(--tap);
+    border-radius: 50%;
+  }
+
+  .play .current {
+    background: var(--accent);
+    color: var(--on-accent);
+  }
+
+  .ended .title,
+  .ended .detail {
+    margin-right: 40px;
+  }
+
+  .end {
+    position: absolute;
+    right: -8px;
+    bottom: 9px; /* In line with the title. */
+    display: flex;
+  }
+
+  .play span:not(.current),
   .play :global(button) {
     background: var(--knob);
     color: var(--on-knob);
     box-shadow: 0 2px 8px rgb(0 0 0 / 0.35);
+  }
+
+  .play :global(button) {
     pointer-events: auto;
     --focus: var(--accent);
   }

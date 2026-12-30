@@ -1,11 +1,11 @@
 <script lang="ts">
-  // A picture, or a colored shape if there is none. It fills the width of its box, and its text is
+  // A picture, up to four beside each other, or a colored shape if there is none. It fills the width of its box, and its text is
   // always next to it, so screen readers skip it.
   import { artAt, hash, hasArt, noArt } from '$lib/art';
 
   interface Props {
-    /** The artUrl from the server. */
-    src?: string;
+    /** The artUrl from the server, or the artUrls of a playlist. */
+    src?: string | string[];
     /** The title. It picks the shape and colors, so they stay the same. */
     name: string;
     /** The widest it gets, in CSS pixels. Picks the size to load. */
@@ -21,18 +21,24 @@
   const looks = 6;
   const shapes = 5;
   const id = $derived(hash(name));
+  const pictures = $derived((typeof src === 'string' ? [src] : (src ?? [])).filter(hasArt).slice(0, 4));
+  const width = $derived(pictures.length > 1 ? pixels / 2 : pixels);
 </script>
 
 <div class={['cover', `look${id % looks}`, { round }]} aria-hidden="true">
-  {#if hasArt(src)}
-    <img
-      src={artAt(src, pixels)}
-      alt=""
-      loading={eager ? 'eager' : 'lazy'}
-      decoding="async"
-      draggable="false"
-      onerror={() => src && noArt(src)}
-    />
+  {#if pictures.length}
+    <div class={['pictures', `of${pictures.length}`]}>
+      {#each pictures as picture (picture)}
+        <img
+          src={artAt(picture, width)}
+          alt=""
+          loading={eager ? 'eager' : 'lazy'}
+          decoding="async"
+          draggable="false"
+          onerror={() => noArt(picture)}
+        />
+      {/each}
+    </div>
   {:else}
     <div class={['shape', `shape${id % shapes}`]}></div>
   {/if}
@@ -51,6 +57,26 @@
 
   .round {
     border-radius: 50%;
+  }
+
+  .pictures {
+    display: grid;
+    grid-template: 100% / 100%;
+    width: 100%;
+    height: 100%;
+  }
+
+  .of2 {
+    grid-template: 100% / 50% 50%;
+  }
+
+  .of3,
+  .of4 {
+    grid-template: 50% 50% / 50% 50%;
+  }
+
+  .of3 :first-child {
+    grid-row: span 2;
   }
 
   img {

@@ -13,7 +13,7 @@
   import { drawings } from './glyphs';
   import Row from './Row.svelte';
   import Section from './Section.svelte';
-  import Switch from './Switch.svelte';
+  import Switch from '$lib/ui/Switch.svelte';
 
   const themes: { id: ThemeChoice; label: string }[] = [
     { id: 'system', label: 'Automatic' },

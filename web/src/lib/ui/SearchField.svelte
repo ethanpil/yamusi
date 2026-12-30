@@ -1,0 +1,90 @@
+<script lang="ts">
+  import { glyphs } from './glyphs';
+  import Icon from './Icon.svelte';
+  import IconButton from './IconButton.svelte';
+
+  interface Props {
+    label: string;
+    value: string;
+    maxlength?: number;
+    /** Runs for every key that changes the text. */
+    onchange: (text: string) => void;
+    onkeydown?: (event: KeyboardEvent) => void;
+    element?: HTMLInputElement;
+  }
+
+  let {
+    label,
+    value,
+    maxlength = 200,
+    onchange,
+    onkeydown,
+    element = $bindable(),
+  }: Props = $props();
+
+  function clear() {
+    onchange('');
+    element?.focus();
+  }
+
+  function key(event: KeyboardEvent) {
+    if (event.isComposing) return; // The key belongs to an input method, such as for Japanese.
+    if (event.key === 'Escape' && value) {
+      event.preventDefault();
+      clear();
+    } else onkeydown?.(event);
+  }
+</script>
+
+<div class="field" role="search">
+  <Icon d={glyphs.search} size={22} stroke={2.2} />
+  <input
+    bind:this={element}
+    type="text"
+    inputmode="search"
+    enterkeyhint="search"
+    aria-label={label}
+    {maxlength}
+    autocomplete="off"
+    autocapitalize="off"
+    spellcheck="false"
+    {value}
+    oninput={(event) => onchange(event.currentTarget.value)}
+    onkeydown={key}
+  />
+  {#if value}<IconButton label="Clear" icon={glyphs.close} size={18} onclick={clear} />{/if}
+</div>
+
+<style>
+  .field {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    height: 52px;
+    margin-bottom: 14px;
+    padding: 0 4px 0 16px;
+    border: 1.5px solid var(--line);
+    border-radius: 26px;
+    background: var(--card);
+  }
+
+  .field:focus-within {
+    outline: 3px solid var(--focus);
+    outline-offset: 1px;
+  }
+
+  .field > :global(svg) {
+    flex: none;
+  }
+
+  input {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    outline: none;
+    background: none;
+    font-size: 17px;
+  }
+</style>

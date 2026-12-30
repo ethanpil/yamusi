@@ -32,7 +32,7 @@
     none?.focus(); // The button is gone, and keyboards go on from here.
   }
   const played = $derived(
-    stream?.now.duration ? (house.position(stream) / stream.now.duration) * 100 : null,
+    stream?.now.duration && stream.now.kind !== 'station' ? (house.position(stream) / stream.now.duration) * 100 : null,
   );
 </script>
 

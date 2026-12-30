@@ -91,6 +91,8 @@ Self-hosted MusicCast server and controller. Go server with an embedded Svelte a
 - **Selecting a zone moves the rows below**, because of its volume slider. `steady` and `.arriving` drop the
   second tap of a double tap, or it would hit another zone, a volume, or an answer in a dialog.
 - **Playwright isn't an npm dependency**, because it downloads browsers. `make e2e` uses an installed one.
+- **`make e2e` must not contact Radio Browser**, which volunteers run. It turns the search off before it opens
+  "Find stations".
 - **Addresses that strangers choose must be public.** That covers station pictures, stations from Radio
   Browser, and whatever a server on the internet redirects or links to. Many devices at home, receivers
   included, take commands as plain requests. Only people may enter an address at home (`media/guard.go`).

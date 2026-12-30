@@ -7,6 +7,7 @@
   import NowPlaying from '$lib/player/NowPlaying.svelte';
   import PlayerBar from '$lib/player/PlayerBar.svelte';
   import { playerView } from '$lib/player/view.svelte';
+  import { playlists } from '$lib/playlists.svelte';
   import { questions } from '$lib/questions.svelte';
   import { router } from '$lib/router.svelte';
   import { selection } from '$lib/selection.svelte';
@@ -18,6 +19,7 @@
   import ZoneList from '$lib/zones/ZoneList.svelte';
   import { findPage, nav, redirects } from './pages';
   import Login from './pages/Login.svelte';
+  import PickerDialog from './pages/playlists/PickerDialog.svelte';
   import NotFound from './pages/NotFound.svelte';
   import Unreachable from './pages/Unreachable.svelte';
 
@@ -76,5 +78,6 @@
     {/snippet}
   </Shell>
   <ChooserDialog {chooser} />
+  <PickerDialog {playlists} />
   <QuestionDialog {questions} />
 {/if}

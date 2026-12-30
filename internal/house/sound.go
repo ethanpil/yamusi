@@ -240,8 +240,11 @@ func (d *device) sound(f *yxc.ZoneFeatures) []model.SoundControl {
 	return list
 }
 
-// soundVersion tells lists of controls apart.
+// soundVersion tells lists of controls apart. It is 0 for an empty one.
 func soundVersion(controls []model.SoundControl) int64 {
+	if len(controls) == 0 {
+		return 0
+	}
 	sum := fnv.New32a()
 	for _, c := range controls {
 		_, _ = fmt.Fprint(sum, c.ID, c.Value, c.Disabled, ";")

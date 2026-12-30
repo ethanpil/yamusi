@@ -30,7 +30,8 @@
   };
 
   function keydown(event: KeyboardEvent) {
-    if (event.key !== 'Escape') return;
+    // Something inside can use the key first, such as a search field to clear itself.
+    if (event.key !== 'Escape' || event.defaultPrevented) return;
     event.preventDefault();
     event.stopPropagation();
     onclose();

@@ -1,13 +1,19 @@
 <script lang="ts">
-  // For the top of the page of an album, artist, genre, or folder.
+  // For the top of the page of an album, artist, genre, folder, or playlist.
   import type { Playable } from '$lib/actions.svelte';
   import Button from '$lib/ui/Button.svelte';
-  import Menu from '$lib/ui/Menu.svelte';
-  import { play, queueMenu, shuffle } from './collections';
+  import Menu, { type MenuItem } from '$lib/ui/Menu.svelte';
+  import { itemMenu, play, shuffle } from './collections';
 
-  let { item }: { item: Playable } = $props();
+  interface Props {
+    item: Playable;
+    /** More entries for the menu, below the usual ones. */
+    more?: MenuItem[];
+  }
+
+  let { item, more = [] }: Props = $props();
 </script>
 
 <Button variant="primary" onclick={() => play(item)}>Play</Button>
 <Button onclick={() => shuffle(item)}>Shuffle</Button>
-<Menu label={`More for ${item.title}`} items={queueMenu(item)} />
+<Menu label={`More for ${item.title}`} items={[...itemMenu(item), ...more]} />

@@ -1,6 +1,14 @@
 <script lang="ts" module>
   /** The height of a row in pixels, for VirtualList. */
   export const songHeight = 60;
+
+  /** The usual first entries in the menu of a song. */
+  export function queueSong(track: Track): MenuItem[] {
+    return [
+      { label: 'Play next', run: () => void actions.queueSong(track, 'next') },
+      { label: 'Add to queue', run: () => void actions.queueSong(track, 'end') },
+    ];
+  }
 </script>
 
 <script lang="ts">
@@ -8,6 +16,7 @@
   import type { Track } from '$lib/api/types';
   import { clockTime, spokenTime } from '$lib/format';
   import { player } from '$lib/player.svelte';
+  import { playlists } from '$lib/playlists.svelte';
   import { router } from '$lib/router.svelte';
   import Cover from './Cover.svelte';
   import FavoriteButton from './FavoriteButton.svelte';
@@ -45,17 +54,24 @@
     else void actions.playSong(track, context);
   }
 
-  const items = $derived.by((): MenuItem[] => {
-    if (!track) return [];
-    const { albumId, artistId, folderId } = track;
+  const items = $derived(track ? menu(track) : []);
+
+  /** Holds the song, because another one can get this row while the menu is open. */
+  function menu(track: Track): MenuItem[] {
+    const { albumId, artistId, folderId, missing } = track;
     const link = (label: string, path: string) =>
       router.path === path ? [] : [{ label, run: () => router.go(path) }];
     const favorite = actions.isFavorite(track);
     return [
-      ...(first ?? [
-        { label: 'Play next', run: () => void actions.queueSong(track, 'next') },
-        { label: 'Add to queue', run: () => void actions.queueSong(track, 'end') },
-      ]),
+      ...(first ?? (missing ? [] : queueSong(track))),
+      ...(missing
+        ? []
+        : [
+            {
+              label: 'Add to playlist',
+              run: () => void playlists.add({ kind: 'track', id: track.id, title: track.title }),
+            },
+          ]),
       ...(albumId ? link('Go to album', `/albums/${albumId}`) : []),
       ...(artistId ? link('Go to artist', `/artists/${artistId}`) : []),
       ...(folderId ? link('Go to folder', `/folders/${folderId}`) : []),
@@ -65,7 +81,7 @@
       },
       ...more,
     ];
-  });
+  }
 </script>
 
 {#if track}

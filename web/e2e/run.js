@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { album, other, songs } from './music.js';
 import { password, startYamusi, until } from './server.js';
+import { startStation } from './station.js';
 
 let chromium;
 try {
@@ -19,7 +20,9 @@ try {
 }
 
 const yamusi = await startYamusi();
+const station = await startStation();
 const browser = await chromium.launch().catch(async (error) => {
+  station?.stop();
   await yamusi.stop();
   throw error;
 });
@@ -243,6 +246,85 @@ const steps = {
     await until(async () => `${await queue()}` === `${pushed}`, 'the moved song');
   },
 
+  'makes a playlist and puts it in order': async () => {
+    await page.getByRole('link', { name: 'Library' }).click();
+    await page.getByRole('link', { name: album.title }).click();
+    await button(`More for ${album.title}`).click();
+    await page.getByRole('menuitem', { name: 'Add to playlist' }).click();
+    await dialog('New playlist').getByLabel('Name').fill('Evening');
+    await page.keyboard.press('Enter');
+    await page.getByText('Added to Evening').waitFor();
+    await button(`More for ${songs[1]}`).click();
+    await page.getByRole('menuitem', { name: 'Add to playlist' }).click();
+    await page.waitForTimeout(400); // Dialogs ignore taps right after they open.
+    await dialog('Add to playlist').getByRole('button', { name: /^Evening/ }).dblclick();
+    await dialog('Add to playlist').waitFor({ state: 'detached' });
+
+    await page.getByRole('link', { name: 'Playlists' }).click();
+    await page.getByRole('link', { name: 'Evening' }).click();
+    const { items: all } = await request('GET', '/playlists');
+    const path = `/playlists/${all.find(({ name }) => name === 'Evening').id}`;
+    const entries = async () => (await request('GET', `${path}/tracks`)).items;
+    const holds = (...at) =>
+      until(async () => {
+        const titles = (await entries()).map((entry) => entry.track.title);
+        return `${titles}` === `${at.map((i) => songs[i])}`;
+      }, `the songs ${at}`);
+    await holds(0, 1, 2, 3, 4, 1);
+    await button(`Move ${songs[3]}`).focus();
+    await page.keyboard.press('ArrowUp');
+    await holds(0, 1, 3, 2, 4, 1);
+
+    // The menu stays with its song when somebody else's change puts another one in the row.
+    await button(`More for ${songs[3]}`).click();
+    await request('POST', `${path}/remove`, { entryIds: [(await entries())[0].id] });
+    await page.locator('[data-row="1"]').getByText(songs[3]).waitFor();
+    await page.locator('[data-row="2"]').getByText(songs[2]).waitFor();
+    await page.getByRole('menuitem', { name: 'Remove from playlist' }).click();
+    await holds(1, 2, 4, 1);
+
+    // The second copy of a song goes on from its own place.
+    await page.locator('[data-row="3"]').getByText(songs[1]).waitFor();
+    await page.locator('[data-row="3"] .main').click();
+    await until(async () => (await hears('Kitchen'))?.queue.index === 3, 'the last song');
+    await button('Undo').click();
+    await until(async () => (await hears('Kitchen'))?.now.album === album.title && (await queue()).length === 5, 'the album');
+  },
+
+  'imports, exports, and deletes a playlist': async () => {
+    const choose = (name, ...lines) =>
+      page.locator('input[type=file]').setInputFiles({
+        name,
+        mimeType: 'audio/x-mpegurl',
+        buffer: Buffer.from(lines.join('\n')),
+      });
+    const path = `${album.artist}/${album.title}/1.wav`;
+    await page.getByRole('link', { name: 'Playlists' }).first().click();
+    await page.getByRole('heading', { name: 'Playlists', level: 1 }).waitFor();
+    await choose('夜の海.m3u8', '#EXTM3U', path, 'Nobody/Gone.mp3', 'http://radio.example/live');
+    const report = dialog('1 song imported');
+    await report.getByRole('list', { name: 'Not found' }).getByText('Nobody/Gone.mp3').waitFor();
+    await report.getByRole('list', { name: 'Stations left out' }).getByText('radio.example').waitFor();
+    await button('Open playlist').click();
+    await page.getByRole('heading', { name: '夜の海' }).waitFor();
+
+    // The page follows what somebody else does to the playlist.
+    const id = page.url().split('/').at(-1);
+    await request('PATCH', `/playlists/${id}`, { name: 'Night sea' });
+    const more = button('More for Night sea');
+    await more.click();
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('menuitem', { name: 'Export' }).click(),
+    ]);
+    assert.equal(download.suggestedFilename(), 'Night sea.m3u8');
+    await more.click();
+    await page.getByRole('menuitem', { name: 'Delete playlist' }).click();
+    await button('Delete playlist').click();
+    await page.getByText('Night sea deleted').waitFor();
+    assert.equal(new URL(page.url()).pathname, '/playlists');
+  },
+
   'asks before it changes other zones': async () => {
     await entry('Patio').click();
     await page.getByRole('link', { name: 'Library' }).click();
@@ -263,10 +345,103 @@ const steps = {
     assert.equal(await hears('Patio'), null);
   },
 
+  'plays the tuner, saves a preset, and changes the sound': async () => {
+    const patio = await zone('Patio');
+    await page.getByRole('link', { name: 'Radio' }).click();
+    await page.getByRole('link', { name: 'Tuner' }).click();
+    await page.getByRole('textbox', { name: 'Frequency' }).fill('88.5');
+    await button('Tune').click();
+    await until(async () => (await hears('Patio'))?.tuner?.frequency === 88500, 'the tuner');
+    assert.equal((await hears('Kitchen')).now.album, album.title);
+    await button('Step up').click();
+    await until(async () => (await hears('Patio'))?.tuner?.frequency === 88700, 'the next frequency');
+    await button('Save preset').click();
+    await dialog('Save preset').getByRole('button', { name: 'Save preset' }).click();
+    await button('FM 88.70').waitFor();
+    await button('FM 93.90').click();
+    await until(async () => (await hears('Patio'))?.tuner?.frequency === 93900, 'the preset');
+    await button('Sound in Patio').click();
+    const bass = dialog('Sound').getByRole('slider', { name: 'Bass', exact: true });
+    await bass.focus();
+    await bass.press('ArrowRight');
+    await until(async () => {
+      const { controls } = await request('GET', `/zones/${patio.id}/sound`);
+      return controls.find((control) => control.id === 'bass').value === 1;
+    }, 'the bass');
+    await button('Done').click();
+    await page.getByRole('link', { name: 'Inputs' }).click();
+    await button(/^Night Jazz/).click();
+    // A receiver has only one player for Net Radio and yamusi's music, so this would end Kitchen's.
+    await button('Play there too').waitFor();
+    await button('Cancel').click();
+    assert.equal((await hears('Patio')).tuner.frequency, 93900);
+    assert.equal((await hears('Kitchen')).now.album, album.title);
+    await button('Turn off Patio').click();
+    await until(async () => !(await zone('Patio')).power, 'Patio to turn off');
+    await page.getByRole('link', { name: 'Library' }).click();
+  },
+
+  'adds, plays, and deletes a station': async () => {
+    // Radio Browser is on the internet, which this test must not need.
+    const settings = await request('GET', '/settings');
+    await request('PUT', '/settings', {
+      scanEvery: settings.scanEvery,
+      onlineArt: false,
+      radioSearch: false,
+    });
+    await page.getByRole('link', { name: 'Radio' }).click();
+    await page.getByRole('link', { name: 'Find stations' }).click();
+    await page.getByText('Station search is off').waitFor();
+    if (!station) {
+      console.log('      Skipped the stations: this computer has no address besides loopback.');
+      return;
+    }
+    await page.getByRole('link', { name: 'My stations' }).click();
+    const add = async (path, name = '') => {
+      await button('Add by address').first().click();
+      await dialog('Add station').getByLabel('Address').fill(station.url + path);
+      await dialog('Add station').getByLabel('Name (optional)').fill(name);
+      await button('Save station').click();
+    };
+    await add('/silent', 'Quiet FM');
+    await dialog("This station doesn't answer").getByRole('button', { name: 'Save anyway' }).click();
+    await button('Quiet FM').waitFor();
+    station.play('Paper Moons - Tides');
+    await add('/live');
+    await button('Harbor FM').waitFor(); // The station's own name
+
+    await button('Reorder').click();
+    await button('Move Harbor FM').focus();
+    await page.keyboard.press('ArrowUp');
+    await until(async () => (await request('GET', '/stations')).items[0].name === 'Harbor FM', 'the order');
+    await button('Done').click();
+
+    await entry('Den').click();
+    await button('Harbor FM').click();
+    await page.getByText('Harbor FM is playing in Den').waitFor();
+    await page.locator('.player').getByText('Paper Moons - Tides').waitFor();
+    station.play('The Long Pier - Harbour Lights');
+    await page.locator('.player').getByText('The Long Pier - Harbour Lights').waitFor();
+    assert.equal((await hears('Kitchen')).now.album, album.title);
+    await button('Undo').click();
+    await until(async () => !(await hears('Den')), 'the silence');
+
+    await button('More for Harbor FM').click();
+    await page.getByRole('menuitem', { name: 'Delete station' }).click();
+    await button('Delete station').click();
+    await button('Harbor FM').waitFor({ state: 'detached' });
+    await page.getByRole('link', { name: 'Library' }).click();
+  },
+
   'returns to the same place with Back': async () => {
     await page.setViewportSize({ width: 1100, height: 420 });
     const main = page.locator('main');
-    await main.evaluate((element) => (element.scrollTop = 80));
+    // The app hears of it a frame later, and a person can't tap sooner.
+    await main.evaluate(async (element) => {
+      const heard = new Promise((done) => element.addEventListener('scroll', done, { once: true }));
+      element.scrollTop = 80;
+      await heard;
+    });
     // Playwright's own click would scroll the link into view first.
     await page.getByRole('link', { name: album.title }).evaluate((link) => link.click());
     await page.getByRole('heading', { name: album.title }).waitFor();
@@ -285,7 +460,8 @@ const steps = {
     });
     phone.setDefaultTimeout(15_000);
     page = await open(phone);
-    for (const path of ['/', '/library/albums', '/library/songs', '/queue', '/inputs', '/settings']) {
+    const paths = ['/', '/library/albums', '/library/songs', '/playlists', '/radio', '/radio/tuner', '/queue'];
+    for (const path of [...paths, '/inputs', '/settings']) {
       await page.goto(yamusi.url + path);
       await page.getByRole('heading', { level: 1 }).waitFor();
       const extra = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
@@ -323,6 +499,7 @@ try {
   console.error(`The page: ${picture}\nThe end of the log:\n${yamusi.log().slice(-2000)}`);
 } finally {
   await browser.close();
+  station?.stop();
   await yamusi.stop();
 }
 process.exit(failed ? 1 : 0);
