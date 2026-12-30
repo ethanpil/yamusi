@@ -160,3 +160,44 @@ func TestSceneTexts(t *testing.T) {
 		t.Errorf("left %+v", left)
 	}
 }
+
+// Schedules and scenes refuse zones that can't hear an input, but what was saved before can still be used and edited.
+func TestInputsThatStayOnTheirReceiver(t *testing.T) {
+	h := newHouseHarness(t)
+	main, second, other := h.a.DeviceID()+".main", h.a.DeviceID()+".zone2", h.b.DeviceID()+".main"
+	receiver := decode[model.Receiver](t, h.want(200, h.send("GET", "receivers/"+h.a.DeviceID(), nil))).Name
+	input := model.PlayItem{Kind: "input", ID: h.a.DeviceID() + ".airplay"}
+	problem := "AirPlay only plays on " + receiver + ". Choose other zones."
+
+	plan := map[string]any{
+		"name": "Phone", "enabled": true, "weekdays": []string{"monday"}, "start": "07:00", "length": 30, "item": input, "zoneIds": []string{main, other},
+	}
+	h.wantProblem(problem, h.send("POST", "schedules", plan))
+	plan["zoneIds"] = []string{main, second}
+	h.schedule(plan)
+
+	content := func(name string, zones ...any) map[string]any {
+		return map[string]any{"name": name, "icon": model.IconReceiver, "item": input, "zones": zones}
+	}
+	h.wantProblem(problem, h.send("POST", "scenes", content("Phone", zoneOf(main), zoneOf(other))))
+	made := h.scene(content("Phone", zoneOf(main), zoneOf(other, "off", true)))
+	h.wantProblem(problem, h.send("PUT", "scenes/"+made.ID, content("Phone", zoneOf(main), zoneOf(other))))
+	tv := content("TV", zoneOf(main), zoneOf(other))
+	tv["item"] = model.PlayItem{Kind: "input", ID: h.a.DeviceID() + ".hdmi1"}
+	made = h.scene(tv)
+	h.wantProblem(problem, h.send("PUT", "scenes/"+made.ID, content("TV", zoneOf(main), zoneOf(other))))
+
+	old, err := h.store.CreateScene(t.Context(), model.Scene{
+		Name: "Old", Icon: model.IconReceiver, Item: &input, ItemName: "AirPlay", Zones: []model.SceneZone{{ZoneID: main}, {ZoneID: other}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.want(200, h.send("PUT", "scenes/"+old.ID, content("Older", zoneOf(other, "volume", 20), zoneOf(main))))
+	c := h.conflict(model.ConflictUnreachable, h.send("POST", "scenes/"+old.ID+"/run", map[string]any{}))
+	h.outcome("scenes/"+old.ID+"/run", map[string]any{"resolve": c.Options[0].ID})
+	if h.zone(main).Input != "airplay" {
+		t.Errorf("Main is on %s", h.zone(main).Input)
+	}
+	h.wantProblem(problem, h.send("PUT", "scenes/"+old.ID, content("Older", zoneOf(other))))
+}

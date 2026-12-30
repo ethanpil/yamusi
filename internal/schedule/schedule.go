@@ -31,6 +31,7 @@ type Player interface {
 	SetRepeat(e player.Edit, mode string) error
 	Wait(ctx context.Context, streamID string) error
 	Name(ctx context.Context, item model.PlayItem) (string, error)
+	CheckZones(ctx context.Context, item model.PlayItem, name string, zoneIDs []string) error
 	Notify(level, text string)
 }
 

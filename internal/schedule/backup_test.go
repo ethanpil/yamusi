@@ -30,6 +30,7 @@ func TestBackup(t *testing.T) {
 
 	other := newLab(t, "Europe/Berlin", "2027-01-05 06:00")
 	other.add("Mine", func(p *model.SchedulePlan) { p.ZoneIDs = []string{cMain} })
+	other.stays = first.Item.ID // A backup can have what nobody could save now.
 	if _, err := service(other).Restore(t.Context(), file.File); err != nil {
 		t.Fatal(err)
 	}

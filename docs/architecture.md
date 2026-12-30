@@ -123,6 +123,10 @@ which tells the planner that zones on the same input would notice the change. `h
 station of a tuner, so undo and announcements bring it back. Receivers don't say which preset they play, so that
 can't come back.
 
+Some inputs can't be sent to other receivers. `player.CheckZones` knows, and schedules and scenes ask it only when their item or
+zones change. So those that were saved before can still be renamed or turned off. The web app's form is
+stricter: it asks for other zones first.
+
 To add something new to play, give `player.Options.Resolvers` a `player.Resolver` for its kind.
 
 ## Sound settings

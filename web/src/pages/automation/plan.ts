@@ -158,6 +158,7 @@ export function planOf(
 
 /** What the server says has no field with it, but its sentences are few. See internal/schedule/check.go. */
 const answers: [RegExp, Field][] = [
+  [/ only plays on .*\. Choose other zones\.$/, 'zones'], // First, because names can look like the others.
   [/^This (overlaps|doesn't end|still plays)|^Choose an? (start|end|length)/, 'time'],
   [/^This time has passed|^Choose (a|either a) date/, 'day'],
   [/^(What this plays|This announcement)|^Choose what|was deleted\. Choose something/, 'content'],

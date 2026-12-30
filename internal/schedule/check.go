@@ -126,7 +126,7 @@ func (s *Service) check(ctx context.Context, plan model.SchedulePlan, old store.
 			return store.Schedule{}, err
 		}
 	}
-	if err := s.checkZones(plan, old.Plan); err != nil || !plan.Enabled {
+	if err := s.checkZones(ctx, one, old.Plan); err != nil || !plan.Enabled {
 		return one, err
 	}
 	what, err := s.contents(ctx, plan)
@@ -159,7 +159,8 @@ func samePlay(a, b model.SchedulePlan) bool {
 	return a.SceneID == b.SceneID && (a.Item == nil) == (b.Item == nil) && (a.Item == nil || *a.Item == *b.Item)
 }
 
-func (s *Service) checkZones(plan, old model.SchedulePlan) error {
+func (s *Service) checkZones(ctx context.Context, one store.Schedule, old model.SchedulePlan) error {
+	plan := one.Plan
 	for _, id := range plan.ZoneIDs {
 		zone, err := s.House.Zone(id)
 		switch {
@@ -173,7 +174,15 @@ func (s *Service) checkZones(plan, old model.SchedulePlan) error {
 			return invalid("%s can't play music. Choose another zone", model.Isolated(zone.Name))
 		}
 	}
-	return nil
+	if plan.Item == nil || samePlay(plan, old) && sameZones(plan.ZoneIDs, old.ZoneIDs) {
+		return nil // Older schedules can still be renamed, moved, and turned off.
+	}
+	return s.Player.CheckZones(ctx, *plan.Item, one.Label, plan.ZoneIDs)
+}
+
+// sameZones compares lists without repetitions, in any order.
+func sameZones(a, b []string) bool {
+	return len(a) == len(b) && !slices.ContainsFunc(a, func(id string) bool { return !slices.Contains(b, id) })
 }
 
 func (s *Service) checkOverlap(ctx context.Context, id string, t timing, zones []string) error {

@@ -43,7 +43,9 @@ type lab struct {
 	refuse error
 	late   []string
 	// slow means that zones have no source for a moment after Play.
-	slow   bool
+	slow bool
+	// stays is an item that only plays in zones of receiver a.
+	stays  string
 	scenes map[string]*labScene
 }
 
@@ -283,6 +285,15 @@ func (l *lab) ends(id string, err error) {
 
 func (l *lab) Name(_ context.Context, item model.PlayItem) (string, error) {
 	return "Name of " + item.ID, nil
+}
+
+func (l *lab) CheckZones(_ context.Context, item model.PlayItem, name string, zones []string) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if item.ID == l.stays && slices.ContainsFunc(zones, func(id string) bool { return !strings.HasPrefix(id, "a.") }) {
+		return invalid("%s only plays on a. Choose other zones", name)
+	}
+	return nil
 }
 
 func (l *lab) Notify(_, text string) {

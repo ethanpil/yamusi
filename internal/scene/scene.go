@@ -88,6 +88,9 @@ func (s *Service) Create(ctx context.Context, scene model.Scene) (model.Scene, e
 	if err := s.nameItem(ctx, &scene); err != nil {
 		return model.Scene{}, err
 	}
+	if err := s.checkZones(ctx, scene); err != nil {
+		return model.Scene{}, err
+	}
 	scene, err := s.Store.CreateScene(ctx, scene)
 	return scene, s.tell(err)
 }
@@ -98,10 +101,16 @@ func (s *Service) Update(ctx context.Context, scene model.Scene) (model.Scene, e
 	if err != nil {
 		return model.Scene{}, err
 	}
-	if scene.Item != nil && old.Item != nil && *scene.Item == *old.Item {
+	sameItem := scene.Item != nil && old.Item != nil && *scene.Item == *old.Item
+	if sameItem {
 		scene.ItemName = old.ItemName
 	} else if err := s.nameItem(ctx, &scene); err != nil {
 		return model.Scene{}, err
+	}
+	if !sameItem || !slices.Equal(playsIn(scene), playsIn(old)) { // Older scenes can still be renamed.
+		if err := s.checkZones(ctx, scene); err != nil {
+			return model.Scene{}, err
+		}
 	}
 	if scene, err = s.Store.UpdateScene(ctx, scene); err == nil {
 		err = s.describe(ctx, &scene)
@@ -131,6 +140,26 @@ func (s *Service) nameItem(ctx context.Context, scene *model.Scene) (err error) 
 		return errGone
 	}
 	return err
+}
+
+// checkZones returns an error if zones can never hear what a scene plays.
+func (s *Service) checkZones(ctx context.Context, scene model.Scene) error {
+	if scene.Item == nil {
+		return nil
+	}
+	return s.Player.CheckZones(ctx, *scene.Item, scene.ItemName, playsIn(scene))
+}
+
+// playsIn returns the zones that a scene doesn't turn off, in an order that doesn't depend on the scene's.
+func playsIn(scene model.Scene) []string {
+	var ids []string
+	for _, z := range scene.Zones {
+		if !z.Off {
+			ids = append(ids, z.ZoneID)
+		}
+	}
+	slices.Sort(ids)
+	return ids
 }
 
 var errGone = fmt.Errorf("find what a scene plays: %w: this music was deleted. Choose something else", store.ErrInvalid)

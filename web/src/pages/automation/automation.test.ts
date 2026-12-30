@@ -105,6 +105,10 @@ describe('the plan of a schedule', () => {
     // The form can't send these.
     expect(lost).toEqual(['Choose a fade-in of at most %d minutes', 'Volume must be from 0 to 100']);
     expect(placeOf('This overlaps with Zone schedule name. Choose another time or other zones.')).toBe('time');
+    // From internal/player/current.go. An input can have any name.
+    for (const name of ['TV', 'Choose a start', 'This overlaps', 'What this plays', 'Weekend time or a length']) {
+      expect(placeOf(`${name} only plays on Living room. Choose other zones.`)).toBe('zones');
+    }
   });
 });
 

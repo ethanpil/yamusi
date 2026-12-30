@@ -758,3 +758,51 @@ func TestRefuses(t *testing.T) {
 		t.Errorf("got %v and %v", list, err)
 	}
 }
+
+// TestItemsThatStayOnTheirReceiver refuses other zones, but not changes of what was saved before yamusi looked at that.
+func TestItemsThatStayOnTheirReceiver(t *testing.T) {
+	l := newLab(t, newYork, evening)
+	phone := func(zones ...string) func(*model.SchedulePlan) {
+		return func(p *model.SchedulePlan) {
+			p.Item, p.ZoneIDs = &model.PlayItem{Kind: kindInput, ID: "a.airplay"}, zones
+		}
+	}
+	one := l.add("Phone", phone(aMain, bMain))
+	l.change(func() { l.stays = "a.airplay" })
+	const problem = "Name of a.airplay only plays on a. Choose other zones"
+
+	for _, enabled := range []bool{true, false} {
+		plan := radioPlan("Other", phone(bMain))
+		plan.Enabled = enabled
+		_, err := l.Create(t.Context(), plan)
+		wantInvalid(t, err, problem)
+	}
+	old := one.SchedulePlan
+	old.Name, old.Start, old.End, old.ZoneIDs = "Mobile", "09:00", "10:00", []string{bMain, aMain}
+	if _, err := l.Update(t.Context(), one.ID, old); err != nil {
+		t.Errorf("change the time: %v", err)
+	}
+	for _, on := range []bool{false, true} {
+		if _, err := l.SetEnabled(t.Context(), one.ID, on); err != nil {
+			t.Errorf("turn it on %v: %v", on, err)
+		}
+	}
+	if _, err := l.RunNow(t.Context(), one.ID, ""); err != nil {
+		t.Errorf("start it: %v", err)
+	}
+	l.wantLog("play a.airplay in b.main a.main")
+
+	changed := old
+	changed.ZoneIDs = []string{aMain, bMain, cMain}
+	_, err := l.Update(t.Context(), one.ID, changed)
+	wantInvalid(t, err, problem)
+	radio := l.add("Radio", func(p *model.SchedulePlan) { p.ZoneIDs, p.Start, p.End = []string{cMain}, "12:00", "13:00" })
+	changed = radio.SchedulePlan
+	changed.Item = old.Item
+	_, err = l.Update(t.Context(), radio.ID, changed)
+	wantInvalid(t, err, problem)
+	old.ZoneIDs = []string{aMain}
+	if _, err := l.Update(t.Context(), one.ID, old); err != nil {
+		t.Errorf("choose a zone that hears it: %v", err)
+	}
+}

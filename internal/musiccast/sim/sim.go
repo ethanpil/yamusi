@@ -20,6 +20,7 @@ import (
 	"net/http"
 	"net/netip"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -71,6 +72,8 @@ type Options struct {
 	// SSDP is the address to answer searches on, normally SSDPAddr. Empty means that the receiver
 	// can't be discovered.
 	SSDP string
+	// Unlinkable are inputs that linked receivers can't hear, besides those of the fixture.
+	Unlinkable []string
 	// Quirks holds the misbehavior to start with.
 	Quirks Quirks
 }
@@ -172,10 +175,32 @@ func New(options Options) (*Receiver, error) {
 	return r, nil
 }
 
+// withoutLinks changes a report so that linked receivers can't hear some inputs.
+func withoutLinks(report []byte, inputs []string) ([]byte, error) {
+	if len(inputs) == 0 {
+		return report, nil
+	}
+	var features map[string]any
+	if err := json.Unmarshal(report, &features); err != nil {
+		return nil, err
+	}
+	system, _ := features["system"].(map[string]any)
+	list, _ := system["input_list"].([]any)
+	for _, one := range list {
+		if input, ok := one.(map[string]any); ok && slices.ContainsFunc(inputs, func(id string) bool { return input["id"] == id }) {
+			input["distribution_enable"] = false
+		}
+	}
+	return json.Marshal(features)
+}
+
 func build(options Options) (*Receiver, error) {
 	report, err := fixtures.ReadFile("fixtures/" + options.Fixture + ".features.json")
 	if err != nil {
 		return nil, fmt.Errorf("unknown fixture %q", options.Fixture)
+	}
+	if report, err = withoutLinks(report, options.Unlinkable); err != nil {
+		return nil, fmt.Errorf("change the features: %w", err)
 	}
 	features, err := yxc.ParseFeatures(report)
 	if err != nil {

@@ -3,6 +3,7 @@ package player
 import (
 	"cmp"
 	"context"
+	"errors"
 	"slices"
 	"strconv"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"github.com/ethanpil/yamusi/internal/house"
 	"github.com/ethanpil/yamusi/internal/model"
 	"github.com/ethanpil/yamusi/internal/musiccast/yxc"
+	"github.com/ethanpil/yamusi/internal/store"
 )
 
 // Playing is something that zones hear together.
@@ -87,6 +89,52 @@ func (p *Player) inputName(receiverID, input string) string {
 		}
 	}
 	return input
+}
+
+// CheckZones returns store.ErrInvalid, with a reason for people, if zones can never hear an item because it doesn't leave
+// its receiver. name is what the item is called. What isn't known, such as a preset of a receiver that is away, is no error.
+func (p *Player) CheckZones(ctx context.Context, item model.PlayItem, name string, zoneIDs []string) error {
+	var receiverID, input string
+	switch item.Kind {
+	case "input":
+		// Without a receiver, it is the input of any.
+		receiverID, input, _ = strings.Cut(item.ID, ".")
+	case "tuner":
+		receiverID, _, _ = strings.Cut(item.ID, ":")
+		input = yxc.InputTuner
+	case "preset":
+		receiverID, _, _ = strings.Cut(item.ID, ":")
+	default:
+		return nil
+	}
+	receiver, err := p.house.Receiver(receiverID)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return nil
+	case err != nil:
+		return err
+	}
+	if !slices.ContainsFunc(zoneIDs, func(id string) bool {
+		zone, err := p.house.Zone(id)
+		return err == nil && zone.ReceiverID != receiverID
+	}) {
+		return nil
+	}
+	if item.Kind == "preset" { // Only the receiver knows its input.
+		_, preset, err := p.house.Preset(ctx, item.ID)
+		if err != nil {
+			return ctx.Err()
+		}
+		input = preset.Input
+	}
+	for _, zone := range receiver.Zones {
+		for _, in := range zone.Inputs {
+			if in.ID == input && !in.Linkable {
+				return invalid(model.Isolated(cmp.Or(name, in.Name)) + " only plays on " + model.Isolated(receiver.Name) + ". Choose other zones")
+			}
+		}
+	}
+	return nil
 }
 
 // Name checks that an item can be played, and returns what it is called. It is store.ErrNotFound if it is gone, and
