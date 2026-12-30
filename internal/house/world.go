@@ -63,6 +63,8 @@ type zone struct {
 	guessed bool
 	// earlier is the input the zone had before yamusi linked it, or "".
 	earlier string
+	// woken is true if yamusi turned the zone on to let it follow Main or another receiver.
+	woken bool
 	// party is true if the zone takes part in party mode.
 	party bool
 }
@@ -162,6 +164,11 @@ func (r *receiver) isNetwork(input string) bool { return r.features.IsNetUSB(inp
 func (r *receiver) inParty(z *zone) bool {
 	main := r.zone(yxc.ZoneMain)
 	return r.party && main != nil && z.canParty(main.input)
+}
+
+// follows reports whether a zone is on and set to play what Main or another receiver sends.
+func (r *receiver) follows(z *zone) bool {
+	return z.on && (r.inParty(z) || slices.Contains(hidden, z.input))
 }
 
 // canParty reports whether party mode brings Main's input to the zone. HDMI-only zones take part only

@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 
@@ -467,7 +468,7 @@ func (h *House) world() *world {
 			f := &d.features.Zones[i]
 			state := d.live.zones[f.ID]
 			z := zone{id: zoneID(r, f.ID), key: f.ID, features: f, name: d.zoneName(f.ID)}
-			z.earlier = h.memory.Earlier[z.id]
+			z.earlier, z.woken = h.memory.Earlier[z.id], slices.Contains(h.memory.Woken, z.id)
 			if s := state.status; s != nil {
 				z.on, z.input = s.IsOn(), state.own
 				// HDMI-only zones say that they take no part, but Yamaha's manual says that they do while Main is on HDMI.

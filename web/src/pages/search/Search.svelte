@@ -36,7 +36,10 @@
     const frame = requestAnimationFrame(() => {
       if (!text) field?.focus();
     });
-    return () => cancelAnimationFrame(frame);
+    return () => {
+      cancelAnimationFrame(frame);
+      finder.leave();
+    };
   });
 
   function search(words: string) {

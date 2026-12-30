@@ -439,3 +439,26 @@ func TestNothingIsLeftOfAStreamThatIsOver(t *testing.T) {
 	l.mu.Unlock()
 	l.eventually("nothing is left", func() bool { return len(l.streams()) == 0 })
 }
+
+// TestTheLastPressWins: something that takes long to look up must not replace what was chosen after it.
+func TestTheLastPressWins(t *testing.T) {
+	looking, found := make(chan struct{}), make(chan struct{})
+	slow := ResolverFunc(func(context.Context, model.PlayItem) (*Program, error) {
+		close(looking)
+		<-found
+		return &Program{TrackIDs: []string{"1"}}, nil
+	})
+	l := newLab(t, labOptions{songs: []float64{4000, 4000}, resolvers: map[string]Resolver{"slow": slow}}, sim.RXS602)
+	first := make(chan error, 1)
+	go func() {
+		_, err := l.Play(t.Context(), PlayRequest{ZoneIDs: l.ids("a.main"), Item: model.PlayItem{Kind: "slow", ID: "1"}})
+		first <- err
+	}()
+	<-looking
+	l.play("two", "a.main")
+	close(found)
+	if err := <-first; !errors.Is(err, ErrSuperseded) {
+		t.Errorf("got %v", err)
+	}
+	l.wantHears("two", "a.main")
+}

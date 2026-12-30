@@ -33,3 +33,6 @@ beforeEach(() => {
 HTMLElement.prototype.showPopover = function () {
   this.removeAttribute('popover');
 };
+
+// jsdom lays nothing out, so it can't scroll either.
+HTMLElement.prototype.scrollIntoView = function () {};

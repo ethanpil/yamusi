@@ -64,7 +64,8 @@ a schedule or an announcement.
 
 Playing to a sleeping zone wakes it. Stopping leaves it on, except when other zones of the
 same receiver keep playing the same music. They share one network player, so the zone is turned
-off. Each zone has a power button, and one button turns everything off. Schedules and
+off. A zone that yamusi woke is also turned off if it would go back to another input, such as the TV.
+Each zone has a power button, and one button turns everything off. Schedules and
 announcements turn off only the zones they turned on.
 
 ## Library

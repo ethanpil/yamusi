@@ -69,6 +69,7 @@ export class Dragging {
 
   drop = (event: PointerEvent): void => {
     if (event.pointerId !== this.#pointer) return;
+    this.move(event); // The page may have scrolled since the last movement.
     const drag = this.now;
     this.cancel();
     if (drag && drag.from !== drag.to) this.#options.ondrop(drag);
@@ -96,7 +97,8 @@ export class Dragging {
     const { rowHeight, total } = this.#options;
     const top = this.#y - this.#grip;
     const place = Math.round((top + this.#page.scrollTop - this.#start) / rowHeight);
-    this.now = { ...this.now, top, to: Math.min(Math.max(place, 0), total() - 1) };
+    const to = Math.min(Math.max(place, 0), total() - 1);
+    if (top !== this.now.top || to !== this.now.to) this.now = { ...this.now, top, to };
   }
 
   /** Scrolls while the pointer is near the top or the bottom of the page. */
@@ -106,10 +108,8 @@ export class Dragging {
     this.#last = time;
     const at = this.#page.getBoundingClientRect();
     const speed = pull(this.#y, at.top, at.bottom);
-    if (speed) {
-      this.#page.scrollTop += speed * pixelsPerSecond * seconds;
-      this.#place();
-    }
+    if (speed) this.#page.scrollTop += speed * pixelsPerSecond * seconds;
+    this.#place(); // In every frame, because a wheel scrolls, too.
     this.#frame = requestAnimationFrame(this.#tick);
   };
 }

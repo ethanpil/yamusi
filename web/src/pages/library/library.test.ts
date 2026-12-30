@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/svelte';
+import { createRawSnippet } from 'svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Track } from '$lib/api/types';
 import { router } from '$lib/router.svelte';
@@ -6,6 +7,7 @@ import { fakeServer, json } from '../../test/fakes';
 import { commonQuality, discs } from './discs';
 import { labels, letterAt, letterFor, letterOf } from './letters';
 import LibraryEmpty from './LibraryEmpty.svelte';
+import Shelf from './Shelf.svelte';
 import { Sort } from './sorts.svelte';
 
 const letters = [
@@ -108,4 +110,17 @@ describe('LibraryEmpty', () => {
     expect(await screen.findByText(problem)).toBeVisible();
     await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Music folders' })).toBeVisible());
   });
+});
+
+it('shows the arrows of a shelf when more cards arrive', async () => {
+  const children = createRawSnippet(() => ({ render: () => '<li>One</li>' }));
+  render(Shelf, { title: 'Albums', children });
+  const row = screen.getByRole('list', { name: 'Albums' });
+  Object.defineProperties(row, {
+    clientWidth: { value: 300 },
+    scrollWidth: { get: () => row.children.length * 200 },
+  });
+  expect(screen.queryByRole('button', { name: 'More of Albums' })).toBeNull();
+  row.append(document.createElement('li'));
+  expect(await screen.findByRole('button', { name: 'More of Albums' })).toBeEnabled();
 });

@@ -127,7 +127,8 @@ func (req ConnectRequest) task(w *world, zones []string) connectTask {
 }
 
 // Release silences zones. Music that others hear goes on for them. Linked receivers leave their group and get their
-// earlier inputs back. A zone that can't be silenced otherwise is turned off, and the others stay on.
+// earlier inputs back, except that zones which yamusi woke for the link are turned off, because the input could make a
+// sound. A zone that can't be silenced otherwise is turned off, too. The others stay on.
 //
 // It returns a *model.Conflict if other zones can't go on.
 func (h *House) Release(ctx context.Context, req ReleaseRequest) (*Result, error) {
@@ -327,7 +328,7 @@ func (h *House) change(ctx context.Context, zones []string, resolve string, how 
 			defer a.steady()()
 		}
 		r := a.runner()
-		h.rememberInputs(ctx, w, d.steps)
+		h.rememberInputs(ctx, w, d)
 		if err := r.run(a.ctx, d.steps); err != nil { //nolint:contextcheck // a.ctx comes from ctx.
 			h.refresh(context.WithoutCancel(ctx), a.awake(), 0, h.pace.look)
 			return total.orNil(), err
@@ -418,8 +419,9 @@ func (h *House) problems(out map[string]string) []ZoneProblem {
 	return list
 }
 
-// rememberInputs notes what zones go back to after a link.
-func (h *House) rememberInputs(ctx context.Context, w *world, steps []step) {
+// rememberInputs notes what zones go back to after a link: an input, or standby.
+func (h *House) rememberInputs(ctx context.Context, w *world, d *draft) {
+	touched := d.touched()
 	h.remember(ctx, func(m *memory) {
 		note := func(r *receiver, keys []string) {
 			for _, key := range keys {
@@ -428,12 +430,27 @@ func (h *House) rememberInputs(ctx context.Context, w *world, steps []step) {
 				}
 			}
 		}
-		for _, s := range steps {
+		for _, s := range d.steps {
 			if s.kind == stepInput && slices.Contains(hidden, s.input) {
 				note(w.receiver(s.receiver), s.zones)
 			}
 			for _, j := range s.joins {
 				note(w.receiver(j.receiver), j.zones)
+			}
+		}
+		for _, id := range touched {
+			before, after := w.receiver(id), d.receiver(id)
+			for i := range after.zones {
+				switch z := &after.zones[i]; {
+				case !after.follows(z):
+					m.Woken = remove(m.Woken, z.id)
+				case before.zones[i].on:
+					// Whoever woke it did that earlier.
+				case d.wakes:
+					m.Woken = remove(m.Woken, z.id) // Somebody wants it on.
+				default:
+					m.Woken = add(m.Woken, z.id)
+				}
 			}
 		}
 	})

@@ -10,7 +10,6 @@
   import { toasts } from '$lib/toasts.svelte';
   import Button from '$lib/ui/Button.svelte';
   import PageHeader from '$lib/ui/PageHeader.svelte';
-  import { changeSettings } from './general';
   import { drawings } from './glyphs';
   import Row from './Row.svelte';
   import Section from './Section.svelte';
@@ -32,7 +31,7 @@
 
   async function change(what: Partial<Settings>) {
     try {
-      await changeSettings(what);
+      await call(api.PATCH('/api/v1/settings', { body: what }));
       await general.load();
     } catch (error) {
       toasts.error(error);

@@ -256,6 +256,22 @@ func TestPlanStoppingOneOfSeveral(t *testing.T) {
 			t.Error("the leader should go on alone")
 		}
 	})
+	t.Run("client that was off", func(t *testing.T) {
+		w := w.clone()
+		_, z := w.zone("b.main")
+		z.earlier, z.woken = "hdmi2", true
+		d, c := release(w, false, "b.main").ask(w, "")
+		wantNoConflict(t, d, c)
+		if _, z := d.zone("b.main"); z.on || z.input == "hdmi2" {
+			t.Errorf("got %+v, want it off without a sound from its earlier input", z)
+		}
+		z.earlier = yxc.InputServer
+		d, c = release(w, false, "b.main").ask(w, "")
+		wantNoConflict(t, d, c)
+		if _, z := d.zone("b.main"); !z.on || z.input != yxc.InputServer {
+			t.Errorf("got %+v, want it on, because its earlier input is silent", z)
+		}
+	})
 	t.Run("shares the player", func(t *testing.T) {
 		d, c := release(w, false, "a.zone2").ask(w, "")
 		wantNoConflict(t, d, c)

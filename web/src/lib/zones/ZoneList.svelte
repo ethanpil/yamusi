@@ -15,9 +15,11 @@
   interface Props {
     /** Choose zones without controlling them, as in the question where to play something. */
     choosing?: Selection;
+    /** The only zones to offer, or null for all. */
+    among?: string[] | null;
   }
 
-  let { choosing }: Props = $props();
+  let { choosing, among = null }: Props = $props();
 
   const selection = $derived(choosing ?? shared);
   const canSave = $derived(
@@ -26,6 +28,15 @@
       ![house.everywhere, ...house.groupEntries, ...house.receiverEntries].some((entry) =>
         sameZones(entry.zoneIds, selection.musicIds),
       ),
+  );
+  const offers = (zoneId: string) => !among || among.includes(zoneId);
+  const offersAll = (entry: Entry) => entry.zoneIds.every(offers);
+  const receivers = $derived(
+    among
+      ? house.receiverEntries
+          .map((entry) => ({ ...entry, zoneIds: entry.zoneIds.filter(offers) }))
+          .filter((entry) => entry.zoneIds.length)
+      : house.receiverEntries,
   );
   let editing = $state.raw<{ entry?: Entry; zoneIds?: string[] } | null>(null);
   const edit = (entry: Entry) => (choosing ? undefined : () => (editing = { entry }));
@@ -41,18 +52,18 @@
 
 <div {@attach steady}>
   <ul>
-    {#if house.everywhere.zoneIds.length > 1}
+    {#if house.everywhere.zoneIds.length > 1 && offersAll(house.everywhere)}
       <li><EntryRow entry={house.everywhere} {selection} /></li>
     {/if}
-    {#each house.groupEntries as entry (entry.id)}
+    {#each house.groupEntries.filter(offersAll) as entry (entry.id)}
       <li><EntryRow {entry} {selection} onedit={edit(entry)} /></li>
     {/each}
-    {#each house.receiverEntries as entry (entry.id)}
+    {#each receivers as entry (entry.id)}
       {const zones = $derived(house.receiver(entry.id)?.zones ?? [])}
       <li class="receiver">
         <EntryRow {entry} {selection} onedit={edit(entry)} />
         <ul class="zones" aria-label={entry.name}>
-          {#each zones.filter((zone) => !choosing || zone.music) as zone (zone.id)}
+          {#each zones.filter((zone) => (!choosing || zone.music) && offers(zone.id)) as zone (zone.id)}
             <li><ZoneRow {zone} {selection} volume={!choosing} /></li>
           {/each}
         </ul>

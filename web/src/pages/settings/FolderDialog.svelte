@@ -36,7 +36,8 @@
   /** Goes up with every request, because answers can overtake each other. */
   let round = 0;
 
-  const typed = $derived(listing !== null && path.trim() !== listing.path);
+  /** Whether the field names another folder. Spaces around it are mistakes, unless the folder has them. */
+  const typed = $derived(listing !== null && ![path, path.trim()].includes(listing.path));
 
   async function open(goal: string): Promise<boolean> {
     const mine = ++round;
@@ -74,7 +75,7 @@
     busy = true;
     problem = '';
     try {
-      await onsave(path);
+      await onsave(listing?.path ?? path.trim());
       onclose();
     } catch (error) {
       problem = (error as Error).message;

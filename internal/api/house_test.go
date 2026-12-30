@@ -22,6 +22,7 @@ import (
 	"github.com/ethanpil/yamusi/internal/musiccast/sim"
 	"github.com/ethanpil/yamusi/internal/musiccast/upnp"
 	"github.com/ethanpil/yamusi/internal/player"
+	"github.com/ethanpil/yamusi/internal/store"
 )
 
 // houseHarness is the API with a house that runs, and two simulated receivers: a is an RX-A6A with four zones,
@@ -388,6 +389,20 @@ func TestGroups(t *testing.T) {
 		t.Errorf("groups = %+v", got)
 	}
 	h.want(404, h.send("PUT", "groups/nope", changed))
+
+	// A zone that its receiver doesn't report anymore can stay, but not come anew.
+	hidden := h.a.DeviceID() + ".zone9"
+	err := h.store.SaveReport(t.Context(), store.ReceiverReport{ID: h.a.DeviceID(), Host: h.a.Addr(), Zones: []store.ZoneReport{{Key: "zone9"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	changed["zoneIds"] = []string{zone2, hidden}
+	h.want(422, h.send("PUT", "groups/"+group.ID, changed))
+	if _, err := h.store.UpdateGroup(t.Context(), model.Group{ID: group.ID, Name: "Desk", ZoneIDs: []string{hidden}}); err != nil {
+		t.Fatal(err)
+	}
+	h.want(200, h.send("PUT", "groups/"+group.ID, changed))
+	h.want(422, h.send("POST", "groups", changed))
 
 	// Removing the receiver takes the group along.
 	h.want(204, h.send("DELETE", "receivers/"+h.a.DeviceID(), nil))

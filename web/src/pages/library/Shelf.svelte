@@ -32,6 +32,14 @@
     return () => watcher.disconnect();
   });
 
+  // Cards come and go without a change of the row's own size.
+  $effect(() => {
+    if (!row) return;
+    const watcher = new MutationObserver(measure);
+    watcher.observe(row, { childList: true });
+    return () => watcher.disconnect();
+  });
+
   function turn(pages: number) {
     if (!row) return;
     const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;

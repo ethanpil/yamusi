@@ -196,7 +196,7 @@ func (p *Player) start(ctx context.Context, s *stream) time.Duration {
 	// From here on, there may be sound.
 	s.done.playing = true
 	s.next, s.ready, s.recheck, s.disturbed = nil, nil, false, false
-	s.now, s.length, s.badFetches, s.brokeOff = ready.load, ready.load.Length, 0, false
+	s.now, s.length, s.badFetches, s.brokeOff, s.delivered = ready.load, ready.load.Length, 0, false, false
 	s.pos, s.began = ready.load.Start, p.now()
 	s.seen, s.seenAt = -1, time.Time{}
 	s.tell(ready.load)
@@ -533,7 +533,7 @@ func (p *Player) act(s *stream, v verdict, o house.Observation) time.Duration {
 		return time.Millisecond // Judge again, with the new song.
 	case ended:
 		p.countPlay(s)
-		if s.status == model.StatePlaying {
+		if s.status == model.StatePlaying || s.delivered {
 			s.failures = 0 // Also if it was too short for playsOn to be sure.
 		}
 		next, ok := 0, false

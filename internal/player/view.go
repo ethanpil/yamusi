@@ -228,6 +228,9 @@ func (p *Player) FetchEnded(f media.Fetch, result media.FetchResult) {
 				s.brokeOff = true
 				signal(s.kick)
 			}
+			if result.Complete && result.Bytes > 0 && f.Tag != "" && s.now.Tag == f.Tag {
+				s.delivered = true
+			}
 		}
 		return
 	}

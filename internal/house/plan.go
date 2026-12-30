@@ -564,7 +564,8 @@ func (w *world) sources() []source {
 }
 
 // silence ends what the zones hear, with as little else as possible: music that nobody else hears stops,
-// linked receivers leave and get their earlier inputs back, and whatever still makes a sound is turned off.
+// linked receivers leave and get their earlier inputs back, or go back to standby if yamusi woke them for this, and
+// whatever still makes a sound is turned off.
 // Zones on used receivers can only be turned off.
 func (d *draft) silence(zones []string, off bool, used map[string]bool) {
 	heard := map[string]source{}
@@ -576,7 +577,7 @@ func (d *draft) silence(zones []string, off bool, used map[string]bool) {
 	d.stopMusic(zones, used)
 	for _, r := range d.receivers {
 		if r.online && !used[r.id] {
-			d.goHome(r, zones)
+			d.goHome(r, zones, off)
 		}
 	}
 	d.turnOff(slices.DeleteFunc(slices.Clone(zones), func(id string) bool {
@@ -636,12 +637,22 @@ func (d *draft) noteEnded(keep string) {
 }
 
 // goHome gives leaving zones their own inputs back, and takes a receiver out of its group if nobody else needs
-// that.
-func (d *draft) goHome(r *receiver, leaving []string) {
+// that. With off, the zones are about to be turned off anyway.
+func (d *draft) goHome(r *receiver, leaving []string, off bool) {
+	send := func(z *zone) {
+		switch home := z.home(); {
+		case !z.on || home == "":
+			// Zones that are off keep mc_link. They can't change, and are silent when they wake.
+		case z.woken && !off && home != yxc.InputServer:
+			d.turnOff([]string{z.id}) // It was off before the music, and its input could make a sound.
+		default:
+			d.do(step{kind: stepInput, receiver: r.id, zones: []string{z.key}, input: home})
+		}
+	}
 	for i := range r.zones {
 		z := &r.zones[i]
-		if z.input == yxc.InputMainSync && z.earlier != "" && z.home() != "" && z.on && !r.inParty(z) && slices.Contains(leaving, z.id) {
-			d.do(step{kind: stepInput, receiver: r.id, zones: []string{z.key}, input: z.home()})
+		if z.input == yxc.InputMainSync && z.earlier != "" && !r.inParty(z) && slices.Contains(leaving, z.id) {
+			send(z)
 		}
 	}
 	var linked []string
@@ -667,10 +678,8 @@ func (d *draft) goHome(r *receiver, leaving []string) {
 		d.leaveGroup(r)
 	}
 	for _, key := range linked {
-		z := r.zone(key)
-		// Zones that are off keep mc_link. They can't change, and are silent when they wake.
-		if home := z.home(); z.on && home != "" && z.input == yxc.InputMCLink {
-			d.do(step{kind: stepInput, receiver: r.id, zones: []string{key}, input: home})
+		if z := r.zone(key); z.input == yxc.InputMCLink {
+			send(z)
 		}
 	}
 }
@@ -707,17 +716,21 @@ func (d *draft) turnOff(zones []string) {
 }
 
 // endOurParty ends the party mode that yamusi started once at most the leaving zones follow, in silence.
-// With keepOn, they stay on.
+// With keepOn, they stay on, except for zones that yamusi woke, because their own inputs could make a sound.
 func (d *draft) endOurParty(receiverID string, leaving []string, keepOn bool) {
 	r := d.receiver(receiverID)
 	if !r.party || !r.partyIsOurs {
 		return
 	}
-	var followers []string
+	var followers, woken []string
 	for i := range r.zones {
 		if z := &r.zones[i]; z.on && r.inParty(z) {
 			if d.sound(r, z) != (source{}) || !slices.Contains(leaving, z.id) {
 				return
+			}
+			if keepOn && z.woken && z.input != yxc.InputServer {
+				woken = append(woken, z.id)
+				continue
 			}
 			followers = append(followers, z.key)
 		}
@@ -725,6 +738,7 @@ func (d *draft) endOurParty(receiverID string, leaving []string, keepOn bool) {
 	if len(followers) > 0 && !keepOn {
 		return
 	}
+	d.turnOff(woken)
 	d.do(step{kind: stepParty, receiver: r.id, on: false})
 	if len(followers) > 0 {
 		d.do(step{kind: stepPower, receiver: r.id, zones: followers, on: true})

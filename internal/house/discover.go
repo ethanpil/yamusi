@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/ethanpil/yamusi/internal/model"
@@ -22,8 +23,13 @@ var errOtherReceiver = errors.New("another receiver has this address")
 
 // discover starts everything that finds receivers.
 func (h *House) discover() {
+	// People listed them in the order that they want to see, so each waits until those before it were tried once.
+	before := make(chan struct{})
+	close(before)
 	for _, host := range h.options.Receivers {
-		h.goRun(func(ctx context.Context) { h.addFixed(ctx, host) })
+		turn, tried := before, make(chan struct{})
+		h.goRun(func(ctx context.Context) { h.addFixed(ctx, host, turn, tried) })
+		before = tried
 	}
 	if !h.options.Discovery {
 		return
@@ -72,10 +78,22 @@ func (h *House) missing() bool {
 }
 
 // addFixed adds a receiver from the configuration as soon as it answers. A name may lead to another
-// address later, so it keeps looking while the receiver is offline.
-func (h *House) addFixed(ctx context.Context, host string) {
+// address later, so it keeps looking while the receiver is offline. It adds nothing before turn is closed, and
+// closes tried after turn and the first attempt.
+func (h *House) addFixed(ctx context.Context, host string, turn <-chan struct{}, tried chan<- struct{}) {
 	wait, reported := h.pace.retry, false
 	id := ""
+	await := func() {
+		select {
+		case <-turn:
+		case <-ctx.Done():
+		}
+	}
+	done := sync.OnceFunc(func() {
+		await()
+		close(tried)
+	})
+	defer done()
 	add := func() (string, error) {
 		if id := h.onlineAt(host); id != "" {
 			return id, nil
@@ -84,6 +102,7 @@ func (h *House) addFixed(ctx context.Context, host string) {
 		if err != nil {
 			return "", err
 		}
+		await()
 		return h.adopt(ctx, found, bySettings)
 	}
 	for {
@@ -95,6 +114,7 @@ func (h *House) addFixed(ctx context.Context, host string) {
 		}
 		if !online {
 			added, err := add()
+			done()
 			switch {
 			case err == nil && added == "":
 				wait = h.pace.retryMax // Somebody removed it.
@@ -337,6 +357,7 @@ func (h *House) Forget(ctx context.Context, id string) error {
 		m.Forgotten = add(m.Forgotten, id)
 		m.Party = remove(m.Party, id)
 		mine := func(zone string) bool { return strings.HasPrefix(zone, id+".") }
+		m.Woken = slices.DeleteFunc(m.Woken, mine)
 		for zone := range m.Earlier {
 			if mine(zone) {
 				delete(m.Earlier, zone)

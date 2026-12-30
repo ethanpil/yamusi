@@ -810,7 +810,8 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        /** Change some of the general settings */
+        patch: operations["update-settings"];
         trace?: never;
     };
     "/api/v1/state": {
@@ -1085,7 +1086,7 @@ export interface paths {
         put?: never;
         /**
          * Stop what zones hear
-         * @description This also takes zones off a stream that others go on hearing. Zones stay on where that is possible. Linked zones get their earlier input back, and may play that.
+         * @description This also takes zones off a stream that others go on hearing. Zones stay on where that is possible. Linked zones get their earlier input back, and may play that. Those that yamusi woke are turned off instead.
          */
         post: operations["stop-zones"];
         delete?: never;
@@ -1664,6 +1665,12 @@ export interface components {
              * @enum {string}
              */
             scanEvery: "hourly" | "daily" | "weekly" | "monthly" | "manual";
+        };
+        SettingsPatch: {
+            onlineArt?: boolean;
+            radioSearch?: boolean;
+            /** @enum {string} */
+            scanEvery?: "hourly" | "daily" | "weekly" | "monthly" | "manual";
         };
         SleepInput: {
             /**
@@ -3710,6 +3717,39 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["Settings"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Settings"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "update-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SettingsPatch"];
             };
         };
         responses: {

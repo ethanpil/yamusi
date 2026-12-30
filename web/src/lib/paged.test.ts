@@ -54,4 +54,20 @@ describe('Paged', () => {
     await vi.waitFor(() => expect(list.at(0)).toBe(0));
     expect(list.problem).toBe('');
   });
+
+  it('keeps the failure of one page while another one loads', async () => {
+    const { list, load } = numbers();
+    list.need(0, 0);
+    await vi.waitFor(() => expect(list.total).toBe(1000));
+    load.mockRejectedValueOnce(new Error('No answer'));
+    list.need(pageSize, pageSize * 3 - 1);
+    await vi.waitFor(() => expect(list.at(pageSize * 2)).toBe(pageSize * 2));
+    expect(list.at(pageSize)).toBeUndefined();
+    expect(list.problem).toBe('No answer');
+    list.need(pageSize * 2, pageSize * 2); // Scrolled on.
+    expect(list.problem).toBe('');
+    list.need(pageSize, pageSize);
+    await vi.waitFor(() => expect(list.at(pageSize)).toBe(pageSize));
+    expect(list.problem).toBe('');
+  });
 });

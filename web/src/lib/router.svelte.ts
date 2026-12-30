@@ -30,8 +30,12 @@ export class Router {
     };
   }
 
-  /** Goes to a path. Use replace for redirects and for changes that Back should skip. */
+  /**
+   * Goes to a path, unless it's the one on the screen. Use replace for redirects and for changes that
+   * Back should skip.
+   */
   go(to: string, { replace = false } = {}): void {
+    if (to === location.pathname + location.search) return;
     if (replace) history.replaceState({ entry: this.#entry }, '', to);
     else history.pushState({ entry: newId() }, '', to);
     this.#sync();
@@ -69,7 +73,7 @@ export class Router {
     if (!link || link.target || link.hasAttribute('download')) return;
     if (link.origin !== location.origin || isServerPath(link.pathname)) return;
     event.preventDefault();
-    if (link.href !== location.href) this.go(link.pathname + link.search);
+    this.go(link.pathname + link.search);
   };
 }
 

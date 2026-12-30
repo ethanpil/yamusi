@@ -204,18 +204,20 @@ class Actions {
     );
   }
 
-  /** Plays an input. Name its receiver if the zones belong to several. Asks where if necessary. */
-  async input(input: Input, receiverId?: string): Promise<boolean> {
+  /**
+   * Plays an input of a receiver in the selected zones. If none is selected, it asks which zones of
+   * that receiver, because another one has its own input with the same ID.
+   */
+  async input(input: Input, receiverId: string): Promise<boolean> {
     const before = selection.ids;
-    const zoneIds = before.length ? before : await chooser.ask(input.name);
+    const zoneIds = before.length ? before : await chooser.ask(input.name, reach(receiverId));
     if (!zoneIds?.length) return false;
     selection.set(zoneIds);
-    const own = zoneIds.some((id) => house.zone(id)?.receiverId === receiverId);
     return this.#act(
       (ids, resolve) =>
         call(
           api.PUT('/api/v1/zones/input', {
-            body: { zoneIds: ids, input: input.id, receiverId: own ? receiverId : undefined, resolve },
+            body: { zoneIds: ids, input: input.id, receiverId, resolve },
           }),
         ),
       zoneIds,
@@ -373,6 +375,12 @@ class Actions {
       return false;
     }
   }
+}
+
+/** The zones that can play inputs of a receiver. Those without an input of their own follow Main. */
+function reach(receiverId: string): string[] {
+  const zones = house.receiver(receiverId)?.zones ?? [];
+  return zones.filter((zone) => zone.music).map((zone) => zone.id);
 }
 
 function isPlaying(title: string, zoneIds: string[]): string {

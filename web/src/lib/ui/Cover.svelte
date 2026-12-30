@@ -21,25 +21,17 @@
   const looks = 6;
   const shapes = 5;
   const id = $derived(hash(name));
-  let broken = $state('');
-  const show = $derived(hasArt(src) && src !== broken);
-
-  function fail() {
-    if (!src) return;
-    noArt(src);
-    broken = src;
-  }
 </script>
 
 <div class={['cover', `look${id % looks}`, { round }]} aria-hidden="true">
-  {#if show && src}
+  {#if hasArt(src)}
     <img
       src={artAt(src, pixels)}
       alt=""
       loading={eager ? 'eager' : 'lazy'}
       decoding="async"
       draggable="false"
-      onerror={fail}
+      onerror={() => src && noArt(src)}
     />
   {:else}
     <div class={['shape', `shape${id % shapes}`]}></div>

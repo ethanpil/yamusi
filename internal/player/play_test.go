@@ -139,7 +139,8 @@ func TestPauseSeekAndResume(t *testing.T) {
 }
 
 func TestQuickPresses(t *testing.T) {
-	l := newLab(t, labOptions{songs: []float64{400, 400, 400, 400, 400, 400}}, sim.RXA6A, sim.RXS602)
+	// At a higher speed, 3 seconds pass between two presses, and then "previous" starts the song again.
+	l := newLab(t, labOptions{speed: 1, songs: []float64{400, 400, 400, 400, 400, 400}}, sim.RXA6A, sim.RXS602)
 	out := l.play("one", "a.main", "b.main")
 	l.wantState(out.StreamID, model.StatePlaying, "one")
 	l.sims["a"].ForgetCalls()
@@ -494,8 +495,10 @@ func TestConflicts(t *testing.T) {
 		conflict := wantConflict(t, err, model.ConflictFollows)
 		_, err = l.Stop(t.Context(), StopRequest{ZoneIDs: l.ids("a.main"), Resolve: conflict.Options[0].ID})
 		must(t, err)
-		l.wantHears("", "a.main")
-		l.wantHears("input:av3", "a.zone2") // Its own input is back.
+		l.wantHears("", "a.main", "a.zone2")
+		if l.sims["a"].State().Zone("zone2").On {
+			t.Error("Zone 2 was off before, so it must not go back to its own input")
+		}
 		if l.owned() != 0 || len(l.resumables()) != 0 {
 			t.Errorf("left: %+v %+v", l.streams(), l.resumables())
 		}

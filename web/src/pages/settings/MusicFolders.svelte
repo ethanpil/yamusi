@@ -13,7 +13,6 @@
   import Select from '$lib/ui/Select.svelte';
   import FieldDialog from './FieldDialog.svelte';
   import FolderDialog from './FolderDialog.svelte';
-  import { changeSettings } from './general';
   import { drawings } from './glyphs';
   import { removing } from './removing.svelte';
   import Row from './Row.svelte';
@@ -67,7 +66,7 @@
 
   async function schedule(scanEvery: Settings['scanEvery']) {
     try {
-      await changeSettings({ scanEvery });
+      await call(api.PATCH('/api/v1/settings', { body: { scanEvery } }));
     } catch (error) {
       toasts.error(error);
     }

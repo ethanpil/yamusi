@@ -19,17 +19,26 @@ interface Loaded<T> {
 export class Paged<T> {
   /** Null until the first page arrives. */
   total = $state<number | null>(null);
-  /** Why the last page didn't load, or empty. */
-  problem = $state('');
   /** Goes up when the list is out of date. Pages of earlier rounds stay until they load again. */
   round = $state(0);
 
   #load: Load<T>;
   #pages = new SvelteMap<number, Loaded<T>>();
   #loading = new Map<number, number>();
+  /** Why pages didn't load. */
+  #problems = new SvelteMap<number, string>();
+  /** The pages that are on the screen. */
+  #needed = $state.raw({ first: 0, end: 0 });
 
   constructor(load: Load<T>) {
     this.#load = load;
+  }
+
+  /** Why a page on the screen didn't load, or empty. */
+  get problem(): string {
+    const { first, end } = this.#needed;
+    for (const [page, problem] of this.#problems) if (page >= first && page <= end) return problem;
+    return '';
   }
 
   /** The item at this position, or undefined while it loads. */
@@ -42,13 +51,14 @@ export class Paged<T> {
     const last = Math.max(0, (this.total ?? 1) - 1);
     const first = Math.floor(Math.max(0, from) / pageSize);
     const end = Math.floor(Math.min(Math.max(from, to), last) / pageSize);
+    this.#needed = { first, end };
     for (let page = first; page <= end; page++) void this.#fetch(page);
     this.#forget((first + end) / 2);
   }
 
   /** Tries again after a problem. */
   retry(): void {
-    this.problem = '';
+    this.#problems.clear();
     this.round++;
   }
 
@@ -66,9 +76,9 @@ export class Paged<T> {
       if (this.round !== round) return;
       this.#pages.set(page, { items, round });
       this.total = total;
-      this.problem = '';
+      this.#problems.delete(page);
     } catch (error) {
-      if (this.round === round) this.problem = (error as Error).message;
+      if (this.round === round) this.#problems.set(page, (error as Error).message);
     } finally {
       if (this.#loading.get(page) === round) this.#loading.delete(page);
     }

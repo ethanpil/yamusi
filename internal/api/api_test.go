@@ -285,6 +285,14 @@ func TestSettings(t *testing.T) {
 		t.Errorf("saved settings = %+v, want %+v", got, want)
 	}
 	h.want(422, h.do("PUT", "/api/v1/settings", `{"scanEvery":"yearly","onlineArt":true,"radioSearch":false}`))
+
+	h.want(200, h.do("PATCH", "/api/v1/settings", `{"scanEvery":"hourly"}`))
+	h.want(200, h.do("PATCH", "/api/v1/settings", `{"onlineArt":false}`))
+	got = decode[model.Settings](t, h.want(200, h.do("PATCH", "/api/v1/settings", `{"radioSearch":true}`)))
+	if want := (model.Settings{ScanEvery: "hourly", RadioSearch: true}); got != want {
+		t.Errorf("settings after three changes = %+v, want %+v", got, want)
+	}
+	h.want(422, h.do("PATCH", "/api/v1/settings", `{"scanEvery":"yearly"}`))
 }
 
 func TestLogsHideSignaturesAndQueries(t *testing.T) {

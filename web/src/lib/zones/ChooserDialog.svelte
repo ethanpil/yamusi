@@ -23,7 +23,7 @@
 {#if chosen}
   <Modal label={title} onclose={() => chooser.answer(null)} class="chooser">
     <h2>{title}</h2>
-    <div class="zones"><ZoneList choosing={chosen} /></div>
+    <div class="zones"><ZoneList choosing={chosen} among={chooser.among} /></div>
     <div class="actions">
       {#if house.loaded && !house.receivers.length}
         <Button variant="primary" onclick={addReceivers}>Add receivers</Button>

@@ -220,6 +220,11 @@ func zoneReports(f *yxc.Features, names *yxc.Names) []store.ZoneReport {
 
 // reload reads the names and settings of all receivers from the database.
 func (h *House) reload(ctx context.Context) error {
+	// One at a time, or a slow old answer replaces a newer one.
+	if err := h.reloading.take(ctx); err != nil {
+		return err
+	}
+	defer h.reloading.release()
 	saved, err := h.store.Receivers(ctx)
 	if err != nil {
 		return err

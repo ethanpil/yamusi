@@ -142,10 +142,11 @@ func (h *House) tidyUp(ctx context.Context, s step, wrong func() []step) {
 	h.refresh(ctx, a.claimed, 0, h.pace.look)
 }
 
-// forgetInputs drops earlier inputs of zones that aren't linked anymore, because someone chose another source.
+// forgetInputs drops earlier inputs of zones that aren't linked anymore, because someone chose another source. It also
+// forgets that yamusi woke a zone if someone did that, or turned the zone off.
 func (h *House) forgetInputs(ctx context.Context) {
 	w := h.snapshot()
-	var gone []string
+	var gone, own []string
 	h.mu.Lock()
 	busy := map[string]bool{}
 	for _, d := range h.devices {
@@ -156,12 +157,18 @@ func (h *House) forgetInputs(ctx context.Context) {
 			gone = append(gone, id)
 		}
 	}
+	for _, id := range h.memory.Woken {
+		if r, z := w.zone(id); z != nil && r.online && !busy[r.id] && z.input != "" && !r.follows(z) {
+			own = append(own, id)
+		}
+	}
 	h.mu.Unlock()
-	if len(gone) > 0 {
+	if len(gone)+len(own) > 0 {
 		h.remember(ctx, func(m *memory) {
 			for _, id := range gone {
 				delete(m.Earlier, id)
 			}
+			m.Woken = without(m.Woken, own)
 		})
 	}
 }

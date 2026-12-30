@@ -8,9 +8,9 @@ import { fakeServer, json } from '../../test/fakes';
 import { household } from '../../test/house';
 import { ago } from './ago';
 import FolderDialog from './FolderDialog.svelte';
-import { changeSettings } from './general';
 import { nameOf, parentOf } from './paths';
 import { scanText } from './scan';
+import Settings from './Settings.svelte';
 import ZoneSettings from './ZoneSettings.svelte';
 
 const press = (name: string | RegExp) => userEvent.click(screen.getByRole('button', { name }));
@@ -52,12 +52,20 @@ it('understands paths of every system', () => {
   expect(parentOf('\\\\nas\\share\\Music')).toBe('\\\\nas\\share');
 });
 
-it('changes only the settings that it is told to', async () => {
-  const put = vi.fn((body: unknown) => json(200, body));
-  const saved = { scanEvery: 'weekly', onlineArt: false, radioSearch: true };
-  fakeServer({ 'GET /api/v1/settings': () => json(200, saved), 'PUT /api/v1/settings': put });
-  await changeSettings({ onlineArt: true });
-  expect(put.mock.calls[0]?.[0]).toEqual({ ...saved, onlineArt: true });
+it('sends only the settings that changed, so that quick changes add up', async () => {
+  const patch = vi.fn((_body: unknown) => json(200, {}));
+  fakeServer({
+    'GET /api/v1/settings': () =>
+      json(200, { scanEvery: 'weekly', onlineArt: false, radioSearch: true }),
+    'PATCH /api/v1/settings': patch,
+  });
+  render(Settings);
+  const covers = screen.getByRole('switch', { name: 'Find missing covers' });
+  await vi.waitFor(() => expect(covers).toBeEnabled());
+  covers.click();
+  screen.getByRole('switch', { name: 'Search radio stations' }).click();
+  await vi.waitFor(() => expect(patch).toHaveBeenCalledTimes(2));
+  expect(patch.mock.calls.map(([body]) => body)).toEqual([{ onlineArt: true }, { radioSearch: false }]);
 });
 
 describe('the group form', () => {
@@ -75,6 +83,19 @@ describe('the group form', () => {
     await press('Save group');
     await vi.waitFor(() => expect(onclose).toHaveBeenCalled());
     expect(post.mock.calls[0]?.[0]).toEqual({ name: 'Party', icon: 'Living', zoneIds: ['b.main'] });
+  });
+
+  it('tries again after a failure', async () => {
+    const answers = [json(503, { detail: 'Try again.' }), json(201, {})];
+    const post = vi.fn(() => answers.shift()!);
+    fakeServer({ 'POST /api/v1/groups': post });
+    const onclose = vi.fn();
+    render(EntryDialog, { zoneIds: ['b.main'], onclose });
+    await userEvent.type(screen.getByLabelText('Name'), 'Party');
+    await press('Save group');
+    await vi.waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Try again.'));
+    await press('Save group');
+    await vi.waitFor(() => expect(onclose).toHaveBeenCalled());
   });
 
   it('changes zones, and keeps those that are gone at the moment', async () => {
@@ -124,5 +145,18 @@ describe('FolderDialog', () => {
     await press('Use srv');
     expect(onsave).toHaveBeenCalledWith('/srv');
     await vi.waitFor(() => expect(onclose).toHaveBeenCalled());
+  });
+
+  it('uses a folder whose name ends with a space', async () => {
+    const path = '/srv/Music ';
+    fakeServer({
+      'GET /api/v1/library/directories': () => json(200, { path, parent: '/srv', directories: [] }),
+    });
+    const onsave = vi.fn(async () => {});
+    render(FolderDialog, { title: 'Add folder', onsave, onclose() {} });
+    const field = screen.getByLabelText('Folder path');
+    await vi.waitFor(() => expect(field).toHaveValue(path));
+    await press(/^Use Music/);
+    expect(onsave).toHaveBeenCalledWith(path);
   });
 });

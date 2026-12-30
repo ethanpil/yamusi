@@ -37,6 +37,21 @@ type claim struct {
 	polite bool
 	// keep is the ID of a stream that goes on during the action.
 	keep string
+	// asked is the turn that the request got when it arrived, if its songs were looked up first. See arrive.
+	asked uint64
+}
+
+// arrive gives a request its turn. The last request wins, also if an older one took longer to find its songs.
+func (p *Player) arrive() uint64 {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.arrivals++
+	return p.arrivals
+}
+
+// overtaken reports whether every zone was asked to do something else after a request arrived. mu is held.
+func (p *Player) overtaken(zones []string, asked uint64) bool {
+	return len(zones) > 0 && !slices.ContainsFunc(zones, func(id string) bool { return p.asked[id] <= asked })
 }
 
 // begin waits for its turn. A newer action for all of the same zones ends an older one. The action doesn't end with
@@ -49,6 +64,18 @@ func (p *Player) begin(ctx context.Context, zones []string, c claim) (*action, e
 	defer p.mu.Unlock()
 	a.claims = p.claims(zones, c.keep)
 	if !c.polite {
+		if c.asked == 0 {
+			p.arrivals++
+			c.asked = p.arrivals
+		}
+		if p.overtaken(zones, c.asked) {
+			a.stop()
+			a.cancel(ErrSuperseded)
+			return nil, ErrSuperseded
+		}
+		for _, id := range zones {
+			p.asked[id] = max(p.asked[id], c.asked)
+		}
 		for _, other := range p.actions {
 			if len(without(other.zones, zones)) == 0 {
 				other.cancel(ErrSuperseded)

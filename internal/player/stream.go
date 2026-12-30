@@ -72,6 +72,8 @@ type stream struct {
 	badFetches int
 	// brokeOff says that a station ended its stream. The receiver plays what it still has, and then stops.
 	brokeOff bool
+	// delivered is true when the receiver got the whole song, so that a short one counts as played even if nobody saw it.
+	delivered bool
 	// over is true when the receiver plays a song that nobody wants anymore. The stream ends as soon as it is silent.
 	over bool
 	// lost are zones whose receivers vanished. They rejoin when they are back soon.

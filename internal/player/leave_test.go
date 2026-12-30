@@ -598,9 +598,10 @@ func TestSameButtonTwice(t *testing.T) {
 	}}, sim.RXA6A, sim.RXS602)
 	var all sync.WaitGroup
 	for i, song := range []string{"one", "two", "three", "four"} {
+		press := PlayRequest{ZoneIDs: l.ids("a.main", "b.main"), Item: l.album(song)} // Before the wait, as it takes time.
 		all.Go(func() {
 			time.Sleep(time.Duration(i) * 50 * time.Millisecond)
-			_, err := l.Play(t.Context(), PlayRequest{ZoneIDs: l.ids("a.main", "b.main"), Item: l.album(song)})
+			_, err := l.Play(t.Context(), press)
 			if err != nil && (song == "four" || !errors.Is(err, ErrSuperseded)) {
 				t.Errorf("%s: %v", song, err)
 			}

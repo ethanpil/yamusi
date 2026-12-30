@@ -120,7 +120,7 @@ type House struct {
 	changes, sleepers chan struct{}
 	// saving holds a token while the memory is written, and adopting while a receiver is added. reporting is held while
 	// a report is saved or a receiver removed, so that a late report doesn't bring it back.
-	saving, adopting, reporting token
+	saving, adopting, reporting, reloading token
 
 	// mu guards the rest, including the fields of devices that say so. It is never held during requests
 	// or database work.
@@ -146,6 +146,8 @@ type memory struct {
 	Party []string `json:"party,omitempty"`
 	// Earlier holds the inputs of zones before yamusi linked them.
 	Earlier map[string]string `json:"earlier,omitempty"`
+	// Woken are the zones that yamusi turned on and that still follow Main or another receiver.
+	Woken []string `json:"woken,omitempty"`
 	// Sleep is when to turn zones off.
 	Sleep map[string]time.Time `json:"sleep,omitempty"`
 	// Forgotten are receivers that people removed, so that discovery doesn't bring them back.
@@ -156,6 +158,7 @@ var memorySetting = store.Setting[memory]{Key: "house.memory"}
 
 func (m memory) clone() memory {
 	m.Groups, m.Party, m.Forgotten = slices.Clone(m.Groups), slices.Clone(m.Party), slices.Clone(m.Forgotten)
+	m.Woken = slices.Clone(m.Woken)
 	m.Earlier, m.Sleep = maps.Clone(m.Earlier), maps.Clone(m.Sleep)
 	if m.Earlier == nil {
 		m.Earlier = map[string]string{}
@@ -172,7 +175,7 @@ func New(ctx context.Context, options Options) (*House, error) {
 		store: options.Store, finder: options.Finder, log: options.Log, options: options,
 		pace: normalPace.faster(options.Speed), now: time.Now,
 		changes: make(chan struct{}, 1), sleepers: make(chan struct{}, 1),
-		saving: newToken(), adopting: newToken(), reporting: newToken(),
+		saving: newToken(), adopting: newToken(), reporting: newToken(), reloading: newToken(),
 		actions: map[*action]struct{}{}, balances: map[string]*balance{}, watchers: map[*watcher]struct{}{},
 		owned: map[string]bool{}, removed: map[string]bool{}, drowsy: map[string]time.Time{},
 	}
@@ -272,6 +275,7 @@ func (h *House) remember(ctx context.Context, change func(*memory)) {
 
 func (m memory) equal(o memory) bool {
 	return slices.Equal(m.Groups, o.Groups) && slices.Equal(m.Party, o.Party) && slices.Equal(m.Forgotten, o.Forgotten) &&
+		slices.Equal(m.Woken, o.Woken) &&
 		maps.Equal(m.Earlier, o.Earlier) && maps.EqualFunc(m.Sleep, o.Sleep, time.Time.Equal)
 }
 

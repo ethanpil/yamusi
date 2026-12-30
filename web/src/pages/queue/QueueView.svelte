@@ -28,8 +28,8 @@
   const queue = $derived(stream.queue ?? none);
   const list = untrack(() => queueOf(stream));
 
-  /** Rows that the arrow keys carry, until the key goes up. */
-  let carry = $state.raw<Shift | null>(null);
+  /** The row that the arrow keys carry, until the key goes up. */
+  let carry = $state.raw<(Shift & { id: string }) | null>(null);
   let said = $state('');
   let box = $state<HTMLElement>();
   let away = $state<'up' | 'down' | null>(null);
@@ -37,7 +37,7 @@
   const dragging = new Dragging({
     rowHeight: songHeight,
     total: () => list.total ?? 0,
-    ondrop: (drag) => void move(drag),
+    ondrop: (drag) => void move(drag, drag.row.id),
   });
   const drag = $derived(dragging.now);
 
@@ -58,7 +58,10 @@
     void version;
     untrack(() => {
       // Somebody else changed the queue, so the row may not be where it was picked up.
-      if (version > list.version) dragging.cancel();
+      if (version > list.version) {
+        dragging.cancel();
+        carry = null;
+      }
       list.follow(version);
     });
   });
@@ -122,10 +125,10 @@
     return drag ? (goal(at, drag) - at) * songHeight : 0;
   }
 
-  /** Moves a row. The list shows it right away. */
-  async function move({ from, to }: Shift) {
+  /** Moves a row, if it's still there. The list shows it right away. */
+  async function move({ from, to }: Shift, id = list.at(from)?.id) {
     const row = list.at(from);
-    if (!row || from === to || to < 0 || to >= (list.total ?? 0)) return;
+    if (!row || row.id !== id || from === to || to < 0 || to >= (list.total ?? 0)) return;
     const next = to > from ? to + 1 : to;
     const before = list.at(next)?.id;
     said = `${row.track.title}: ${to + 1} of ${list.total}`;
@@ -161,9 +164,12 @@
     const by = { ArrowUp: -1, ArrowDown: 1 }[event.key];
     if (!by || drag) return;
     event.preventDefault();
+    // A key that is held after the row was let go would pick up another one.
+    if (!carry && event.repeat) return;
     const to = at + by;
-    if (to < 0 || to >= (list.total ?? 0)) return;
-    carry = { from: carry?.from ?? at, to };
+    const id = carry?.id ?? list.at(at)?.id;
+    if (!id || to < 0 || to >= (list.total ?? 0)) return;
+    carry = { id, from: carry?.from ?? at, to };
     await focusGrip(to);
   }
 
@@ -179,7 +185,7 @@
     if (!carry) return;
     const shift = carry;
     carry = null;
-    void move(shift);
+    void move(shift, shift.id);
   }
 
   function left(event: FocusEvent) {

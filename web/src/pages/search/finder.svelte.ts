@@ -11,7 +11,8 @@ export class Finder {
   result = $state.raw<SearchResult | null>(null);
   problem = $state('');
 
-  #text = '';
+  /** Null after leave, so that find asks again. */
+  #text: string | null = '';
   #timer: ReturnType<typeof setTimeout> | undefined;
   #request: AbortController | undefined;
 
@@ -34,6 +35,11 @@ export class Finder {
     }
     // The first letter doesn't wait.
     this.#timer = setTimeout(this.load, this.result ? pauseMs : 0);
+  }
+
+  /** The page closes. The answer stays, but it can be out of date when the page opens again. */
+  leave(): void {
+    this.#text = null;
   }
 
   /** Searches again, such as after the library changed. */

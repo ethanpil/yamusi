@@ -64,7 +64,8 @@
   const album = $derived(stream?.now.album ?? '');
   const asleepIn = $derived(player.sleepAt ? (player.sleepAt - clock.now) / 1000 : null);
 
-  // A link leads to a page, which the player would cover.
+  // The player would cover the page that Back or something in the player leads to. Links close it
+  // themselves, too, because they can lead to the page that is behind it already.
   const openedAt = router.path;
   $effect(() => {
     if (router.path !== openedAt) onclose();
@@ -72,6 +73,11 @@
   $effect(() => {
     if (!selection.ids.length) onclose();
   });
+
+  function showQueue() {
+    onclose();
+    router.go('/queue');
+  }
 </script>
 
 {#snippet tool(icon: string, label: string, run: () => void, solid = false, on = false)}
@@ -104,11 +110,11 @@
             <p class="problem" role="alert"><Icon d={glyphs.warning} size={18} /> {now.problem}</p>
           {:else if stream?.now.kind === 'track'}
             <p>
-              {#if track?.artistId}<a href={`/artists/${track.artistId}`}>{now.detail}</a>{:else}{now.detail}{/if}
+              {#if track?.artistId}<a href={`/artists/${track.artistId}`} onclick={onclose}>{now.detail}</a>{:else}{now.detail}{/if}
             </p>
             {#if album}
               <p>
-                {#if stream.now.albumId}<a href={`/albums/${stream.now.albumId}`}>{album}</a>{:else}{album}{/if}
+                {#if stream.now.albumId}<a href={`/albums/${stream.now.albumId}`} onclick={onclose}>{album}</a>{:else}{album}{/if}
               </p>
             {/if}
           {:else if now.detail}
@@ -168,7 +174,7 @@
       {/if}
 
       <div class="tools">
-        {#if queue}{@render tool(glyphs.queue, 'Queue', () => router.go('/queue'))}{/if}
+        {#if queue}{@render tool(glyphs.queue, 'Queue', showQueue)}{/if}
         {@render tool(glyphs.inputs, 'Inputs', () => (inputsOpen = true))}
         {@render tool(
           glyphs.sleep,

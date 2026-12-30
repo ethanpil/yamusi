@@ -1,3 +1,5 @@
+import { render, screen } from '@testing-library/svelte';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeServer, json } from '../test/fakes';
 import { household, stream } from '../test/house';
@@ -7,6 +9,7 @@ import { house } from './house.svelte';
 import { questions } from './questions.svelte';
 import { selection } from './selection.svelte';
 import { toasts } from './toasts.svelte';
+import ChooserDialog from './zones/ChooserDialog.svelte';
 
 const album = { kind: 'album', id: '5', title: 'Paper Moons' } as const;
 const done = (more = {}) => json(200, { failed: [], late: [], ...more });
@@ -173,5 +176,30 @@ describe('volume', () => {
     });
     for (let volume = 1; volume <= 20; volume++) actions.volume(['a.main'], volume);
     await vi.waitFor(() => expect(seen).toEqual([1, 20]));
+  });
+});
+
+describe('input', () => {
+  const hdmi = { id: 'hdmi1', name: 'TV', network: false, linkable: true };
+
+  it('offers only zones of its receiver, and names it', async () => {
+    const put = vi.fn((_body: unknown) => done());
+    fakeServer({ 'PUT /api/v1/zones/input': put });
+    const played = actions.input(hdmi, 'a');
+    render(ChooserDialog, { chooser });
+    const names = [...document.querySelectorAll('strong')].map((name) => name.textContent);
+    expect(names).toEqual(['Cooking', 'RX-A6A, all zones', 'Living room', 'Kitchen', 'Patio']);
+    await userEvent.click(screen.getByRole('button', { name: /^Kitchen/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Play in Kitchen' }));
+    expect(await played).toBe(true);
+    expect(put.mock.calls[0]?.[0]).toEqual({ zoneIds: ['a.zone2'], input: 'hdmi1', receiverId: 'a' });
+  });
+
+  it('never plays the input of another receiver instead', async () => {
+    const put = vi.fn((_body: unknown) => done());
+    fakeServer({ 'PUT /api/v1/zones/input': put });
+    selection.set(['b.main']);
+    await actions.input(hdmi, 'a');
+    expect(put.mock.calls[0]?.[0]).toMatchObject({ receiverId: 'a' });
   });
 });

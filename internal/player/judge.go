@@ -112,6 +112,8 @@ func (s *stream) judge(o house.Observation, speed float64, p pace) verdict {
 		return ended
 	case s.disturbed || s.busy > 0:
 		return interrupted
+	case s.delivered && s.tooShort(o.At, speed):
+		return ended // The error can be from the song before.
 	case o.Error != "", s.brokeOff:
 		return failed
 	case s.status == model.StateLoading:

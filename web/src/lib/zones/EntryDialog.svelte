@@ -31,6 +31,7 @@
 
   async function save(event: SubmitEvent) {
     event.preventDefault();
+    problem = ''; // From the last try.
     if (!receiver) {
       if (!name.trim()) problem = 'Enter a name.';
       else if (!chosen.length) problem = 'Choose at least one zone.';

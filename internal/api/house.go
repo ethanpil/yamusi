@@ -398,7 +398,7 @@ func (s houseRoutes) powerRoutes(api huma.API) {
 		})
 
 	stop := zoneOp(http.MethodPost, "/stop", "stop-zones", "Stop what zones hear")
-	stop.Description = "This also takes zones off a stream that others go on hearing. Zones stay on where that is possible. Linked zones get their earlier input back, and may play that."
+	stop.Description = "This also takes zones off a stream that others go on hearing. Zones stay on where that is possible. Linked zones get their earlier input back, and may play that. Those that yamusi woke are turned off instead."
 	huma.Register(api, WithConflict(api, stop), func(ctx context.Context, in *body[StopInput]) (*body[Outcome], error) {
 		if err := in.Body.check(); err != nil {
 			return nil, err

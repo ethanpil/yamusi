@@ -54,6 +54,7 @@ func newOutcome(result *house.Result) *Outcome {
 // Play plays an item in the zones, or queues it. It returns when the zones are ready. Whether the music starts shows in
 // the stream's State and Error. Replaced music ends, and Undo brings it back.
 func (p *Player) Play(ctx context.Context, req PlayRequest) (*Outcome, error) {
+	asked := p.arrive()
 	program := req.Program
 	if program == nil {
 		var err error
@@ -75,7 +76,7 @@ func (p *Player) Play(ctx context.Context, req PlayRequest) (*Outcome, error) {
 	default:
 		return nil, invalid("choose when to play this")
 	}
-	a, err := p.begin(ctx, req.ZoneIDs, claim{})
+	a, err := p.begin(ctx, req.ZoneIDs, claim{asked: asked})
 	if err != nil {
 		return nil, err
 	}

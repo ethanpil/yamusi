@@ -73,6 +73,14 @@ describe('Router', () => {
     await expect.poll(() => router.path).toBe('/one');
   });
 
+  it('adds nothing to the history for the page on the screen', () => {
+    router.go('/one?q=a');
+    const { length } = history;
+    router.go('/one?q=a');
+    expect(click('<a href="/one?q=a"><b>x</b></a>')).toBe(true);
+    expect(history.length).toBe(length);
+  });
+
   it('remembers how far pages were scrolled, also after a reload', () => {
     router.scrolled = 500;
     window.dispatchEvent(new Event('pagehide'));

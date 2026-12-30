@@ -51,6 +51,8 @@ Self-hosted MusicCast server and controller. Go server with an embedded Svelte a
   someone just turned off.
 - **Party mode hides the zones' own inputs**: receivers report Main's instead. What yamusi remembers is a
   guess, so it sets the input again after party mode ends.
+- **The newest request wins by when it arrived**, not by when its songs were found (`Player.arrive`). Otherwise, a
+  slow folder replaces what someone tapped after it.
 - **An undo needs copies of all streams**, not only those of the selected zones. Others can move away, and
   without a copy the undo makes their zones silent.
 - **`TestTheRuleOverHTTP` compares with the simulators, not with yamusi's state.** Run it with new

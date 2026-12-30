@@ -114,6 +114,9 @@ type Player struct {
 	notices []model.Notice
 	undos   []*undo
 	actions []*action
+	// arrivals counts requests, and asked has the last one for each zone.
+	arrivals uint64
+	asked    map[string]uint64
 	// told holds the last addresses that each receiver got from streams that ended or moved away.
 	told map[string][]load
 	// turn is closed and replaced when an action ends or a stream comes to rest.
@@ -136,7 +139,7 @@ func New(ctx context.Context, options Options) (*Player, error) {
 		store: options.Store, house: options.House, media: options.Media, log: options.Log, options: options,
 		speed: max(options.Speed, 0), pace: normalPace, now: time.Now,
 		changes: make(chan struct{}, 1), saving: make(chan struct{}, 1), turn: make(chan struct{}),
-		told: map[string][]load{}, unsaved: map[string]bool{},
+		told: map[string][]load{}, unsaved: map[string]bool{}, asked: map[string]uint64{},
 	}
 	if p.speed == 0 {
 		p.speed = 1

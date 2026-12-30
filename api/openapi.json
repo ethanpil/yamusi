@@ -1543,6 +1543,28 @@
         ],
         "type": "object"
       },
+      "SettingsPatch": {
+        "additionalProperties": false,
+        "properties": {
+          "onlineArt": {
+            "type": "boolean"
+          },
+          "radioSearch": {
+            "type": "boolean"
+          },
+          "scanEvery": {
+            "enum": [
+              "hourly",
+              "daily",
+              "weekly",
+              "monthly",
+              "manual"
+            ],
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "SleepInput": {
         "additionalProperties": false,
         "properties": {
@@ -4843,6 +4865,45 @@
           "Settings"
         ]
       },
+      "patch": {
+        "operationId": "update-settings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SettingsPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Settings"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Change some of the general settings",
+        "tags": [
+          "Settings"
+        ]
+      },
       "put": {
         "operationId": "set-settings",
         "requestBody": {
@@ -5611,7 +5672,7 @@
     },
     "/api/v1/zones/stop": {
       "post": {
-        "description": "This also takes zones off a stream that others go on hearing. Zones stay on where that is possible. Linked zones get their earlier input back, and may play that.",
+        "description": "This also takes zones off a stream that others go on hearing. Zones stay on where that is possible. Linked zones get their earlier input back, and may play that. Those that yamusi woke are turned off instead.",
         "operationId": "stop-zones",
         "requestBody": {
           "content": {

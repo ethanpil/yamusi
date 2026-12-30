@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -63,7 +64,14 @@ func Groups(s GroupServices) Feature {
 }
 
 func (s GroupServices) save(ctx context.Context, id string, in GroupInput, save func(context.Context, model.Group) (model.Group, error)) (*body[model.Group], error) {
+	saved, err := s.zonesOf(ctx, id)
+	if err != nil {
+		return nil, err
+	}
 	for _, zoneID := range in.ZoneIDs {
+		if slices.Contains(saved, zoneID) {
+			continue // Its receiver may not report it at the moment.
+		}
 		zone, err := s.House.Zone(zoneID)
 		switch {
 		case errors.Is(err, store.ErrNotFound):
@@ -80,4 +88,18 @@ func (s GroupServices) save(ctx context.Context, id string, in GroupInput, save 
 	}
 	s.Hub.StateChanged()
 	return &body[model.Group]{group}, nil
+}
+
+// zonesOf returns the zones that are in a saved group now, or none if there is no such group.
+func (s GroupServices) zonesOf(ctx context.Context, id string) ([]string, error) {
+	groups, err := s.Store.Groups(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, group := range groups {
+		if group.ID == id {
+			return group.ZoneIDs, nil
+		}
+	}
+	return nil, nil
 }

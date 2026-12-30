@@ -3,12 +3,15 @@ package house
 import (
 	"context"
 	"errors"
+	"fmt"
+	"log/slog"
 	"math/rand/v2"
 	"testing"
 	"time"
 
 	"github.com/ethanpil/yamusi/internal/model"
 	"github.com/ethanpil/yamusi/internal/musiccast/sim"
+	"github.com/ethanpil/yamusi/internal/musiccast/upnp"
 	"github.com/ethanpil/yamusi/internal/musiccast/yxc"
 	"github.com/ethanpil/yamusi/internal/store"
 )
@@ -84,6 +87,162 @@ func TestReleaseTheLeaderMovesTheMusic(t *testing.T) {
 	must(t, err)
 	l.wantHears("input:av1", client)
 	l.wantHears("one again", l.short([]string{moved.LeaderZoneID})...)
+}
+
+// A zone that was off must not begin to play the TV after the music.
+func TestStopTurnsOffWokenZones(t *testing.T) {
+	l := newLab(t, labOptions{}, sim.RXA6A, sim.RXS602, sim.RXS602)
+	for _, name := range []string{"b", "c"} {
+		l.sims[name].SetInputByRemote("main", "av1")
+	}
+	l.sims["b"].SetPowerByRemote("main", false)
+	l.sims["c"].SetPowerByRemote("main", true)
+	l.eventually("the house knows", func() bool {
+		b, _ := l.Zone(l.id("b.main"))
+		c, _ := l.Zone(l.id("c.main"))
+		return !b.Power && b.Input == "av1" && c.Power && c.Input == "av1"
+	})
+	all := l.ids("a.main", "b.main", "c.main")
+	stop := func() {
+		t.Helper()
+		_, err := l.Release(t.Context(), ReleaseRequest{ZoneIDs: all})
+		must(t, err)
+		l.wantHears("", "a.main", "b.main")
+		l.wantHears("input:av1", "c.main")
+		l.wantOn(true, "a.main", "c.main")
+		l.wantOn(false, "b.main")
+		if calls := l.sims["b"].CallsTo("main/setInput"); len(calls) != 1 {
+			t.Errorf("b changed its input %d times, want only to the link", len(calls))
+		}
+		l.sims["b"].ForgetCalls()
+	}
+	l.play("one", ConnectRequest{ZoneIDs: all})
+	l.play("two", ConnectRequest{ZoneIDs: all}) // It is on by now, but was off before the music.
+	l.wantHears("two", "a.main", "b.main", "c.main")
+	stop()
+
+	// It is still on the link, and yamusi restarts while it plays.
+	l.play("three", ConnectRequest{ZoneIDs: all})
+	l.stop()
+	l.open(labOptions{})
+	l.Own(l.id("a"), true)
+	stop()
+}
+
+// People who turn a zone on, or choose its source, want it to stay on.
+func TestForgetsWhoWokeZones(t *testing.T) {
+	l := newLab(t, labOptions{}, sim.RXA6A, sim.RXS602)
+	l.sims["b"].SetInputByRemote("main", "av1")
+	l.sims["b"].SetPowerByRemote("main", false)
+	l.eventually("the house knows", func() bool { z, _ := l.Zone(l.id("b.main")); return !z.Power && z.Input == "av1" })
+	both := l.ids("a.main", "b.main")
+	woken := func(want bool) func() bool {
+		return func() bool { _, z := l.snapshot().zone(l.id("b.main")); return z.woken == want }
+	}
+	l.play("one", ConnectRequest{ZoneIDs: both})
+	l.eventually("it is noted", woken(true))
+	l.sims["b"].SetPowerByRemote("main", false)
+	l.eventually("it is forgotten when the zone is off", woken(false))
+	l.sims["b"].SetPowerByRemote("main", true)
+	l.eventually("the house knows", func() bool { z, _ := l.Zone(l.id("b.main")); return z.Power })
+	l.play("two", ConnectRequest{ZoneIDs: both})
+	_, err := l.Release(t.Context(), ReleaseRequest{ZoneIDs: both})
+	must(t, err)
+	l.wantHears("input:av1", "b.main")
+
+	l.sims["b"].SetPowerByRemote("main", false)
+	l.eventually("the house knows", func() bool { z, _ := l.Zone(l.id("b.main")); return !z.Power })
+	l.play("three", ConnectRequest{ZoneIDs: both})
+	_, err = l.Connect(t.Context(), ConnectRequest{ZoneIDs: l.ids("b.main"), Input: "av1"})
+	must(t, err)
+	if !woken(false)() {
+		t.Error("somebody chose its input")
+	}
+}
+
+// Turning on one zone says nothing about the others of its receiver.
+func TestPowerOnKeepsWhoWokeOthers(t *testing.T) {
+	l := newLab(t, labOptions{}, sim.RXA6A, sim.RXA6A)
+	l.sims["b"].SetInputByRemote("main", "av1")
+	for _, zone := range []string{"main", "zone2"} {
+		l.sims["b"].SetPowerByRemote(zone, false)
+	}
+	l.eventually("the house knows", func() bool {
+		main, _ := l.Zone(l.id("b.main"))
+		second, _ := l.Zone(l.id("b.zone2"))
+		return !main.Power && main.Input == "av1" && !second.Power
+	})
+	both := l.ids("a.main", "b.main")
+	l.play("one", ConnectRequest{ZoneIDs: both})
+	_, err := l.PowerOn(t.Context(), l.ids("b.zone2"), "")
+	must(t, err)
+	_, err = l.Release(t.Context(), ReleaseRequest{ZoneIDs: both})
+	must(t, err)
+	l.wantHears("", "b.main")
+	l.wantOn(false, "b.main")
+	l.wantOn(true, "b.zone2")
+}
+
+// Zone 2 follows Main in party mode, and has its own input again afterwards.
+func TestStopTurnsOffWokenPartyZones(t *testing.T) {
+	for _, on := range []bool{false, true} {
+		l := newLab(t, labOptions{}, sim.RXS602)
+		l.sims["a"].SetInputByRemote("zone2", "av3")
+		l.sims["a"].SetPowerByRemote("zone2", on)
+		l.eventually("the house knows", func() bool {
+			z, _ := l.Zone(l.id("a.zone2"))
+			return z.Power == on && z.Input == "av3"
+		})
+		both := l.ids("a.main", "a.zone2")
+		l.play("one", ConnectRequest{ZoneIDs: both})
+		l.wantHears("one", "a.main", "a.zone2")
+		_, err := l.Release(t.Context(), ReleaseRequest{ZoneIDs: both})
+		must(t, err)
+		l.wantOn(true, "a.main")
+		l.wantOn(on, "a.zone2")
+		want := ""
+		if on {
+			want = "input:av3"
+		}
+		l.wantHears(want, "a.zone2")
+	}
+}
+
+// Receivers from the settings are listed as they are there, also if a later one answers sooner.
+func TestConfiguredOrder(t *testing.T) {
+	l := newLab(t, labOptions{noWait: true})
+	var hosts, want []string
+	for i, name := range []string{"c", "a", "b"} {
+		r, err := sim.New(sim.Options{Fixture: sim.RXS602, DeviceID: labID(name), Addr: fmt.Sprintf("127.0.0.%d:0", i+2)})
+		must(t, err)
+		t.Cleanup(r.Close)
+		l.sims[name] = r
+		hosts, want = append(hosts, r.Addr()), append(want, r.DeviceID())
+	}
+	finder := slowFinder{quietFinder{upnp.NewFinder(slog.New(slog.DiscardHandler))}, hosts[0]}
+	gone := "127.0.0.9:1" // Nobody is there, and that holds up nobody.
+	l.stop()
+	l.open(labOptions{options: Options{Finder: finder, Receivers: []string{gone, hosts[0], gone, hosts[1], hosts[2]}}})
+	var got []string
+	for _, r := range l.Receivers() {
+		got = append(got, r.ID)
+	}
+	wantIDs(t, got, want...)
+}
+
+// slowFinder takes a while for one address.
+type slowFinder struct {
+	quietFinder
+	host string
+}
+
+func (f slowFinder) Describe(ctx context.Context, host string) (upnp.Device, error) {
+	if host == f.host {
+		if err := pause(ctx, 300*time.Millisecond); err != nil {
+			return upnp.Device{}, err
+		}
+	}
+	return f.quietFinder.Describe(ctx, host)
 }
 
 func TestConflictChangesNothing(t *testing.T) {
@@ -163,6 +322,7 @@ func TestSlowAndStubbornReceivers(t *testing.T) {
 			p := quick
 			p.react = 1500 * time.Millisecond
 			l := newLab(t, labOptions{change: change, pace: &p}, sim.RXA6A, sim.RXS602, sim.RXS602)
+			l.sims["b"].SetPowerByRemote("main", true)
 			result := l.play("one", ConnectRequest{ZoneIDs: l.ids("a.main", "a.zone2", "b.main", "c.main")})
 			if len(result.Failed) > 0 {
 				t.Errorf("failed: %+v", result.Failed)

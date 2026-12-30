@@ -78,4 +78,29 @@ describe('Search', () => {
     expect(field).toHaveValue('');
     expect(router.search).toBe('');
   });
+
+  it('shows the last results on return, and loads them again', async () => {
+    let title = 'Old';
+    vi.stubGlobal('fetch', async () => json(200, answer(title)));
+    router.go('/search?q=o', { replace: true });
+    const { unmount } = render(Search);
+    await screen.findByRole('button', { name: /^Old/ });
+    unmount();
+    title = 'New';
+    render(Search);
+    expect(screen.getByRole('button', { name: /^Old/ })).toBeVisible();
+    await screen.findByRole('button', { name: /^New/ });
+    expect(screen.queryByRole('button', { name: /^Old/ })).toBeNull();
+  });
+
+  it('starts empty after a search on an earlier visit', async () => {
+    vi.stubGlobal('fetch', async () => json(200, answer('One')));
+    router.go('/search?q=o', { replace: true });
+    const { unmount } = render(Search);
+    await screen.findByRole('button', { name: /^One/ });
+    unmount();
+    router.go('/search', { replace: true });
+    render(Search);
+    await vi.waitFor(() => expect(screen.queryByRole('button', { name: /^One/ })).toBeNull());
+  });
 });

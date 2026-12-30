@@ -12,6 +12,25 @@ import (
 
 type settingsBody struct{ Body model.Settings }
 
+// SettingsPatch holds the general settings to change. The others stay.
+type SettingsPatch struct {
+	ScanEvery   *string `json:"scanEvery,omitempty" enum:"hourly,daily,weekly,monthly,manual"`
+	OnlineArt   *bool   `json:"onlineArt,omitempty"`
+	RadioSearch *bool   `json:"radioSearch,omitempty"`
+}
+
+func (p SettingsPatch) apply(s *model.Settings) {
+	if p.ScanEvery != nil {
+		s.ScanEvery = *p.ScanEvery
+	}
+	if p.OnlineArt != nil {
+		s.OnlineArt = *p.OnlineArt
+	}
+	if p.RadioSearch != nil {
+		s.RadioSearch = *p.RadioSearch
+	}
+}
+
 func settingsRoutes(s *store.Store, hub *Hub) Feature {
 	return func(api huma.API) {
 		huma.Register(api, huma.Operation{
@@ -34,6 +53,21 @@ func settingsRoutes(s *store.Store, hub *Hub) Feature {
 			}
 			hub.Changed(model.TopicSettings)
 			return in, nil
+		})
+
+		huma.Register(api, huma.Operation{
+			OperationID: "update-settings", Method: http.MethodPatch, Path: "/settings",
+			Summary: "Change some of the general settings", Tags: []string{"Settings"},
+		}, func(ctx context.Context, in *body[SettingsPatch]) (*settingsBody, error) {
+			settings, err := store.GeneralSettings.Update(ctx, s, func(saved *model.Settings) error {
+				in.Body.apply(saved)
+				return nil
+			})
+			if err != nil {
+				return nil, err
+			}
+			hub.Changed(model.TopicSettings)
+			return &settingsBody{settings}, nil
 		})
 	}
 }
