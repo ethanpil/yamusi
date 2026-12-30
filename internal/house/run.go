@@ -84,6 +84,9 @@ func (r *runner) step(ctx context.Context, s step) {
 			}
 		}
 	case stepParty:
+		if s.on && len(r.fine(d, []string{yxc.ZoneMain})) == 0 {
+			return // There is nothing to follow.
+		}
 		if err := r.party(ctx, d, s.on); err != nil {
 			r.h.log.Warn("couldn't change party mode", "receiver", d.id, "on", s.on, "error", err)
 		}

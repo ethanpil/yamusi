@@ -325,6 +325,11 @@ func (p *Player) park(s *stream, why string) {
 			copied.route.ZoneIDs = union(copied.route.ZoneIDs, []string{zone})
 		}
 	}
+	p.offer(copied, why)
+}
+
+// offer lets people resume a stream that isn't there anymore. mu is held.
+func (p *Player) offer(copied *stream, why string) {
 	copied.goal.playing, copied.problem = false, ""
 	// Only the last one of the same zones counts.
 	p.parked = slices.DeleteFunc(p.parked, func(old *parked) bool {
@@ -334,7 +339,7 @@ func (p *Player) park(s *stream, why string) {
 		}
 		return same
 	})
-	p.parked = slices.Insert(p.parked, 0, &parked{stream: copied, reason: why, at: now})
+	p.parked = slices.Insert(p.parked, 0, &parked{stream: copied, reason: why, at: p.now()})
 	for len(p.parked) > maxParked {
 		p.forget(p.parked[maxParked])
 		p.parked = p.parked[:maxParked]

@@ -19,6 +19,8 @@ type choices struct {
 	// add are zones to play in, too, stop are zones to stop, and skip are selected zones to leave out.
 	add, stop, skip []string
 	auto            bool
+	// avoid are zones that can't be added. It isn't an answer, and so not in the ID.
+	avoid []string
 }
 
 // An ID looks like "add:<zone>,<zone>;stop:<zone>".
@@ -37,6 +39,12 @@ func parseChoices(id string) choices {
 		}
 		c = c.with(verb, strings.Split(zones, ","))
 	}
+	return c
+}
+
+// avoiding keeps zones out that can't be added. An answer can be older than do not disturb, or belong to something else.
+func (c choices) avoiding(zones []string) choices {
+	c.avoid, c.add = zones, without(c.add, zones)
 	return c
 }
 
@@ -84,7 +92,7 @@ func (p planner) settle(c choices, affected string) *draft {
 		case d == nil:
 			return nil
 		case len(d.needMain) > 0:
-			c = c.with(verbAdd, mainsOrZones(d, verbAdd))
+			c = c.withMains(d)
 		case len(d.lost) > 0:
 			if !c.auto && overlap(d.lost, c.add) {
 				return nil
@@ -92,6 +100,9 @@ func (p planner) settle(c choices, affected string) *draft {
 			c = c.with(verbSkip, d.lost)
 		case len(d.affected) > 0:
 			if len(without(d.affected, c.add, c.stop)) == 0 {
+				return nil
+			}
+			if affected == verbAdd && overlap(d.affected, c.avoid) {
 				return nil
 			}
 			c = c.with(affected, d.affected)
@@ -147,6 +158,14 @@ func mainsOrZones(d *draft, verb string) []string {
 	return mains
 }
 
+// withMains adds the Mains that zones need, or leaves the zones out if one of the Mains must not play.
+func (c choices) withMains(d *draft) choices {
+	if mains := mainsOrZones(d, verbAdd); !overlap(mains, c.avoid) {
+		return c.with(verbAdd, mains)
+	}
+	return c.with(verbSkip, d.needMain)
+}
+
 // decide plans, and asks if the plan would do something that nobody agreed to. The draft is nil if no
 // zone can play this at all.
 func (p planner) decide(c choices, names namer) (*draft, *model.Conflict) {
@@ -161,6 +180,9 @@ func (p planner) decide(c choices, names namer) (*draft, *model.Conflict) {
 	// An answer covers only the zones in the question. Another question can follow, but only options that lead
 	// somewhere in the end are offered.
 	option := func(label, verb string, zones []string) {
+		if verb == verbAdd && overlap(zones, c.avoid) {
+			return
+		}
 		answer := c.with(verb, zones)
 		later := verb
 		if verb == verbSkip {

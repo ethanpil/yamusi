@@ -155,6 +155,21 @@ func (h *House) Tuner(ctx context.Context, receiverID string) (model.Tuner, erro
 	return tuner, nil
 }
 
+// TuningName is what to call a station of a tuner. For a preset it asks the receiver, but does without an answer.
+func (h *House) TuningName(ctx context.Context, receiverID string, t Tuning) string {
+	if t.Preset == 0 {
+		return stationName(t.Band, t.Frequency)
+	}
+	if tuner, err := h.Tuner(ctx, receiverID); err == nil {
+		for _, p := range tuner.Presets {
+			if p.Number == t.Preset && (t.Band == "" || t.Band == p.Band) {
+				return p.Name
+			}
+		}
+	}
+	return "Preset " + strconv.Itoa(t.Preset)
+}
+
 func stationName(band string, kHz int) string {
 	name := cmp.Or(bandNames[band], "Tuner")
 	if kHz > 0 {

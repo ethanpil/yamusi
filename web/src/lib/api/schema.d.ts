@@ -4,6 +4,86 @@
  */
 
 export interface paths {
+    "/api/v1/announcements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the saved announcements by name */
+        get: operations["list-announcements"];
+        put?: never;
+        /**
+         * Upload a recording or an audio file
+         * @description The body is the file, 50 MiB and 10 minutes at most: WebM, Ogg, MP4, MP3, FLAC, WAV, AIFF, or AAC. Yamusi makes all announcements equally loud.
+         */
+        post: operations["upload-announcement"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/announcements/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get an announcement, saved or not */
+        get: operations["get-announcement"];
+        put?: never;
+        post?: never;
+        /** Delete an announcement */
+        delete: operations["delete-announcement"];
+        options?: never;
+        head?: never;
+        /** Name an announcement. This also saves one that wasn't saved */
+        patch: operations["rename-announcement"];
+        trace?: never;
+    };
+    "/api/v1/announcements/{id}/audio": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Listen to an announcement
+         * @description Supports range requests.
+         */
+        get: operations["get-announcement-audio"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/announcements/{id}/play": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Play an announcement in zones
+         * @description It interrupts what the zones play. Afterward, they get back their music, position, source, volume, and power, except where someone changed that meanwhile. If another announcement plays, this one waits for it.
+         */
+        post: operations["play-announcement"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/art/{kind}/{id}": {
         parameters: {
             query?: never;
@@ -18,6 +98,100 @@ export interface paths {
         get: operations["get-art"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download a backup
+         * @description It has settings, playlists, favorites, plays, groups, stations, schedules, scenes, announcements, and the names and settings of receivers and zones. It has no music, password, or API tokens.
+         */
+        get: operations["create-backup"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backup/copies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the copies that yamusi made before restores, the latest first */
+        get: operations["list-backup-copies"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backup/copies/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download a copy */
+        get: operations["download-backup-copy"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backup/copies/{name}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Go back to a copy
+         * @description This is a restore like any other, so it makes a copy, too.
+         */
+        post: operations["restore-backup-copy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backup/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restore a backup
+         * @description The body is the file, 1 GiB at most. This replaces everything that the backup has, all of it or nothing. Receivers and music folders that aren't in the backup stay. Before that, yamusi keeps a copy of how everything was.
+         */
+        post: operations["restore-backup"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1056,6 +1230,165 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/scenes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the scenes in the order they were made */
+        get: operations["list-scenes"];
+        put?: never;
+        /** Save a scene */
+        post: operations["create-scene"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/scenes/capture": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Describe what zones do now, to save it as a scene
+         * @description This saves nothing. Add a name and an icon, and create the scene with the answer.
+         */
+        post: operations["capture-scene"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/scenes/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get a scene */
+        get: operations["get-scene"];
+        /** Replace a scene */
+        put: operations["update-scene"];
+        post?: never;
+        /** Delete a scene. Its zones aren't affected */
+        delete: operations["delete-scene"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/scenes/{id}/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run a scene
+         * @description One undo takes back everything, volumes included. A scene without an item turns no zone on, and sets volumes only in zones that are on.
+         */
+        post: operations["run-scene"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/schedules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the schedules by the time of day */
+        get: operations["list-schedules"];
+        put?: never;
+        /**
+         * Save a schedule
+         * @description A schedule that is on can't overlap with others in the same zones, or in zones that share one network player. Announcements can. What plays without an end time counts with its length.
+         */
+        post: operations["create-schedule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/schedules/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get a schedule */
+        get: operations["get-schedule"];
+        /**
+         * Replace a schedule
+         * @description A schedule that is on can't overlap with others in the same zones, or in zones that share one network player. Announcements can. What plays without an end time counts with its length. If it runs now, a new end counts at once, and the rest from the next time on.
+         */
+        put: operations["update-schedule"];
+        post?: never;
+        /** Delete a schedule. If it runs now, it goes on until its end */
+        delete: operations["delete-schedule"];
+        options?: never;
+        head?: never;
+        /** Turn a schedule on or off. If it runs now, it goes on until its end */
+        patch: operations["switch-schedule"];
+        trace?: never;
+    };
+    "/api/v1/schedules/{id}/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start a schedule now
+         * @description It lasts as long as planned. This also works for a schedule that is off, and doesn't change its next start.
+         */
+        post: operations["run-schedule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/schedules/{id}/skip": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Leave out the next start */
+        post: operations["skip-schedule"];
+        /** Don't leave out the next start */
+        delete: operations["unskip-schedule"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/session": {
         parameters: {
             query?: never;
@@ -1705,6 +2038,54 @@ export interface components {
             album: components["schemas"]["Album"];
             tracks: components["schemas"]["Track"][];
         };
+        AnnounceInput: {
+            /** @description After a conflict, the ID of the chosen option */
+            resolve?: string;
+            /**
+             * Format: int64
+             * @description Percent, for all zones up to their own maximum. Without it, each zone uses its announcement volume
+             */
+            volume?: number;
+            zoneIds: string[];
+        };
+        AnnounceOutcome: {
+            /** @description Zones that didn't do what was asked. The others did */
+            failed: components["schemas"]["ZoneProblem"][];
+            /** @description Zones whose receivers are still linking. They join by themselves */
+            late: string[];
+            /** @description It plays after another announcement, so the rest isn't known yet */
+            queued?: boolean;
+            /** @description Zones that don't play it, because do not disturb is on */
+            skipped: string[];
+            /** @description The stream that the zones hear now, if yamusi plays it */
+            streamId?: string;
+            /** @description A newer request for these zones took over */
+            superseded?: boolean;
+            /** @description Undoes the action, for about 30 seconds. Missing if there is nothing to undo */
+            undoId?: string;
+        };
+        Announcement: {
+            /** @description Where to listen to it in the browser */
+            audioUrl: string;
+            /** Format: date-time */
+            createdAt: string;
+            /**
+             * Format: double
+             * @description Seconds
+             */
+            duration: number;
+            id: string;
+            /** @description Missing until the announcement is saved */
+            name?: string;
+            /** @description False for one that yamusi deletes an hour after its upload */
+            saved: boolean;
+        };
+        AnnouncementList: {
+            items: components["schemas"]["Announcement"][];
+        };
+        AnnouncementNameInput: {
+            name: string;
+        };
         Artist: {
             /** Format: int64 */
             albumCount: number;
@@ -1717,6 +2098,16 @@ export interface components {
         ArtistDetail: {
             albums: components["schemas"]["Album"][];
             artist: components["schemas"]["Artist"];
+        };
+        BackupCopy: {
+            /** Format: date-time */
+            createdAt: string;
+            name: string;
+            /**
+             * Format: int64
+             * @description Bytes
+             */
+            size: number;
         };
         Changed: {
             /** @description What to fetch again, such as playlists */
@@ -1756,6 +2147,9 @@ export interface components {
             /** @description After a conflict, the ID of the chosen option */
             resolve?: string;
             zoneIds: string[];
+        };
+        CopyList: {
+            items: components["schemas"]["BackupCopy"][];
         };
         CountryList: {
             items: components["schemas"]["StationCountry"][];
@@ -2201,6 +2595,21 @@ export interface components {
             resolve?: string;
             zoneIds: string[];
         };
+        ResolveInput: {
+            /** @description After a conflict, the ID of the chosen option */
+            resolve?: string;
+        };
+        RestoreResult: {
+            /** @description The copy of how everything was before, to go back */
+            copy: string;
+            /**
+             * Format: date-time
+             * @description When the backup was made
+             */
+            createdAt: string;
+            /** @description What isn't complete, in sentences for people */
+            warnings: string[];
+        };
         Resumable: {
             /** Format: date-time */
             at: string;
@@ -2232,6 +2641,161 @@ export interface components {
             total: number;
             /** Format: int64 */
             updated: number;
+        };
+        Scene: {
+            icon: string;
+            id: string;
+            /** @description What starts in the zones that aren't turned off. Missing if the scene leaves the music alone */
+            item?: components["schemas"]["PlayItem"];
+            /** @description The name of the item, for display */
+            itemName?: string;
+            /** @description True if the item was deleted */
+            missing?: boolean;
+            name: string;
+            zones: components["schemas"]["SceneZone"][];
+        };
+        SceneDraft: {
+            /** @description What plays there, if a scene can start it */
+            item?: components["schemas"]["PlayItem"];
+            itemName?: string;
+            /** @description Why there is no item although something plays */
+            problem?: string;
+            zones: components["schemas"]["SceneZone"][];
+        };
+        SceneInput: {
+            /** @enum {string} */
+            icon: "Living" | "Kitchen" | "Dining" | "Master" | "Bedroom" | "Baby" | "Kids" | "Boys" | "Girls" | "Bath" | "Laundry" | "Hallway" | "Basement" | "Garage" | "Gym" | "TV room" | "Games" | "Party" | "Patio" | "Backyard" | "Frontyard" | "Office" | "Meeting" | "Break" | "Receiver";
+            /** @description What to start in the zones that aren't turned off: anything but an announcement. Leave it out to leave the music alone */
+            item?: components["schemas"]["PlayItem"];
+            name: string;
+            zones: components["schemas"]["SceneZone"][];
+        };
+        SceneList: {
+            items: components["schemas"]["Scene"][];
+        };
+        SceneZone: {
+            /** @description Turn the zone off */
+            off?: boolean;
+            /**
+             * Format: int64
+             * @description Missing to leave the volume alone
+             */
+            volume?: number;
+            zoneId: string;
+        };
+        Schedule: {
+            /**
+             * Format: date
+             * @description For a schedule that runs once, such as 2026-12-31. Leave out weekdays then
+             */
+            date?: string;
+            enabled: boolean;
+            /** @description Such as 08:15. A time before the start is on the next day */
+            end?: string;
+            /**
+             * Format: date-time
+             * @description While it runs: when it ends. Missing if it ends with its music
+             */
+            endsAt?: string;
+            /**
+             * Format: int64
+             * @description Minutes in which the volume rises from 0. Not for scenes and announcements
+             */
+            fadeIn?: number;
+            id: string;
+            /** @description What to play. Leave it out for a scene */
+            item?: components["schemas"]["PlayItem"];
+            /** @description The name of the item or scene, for display */
+            itemName: string;
+            /**
+             * Format: int64
+             * @description Minutes, instead of end. Stations, inputs, tuners, presets, and what repeats need one of both
+             */
+            length?: number;
+            /** @description True if the item or scene was deleted */
+            missing?: boolean;
+            name: string;
+            /**
+             * Format: date-time
+             * @description The next start, in the server's time zone
+             */
+            next?: string;
+            /**
+             * Format: date-time
+             * @description Missing if it ends with its music
+             */
+            nextEnd?: string;
+            /**
+             * @description Only for songs. Off if it is missing
+             * @enum {string}
+             */
+            repeat?: "off" | "all" | "one";
+            running: boolean;
+            sceneId?: string;
+            /**
+             * Format: date-time
+             * @description The start that people chose to skip
+             */
+            skipped?: string;
+            /** @description Such as 07:30 */
+            start: string;
+            /**
+             * Format: int64
+             * @description Each zone gets it, up to its own maximum. Missing to leave it alone. Scenes and announcements have their own
+             */
+            volume?: number;
+            /** @description For a schedule that runs every week. Leave out date then */
+            weekdays?: ("monday" | "tuesday" | "wednesday" | "thursday" | "friday" | "saturday" | "sunday")[];
+            /** @description Not for scenes, which have their own */
+            zoneIds?: string[];
+        };
+        ScheduleList: {
+            items: components["schemas"]["Schedule"][];
+            /**
+             * Format: date-time
+             * @description The server's time in the time zone of the schedules, to show when it differs
+             */
+            now: string;
+        };
+        SchedulePlan: {
+            /**
+             * Format: date
+             * @description For a schedule that runs once, such as 2026-12-31. Leave out weekdays then
+             */
+            date?: string;
+            enabled: boolean;
+            /** @description Such as 08:15. A time before the start is on the next day */
+            end?: string;
+            /**
+             * Format: int64
+             * @description Minutes in which the volume rises from 0. Not for scenes and announcements
+             */
+            fadeIn?: number;
+            /** @description What to play. Leave it out for a scene */
+            item?: components["schemas"]["PlayItem"];
+            /**
+             * Format: int64
+             * @description Minutes, instead of end. Stations, inputs, tuners, presets, and what repeats need one of both
+             */
+            length?: number;
+            name: string;
+            /**
+             * @description Only for songs. Off if it is missing
+             * @enum {string}
+             */
+            repeat?: "off" | "all" | "one";
+            sceneId?: string;
+            /** @description Such as 07:30 */
+            start: string;
+            /**
+             * Format: int64
+             * @description Each zone gets it, up to its own maximum. Missing to leave it alone. Scenes and announcements have their own
+             */
+            volume?: number;
+            /** @description For a schedule that runs every week. Leave out date then */
+            weekdays?: ("monday" | "tuesday" | "wednesday" | "thursday" | "friday" | "saturday" | "sunday")[];
+            /** @description Not for scenes, which have their own */
+            zoneIds?: string[];
         };
         SearchReport: {
             /** @description The IDs of those that are new */
@@ -2421,6 +2985,9 @@ export interface components {
             tuner?: components["schemas"]["TunerState"];
             zoneIds: string[];
         };
+        "Switch-scheduleRequest": {
+            enabled: boolean;
+        };
         TagList: {
             items: components["schemas"]["StationTag"][];
         };
@@ -2606,6 +3173,9 @@ export interface components {
             text: string;
             zoneId: string;
         };
+        ZonesInput: {
+            zoneIds: string[];
+        };
         ZonesMuteInput: {
             muted: boolean;
             zoneIds: string[];
@@ -2650,6 +3220,241 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    "list-announcements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnnouncementList"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "upload-announcement": {
+        parameters: {
+            query?: {
+                /** @description Saves the announcement. Without it, yamusi deletes the announcement an hour later */
+                name?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Announcement"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-announcement": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Announcement"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "delete-announcement": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "rename-announcement": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnnouncementNameInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Announcement"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-announcement-audio": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The recording */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "audio/flac": string;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "play-announcement": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnnounceInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnnounceOutcome"];
+                };
+            };
+            /** @description The request would change zones that weren't asked for. Repeat it with a choice */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Conflict"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "get-art": {
         parameters: {
             query?: {
@@ -2682,6 +3487,159 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "create-backup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/zip": string;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-backup-copies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CopyList"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "download-backup-copy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/zip": string;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "restore-backup-copy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RestoreResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "restore-backup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/zip": string;
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RestoreResult"];
+                };
             };
             /** @description Error */
             default: {
@@ -5012,6 +5970,538 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Conflict"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-scenes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SceneList"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "create-scene": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SceneInput"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Scene"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "capture-scene": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ZonesInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SceneDraft"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-scene": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Scene"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "update-scene": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SceneInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Scene"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "delete-scene": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "run-scene": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResolveInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Outcome"];
+                };
+            };
+            /** @description The request would change zones that weren't asked for. Repeat it with a choice */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Conflict"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-schedules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScheduleList"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "create-schedule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SchedulePlan"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Schedule"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-schedule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Schedule"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "update-schedule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SchedulePlan"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Schedule"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "delete-schedule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "switch-schedule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Switch-scheduleRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Schedule"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "run-schedule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResolveInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Outcome"];
+                };
+            };
+            /** @description The request would change zones that weren't asked for. Repeat it with a choice */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Conflict"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "skip-schedule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Schedule"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "unskip-schedule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Schedule"];
                 };
             };
             /** @description Error */

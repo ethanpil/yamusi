@@ -398,7 +398,7 @@ func randomLink(rng *rand.Rand, w *world, leader *receiver) {
 	}
 	main := client.zone(yxc.ZoneMain)
 	main.on = true
-	w.apply(step{kind: stepLink, receiver: leader.id, zones: []string{key}, joins: []join{{client.id, []string{main.key}}}})
+	w.apply(step{kind: stepLink, receiver: leader.id, zones: []string{key}, joins: []join{{receiver: client.id, zones: []string{main.key}}}})
 }
 
 // checkSteps replays the steps and fails if a receiver would refuse one.

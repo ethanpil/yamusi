@@ -1,6 +1,7 @@
 package player
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"strings"
@@ -328,6 +329,39 @@ func TestStopsAfterSeveralFailures(t *testing.T) {
 	s := l.wantState(out.StreamID, model.StatePlaying, "two")
 	if s.Error != "" {
 		t.Errorf("still says %q", s.Error)
+	}
+}
+
+// TestEndDuringPlay ends yamusi between waking the zones and linking them. They must not play their old inputs then.
+func TestEndDuringPlay(t *testing.T) {
+	l := newLab(t, labOptions{change: func(_ string, o *sim.Options) { o.PowerOnDelay = 300 * time.Millisecond }}, sim.RXA6A, sim.RXS602)
+	for _, r := range l.sims {
+		r.SetInputByRemote("main", "hdmi1")
+		r.SetPowerByRemote("main", false)
+	}
+	l.eventually("the house knows", func() bool {
+		a, _ := l.house.Zone(l.id("a.main"))
+		b, _ := l.house.Zone(l.id("b.main"))
+		return !a.Power && !b.Power && a.Input == "hdmi1" && b.Input == "hdmi1"
+	})
+	for _, r := range l.sims {
+		r.ForgetCalls()
+	}
+	done := make(chan error)
+	go func() {
+		_, err := l.Play(t.Context(), PlayRequest{ZoneIDs: l.ids("a.main", "b.main"), Item: l.album("one")})
+		done <- err
+	}()
+	l.eventually("the zones wake up", func() bool { return len(l.sims["b"].CallsTo("main/setPower")) > 0 })
+	l.stop()
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Errorf("got %v", err)
+	}
+	time.Sleep(500 * time.Millisecond) // A request that came through late would wake them now.
+	for name, r := range l.sims {
+		if zone := r.State().Zone("main"); zone.On {
+			t.Errorf("%s is on and hears %q", name, zone.Hears)
+		}
 	}
 }
 

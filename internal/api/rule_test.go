@@ -15,9 +15,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ethanpil/yamusi/internal/announce"
 	"github.com/ethanpil/yamusi/internal/model"
 	"github.com/ethanpil/yamusi/internal/musiccast/sim"
 	"github.com/ethanpil/yamusi/internal/musiccast/yxc"
+	"github.com/ethanpil/yamusi/internal/store"
 )
 
 // TestTheRuleOverHTTP does random things through the API and with remote controls. After each, it asks the simulated
@@ -26,15 +28,33 @@ import (
 // The usual seeds are ones that found bugs. YAMUSI_RULE_SEEDS=100-150 tries others, and YAMUSI_RULE_LOG names a file for
 // the server's log of a failure.
 func TestTheRuleOverHTTP(t *testing.T) {
-	testTheRule(t, false, []int{335, 451, 590}, 9) // Each bug showed up in one of these steps.
+	testTheRule(t, usualDeeds, []int{335, 451, 590}, 9) // Each bug showed up in one of these steps.
 }
 
 // TestTheRuleForEverythingElse is the same with the tuner, presets, stations, playlists, and sound settings.
 func TestTheRuleForEverythingElse(t *testing.T) {
-	testTheRule(t, true, []int{1005, 1009, 1010}, 20) // They notice if the questions for the tuner or presets are left out.
+	testTheRule(t, moreDeeds, []int{1005, 1009, 1010}, 20) // They notice if the questions for the tuner or presets are left out.
 }
 
-func testTheRule(t *testing.T, more bool, seeds []int, steps int) {
+// TestTheRuleForScenes is the same with scenes that play, turn off zones, and set volumes in one step.
+func TestTheRuleForScenes(t *testing.T) {
+	testTheRule(t, sceneDeeds, []int{2001, 2002, 2003}, 20)
+}
+
+// TestTheRuleForAnnouncements is the same with announcements, which also put everything back, and schedules.
+func TestTheRuleForAnnouncements(t *testing.T) {
+	testTheRule(t, announceDeeds, []int{3001, 3037, 3043}, 20)
+}
+
+// What a ruleVisit tries.
+const (
+	usualDeeds = iota
+	moreDeeds
+	sceneDeeds
+	announceDeeds
+)
+
+func testTheRule(t *testing.T, deeds int, seeds []int, steps int) {
 	if testing.Short() {
 		seeds = seeds[:1]
 	}
@@ -54,7 +74,10 @@ func testTheRule(t *testing.T, more bool, seeds []int, steps int) {
 		t.Run(fmt.Sprint(seed), func(t *testing.T) {
 			t.Parallel()
 			v := newRuleVisit(t, seed)
-			v.more = more
+			v.more, v.scenes = deeds != usualDeeds, deeds == sceneDeeds
+			if deeds == announceDeeds {
+				v.prepareAnnouncements()
+			}
 			for v.step = range steps {
 				v.act()
 				if t.Failed() {
@@ -82,10 +105,19 @@ type ruleVisit struct {
 	*houseHarness
 	random *rand.Rand
 	// more adds what receivers bring themselves, stations, and playlists.
-	more   bool
-	sims   map[string]*sim.Receiver
-	zoneID []string
-	album  string
+	more bool
+	// scenes runs scenes half of the time.
+	scenes bool
+	// announcement is the ID of one, or "" if there is none. undisturbed are the zones that must not hear it.
+	announcement string
+	undisturbed  map[string]bool
+	// waiting are volumes from before an announcement of zones that were turned off during it. They come back with the zone.
+	waiting map[string]int
+	// skippable is false if the last scene plays nothing. Then no question offers to skip zones, so it means nothing.
+	skippable bool
+	sims      map[string]*sim.Receiver
+	zoneID    []string
+	album     string
 	// playlist has the songs of the album.
 	playlist string
 	songs    []string
@@ -216,6 +248,9 @@ func (v *ruleVisit) differs(facts map[string]zoneFact) string {
 		}
 	}
 	for _, s := range state.Streams {
+		if s.Now.Kind == announce.Kind {
+			return "an announcement plays"
+		}
 		if v.away != "" && s.Error != "" {
 			continue // It waits for the receiver that is unplugged.
 		}
@@ -258,6 +293,15 @@ func (v *ruleVisit) deed() deed {
 	zones := v.some(4)
 	state := v.state()
 	song := v.songs[v.random.IntN(len(v.songs))]
+	if v.scenes && v.random.IntN(2) == 0 {
+		return v.scene(zones)
+	}
+	if v.announcement != "" && v.random.IntN(3) == 0 {
+		return v.announce(zones)
+	}
+	if v.announcement != "" && v.random.IntN(6) == 0 {
+		return v.schedule(zones)
+	}
 	if v.more && v.random.IntN(2) == 0 {
 		if len(state.Streams) > 0 && v.random.IntN(2) == 0 { // Then, others that aren't selected often hear the same.
 			hear := state.Streams[v.random.IntN(len(state.Streams))].ZoneIDs
@@ -303,6 +347,122 @@ func (v *ruleVisit) deed() deed {
 		}
 		return deed{"PUT", "zones/volume", map[string]any{"zoneIds": zones, "volume": v.random.IntN(101)}, zones}
 	}
+}
+
+// scene saves a scene, and runs it.
+func (v *ruleVisit) scene(zones []string) deed {
+	content := map[string]any{"name": "Scene", "icon": model.IconReceiver}
+	var list []map[string]any
+	play := v.random.IntN(3) > 0
+	for i, id := range zones {
+		z := map[string]any{"zoneId": id}
+		switch {
+		case (i > 0 || !play) && v.random.IntN(3) == 0:
+			z["off"] = true
+		case !play || v.random.IntN(2) == 0:
+			z["volume"] = v.random.IntN(101)
+		}
+		list = append(list, z)
+	}
+	content["zones"] = list
+	if play {
+		content["item"] = map[string]any{"kind": "album", "id": v.album, "startTrackId": v.songs[v.random.IntN(len(v.songs))]}
+		if d := v.otherDeed(zones); d.path == "play" && v.random.IntN(2) == 0 {
+			content["item"] = d.content["item"]
+		}
+	}
+	v.skippable = play
+	answer := v.send("POST", "scenes", content)
+	text, _ := json.Marshal(content)
+	v.note("scene %s\n   %d %s", text, answer.Code, answer.Body)
+	if answer.Code != 201 { // Such as for a station that a receiver doesn't have.
+		return deed{"GET", "scenes", nil, nil}
+	}
+	return deed{"POST", "scenes/" + decode[model.Scene](v.t, answer).ID + "/run", nil, zones}
+}
+
+// prepareAnnouncements records one, and lets some zones not hear any.
+func (v *ruleVisit) prepareAnnouncements() {
+	one, err := v.store.AddAnnouncement(v.t.Context(), store.Announcement{Name: "Dinner", File: "dinner.flac", Duration: 900 * time.Millisecond})
+	if err != nil {
+		v.t.Fatal(err)
+	}
+	v.announcement, v.undisturbed, v.waiting = one.ID, map[string]bool{}, map[string]int{}
+	for _, id := range v.zoneID {
+		if v.random.IntN(5) == 0 {
+			v.undisturbed[id] = true
+			v.want(200, v.send("PATCH", "zones/"+id, map[string]any{"doNotDisturb": true}))
+		}
+	}
+	v.note("do not disturb: %v", v.undisturbed)
+}
+
+func (v *ruleVisit) announce(zones []string) deed {
+	content := map[string]any{"zoneIds": zones}
+	if v.random.IntN(2) == 0 {
+		content["volume"] = 1 + v.random.IntN(100)
+	}
+	return deed{"POST", "announcements/" + v.announcement + "/play", content, zones}
+}
+
+func (d deed) announces() bool { return strings.HasPrefix(d.path, "announcements/") }
+
+// schedule saves a schedule that is off, and starts it by hand.
+func (v *ruleVisit) schedule(zones []string) deed {
+	plan := map[string]any{
+		"name": "Breakfast", "enabled": false, "weekdays": []string{"monday"}, "start": "07:00", "length": 600, "zoneIds": zones,
+		"item": map[string]any{"kind": "album", "id": v.album},
+	}
+	if d := v.otherDeed(zones); d.path == "play" && v.random.IntN(2) == 0 {
+		plan["item"] = d.content["item"]
+	}
+	if v.random.IntN(2) == 0 {
+		plan["volume"] = v.random.IntN(101)
+	}
+	answer := v.send("POST", "schedules", plan)
+	text, _ := json.Marshal(plan)
+	v.note("schedule %s\n   %d %s", text, answer.Code, answer.Body)
+	if answer.Code != 201 {
+		return deed{"GET", "schedules", nil, nil}
+	}
+	return deed{"POST", "schedules/" + decode[model.Schedule](v.t, answer).ID + "/run", nil, zones}
+}
+
+// wantBack checks that zones are as they were before an announcement. changed is a zone that a remote changed. It waits,
+// because receivers can need several attempts to link, and seem to be at rest in between.
+func (v *ruleVisit) wantBack(before map[string]zoneFact, changed string) {
+	problem := ""
+	for begin := time.Now(); time.Since(begin) < 10*time.Second; time.Sleep(50 * time.Millisecond) {
+		if problem = v.notBack(before, v.facts(), changed); problem == "" {
+			return
+		}
+	}
+	v.t.Errorf("%d: after an announcement, %s", v.step, problem)
+}
+
+func (v *ruleVisit) notBack(before, after map[string]zoneFact, changed string) string {
+	for id, was := range before {
+		now := after[id]
+		if now.input == yxc.InputMainSync && now.hears == was.hears {
+			now.input = was.input // It followed Main in party mode, and does so in another way now.
+		}
+		if id == changed || was.like(now) || v.rejoined(id, was, now) {
+			continue
+		}
+		// Receivers don't say what else they play from the network, so that can't come back.
+		if was.hears != "" && !strings.HasPrefix(was.hears, "song ") && !strings.HasPrefix(was.hears, "input:") && now.hears == "" {
+			was.hears = ""
+			if was.like(now) {
+				continue
+			}
+		}
+		// Nothing was heard there, and the zone's own input could make a sound now. So it stays off.
+		if was.on && was.hears == "" && was.input != yxc.InputServer && !now.on && now.volume == was.volume {
+			continue
+		}
+		return fmt.Sprintf("%s changed from %+v to %+v", id, was, now)
+	}
+	return ""
 }
 
 // shared lets a remote put several zones of one receiver on the tuner or a network station, and changes the station in
@@ -403,6 +563,10 @@ func (v *ruleVisit) act() {
 		defer v.plugIn()
 	}
 	d := v.deed()
+	if d.announces() && v.away == "" && v.random.IntN(3) == 0 {
+		v.meddle(before, d)
+		return
+	}
 	if v.more && v.away == "" && v.random.IntN(3) == 0 {
 		if before, d = v.shared(); v.t.Failed() {
 			return
@@ -413,7 +577,7 @@ func (v *ruleVisit) act() {
 	}
 	asked := strings.Contains(d.path, "play") || strings.Contains(d.path, "streams/") || strings.Contains(d.path, "control") ||
 		strings.Contains(d.path, "stop") || strings.Contains(d.path, "input") || strings.Contains(d.path, "power") || strings.Contains(d.path, "resumable") ||
-		strings.HasSuffix(d.path, "/tune")
+		strings.HasSuffix(d.path, "/tune") || strings.HasSuffix(d.path, "/run")
 	resolve := ""
 	if asked && len(v.answers) > 0 && v.random.IntN(6) == 0 {
 		resolve = v.answers[v.random.IntN(len(v.answers))]
@@ -423,12 +587,18 @@ func (v *ruleVisit) act() {
 			d.content["resolve"] = resolve
 		}
 		allowed := v.allowed(d.zones, resolve)
+		if strings.HasPrefix(d.path, "scenes/") && !v.skippable {
+			allowed = append(allowed, d.zones...)
+		}
 		stop := v.spy(before, allowed)
 		answer := v.send(d.method, d.path, d.content)
 		content, _ := json.Marshal(d.content)
 		v.note("%s %s %s\n   %d %s", d.method, d.path, content, answer.Code, answer.Body)
 		if answer.Code != 409 {
 			v.finish(answer, before, allowed, stop)
+			if d.announces() && v.away == "" && !v.t.Failed() {
+				v.wantBack(before, "")
+			}
 			return
 		}
 		seen := stop()
@@ -456,6 +626,61 @@ func (v *ruleVisit) act() {
 		resolve = conflict.Options[v.random.IntN(len(conflict.Options))].ID
 	}
 	v.t.Errorf("%d: no end of questions", v.step)
+}
+
+// meddle uses the remote of a zone during an announcement. That counts, and all others are as before.
+func (v *ruleVisit) meddle(before map[string]zoneFact, d deed) {
+	id := d.zones[v.random.IntN(len(d.zones))]
+	receiverID, key, _ := strings.Cut(id, ".")
+	r := v.sims[receiverID]
+	if r.State().PartyMode || v.zone(id).FollowsMain || v.follower(receiverID) {
+		id = "" // The zones depend on each other.
+	}
+	answer := v.send(d.method, d.path, d.content)
+	for n := 0; answer.Code == 409 && n < 10; n++ {
+		conflict := decode[model.Conflict](v.t, answer)
+		d.content["resolve"] = conflict.Options[0].ID
+		answer = v.send(d.method, d.path, d.content)
+	}
+	content, _ := json.Marshal(d.content)
+	v.note("%s %s %s\n   %d %s", d.method, d.path, content, answer.Code, answer.Body)
+	if answer.Code != 200 {
+		return
+	}
+	time.Sleep(time.Duration(v.random.IntN(1500)) * time.Millisecond)
+	want := func(zoneFact) bool { return true }
+	switch pressed := v.random.IntN(3); {
+	case id == "":
+	case pressed == 0:
+		v.note("remote: %s power off", id)
+		r.SetPowerByRemote(key, false)
+		want = func(now zoneFact) bool { return !now.on }
+		v.waiting[id] = before[id].volume
+	case pressed == 1:
+		inputs := v.zone(id).Inputs
+		input := inputs[slices.IndexFunc(inputs, func(i model.Input) bool { return !i.Network && i.ID != yxc.InputTuner })].ID
+		v.note("remote: %s input %s", id, input)
+		r.SetInputByRemote(key, input)
+		want = func(now zoneFact) bool {
+			return now.on && now.hears == "input:"+input && now.volume == before[id].volume
+		}
+	case r.State().Zone(key).On:
+		v.note("remote: %s volume 3", id)
+		r.SetVolumeByRemote(key, 3)
+		want = func(now zoneFact) bool { return !now.on || now.volume == 3 }
+	}
+	after := v.settle()
+	if id != "" && !want(after[id]) {
+		v.t.Errorf("%d: somebody used the remote of %s, but it is %+v", v.step, id, after[id])
+	}
+	v.wantBack(before, id)
+}
+
+// follower reports whether a receiver has a zone that can only follow Main.
+func (v *ruleVisit) follower(receiverID string) bool {
+	return slices.ContainsFunc(v.zoneID, func(id string) bool {
+		return strings.HasPrefix(id, receiverID+".") && !strings.HasSuffix(id, ".main") && v.zone(id).FollowsMain
+	})
 }
 
 // unplug takes a receiver off the network. The zones of the others may only lose what they got from it.
@@ -492,6 +717,18 @@ func (v *ruleVisit) plugIn() {
 
 // rejoined accepts that a zone gets music back that it lost when a receiver was unplugged.
 func (v *ruleVisit) rejoined(id string, was, now zoneFact) bool {
+	if volume, waits := v.waiting[id]; waits && now.on && now.volume == volume {
+		was.volume = now.volume
+		if was.like(now) {
+			return true
+		}
+	}
+	if was.hears == "" && was.input == yxc.InputMCLink && now.input == yxc.InputMCLink {
+		was.hears = now.hears // Its link was still on the way.
+		if was == now {
+			return true
+		}
+	}
 	joins := strings.HasPrefix(now.hears, "song ") || now.hears == "" && now.input == yxc.InputMCLink // Halfway.
 	// Zone3 can't send music to other receivers. If it played on alone, it joins the one that is back.
 	if strings.HasSuffix(id, "."+yxc.Zone3) && len(v.missed) > 0 && was.input == yxc.InputServer && now.input == yxc.InputMCLink &&
@@ -537,6 +774,11 @@ func (v *ruleVisit) race(before map[string]zoneFact) {
 		v.sims[receiverID].SetInputByRemote(key, input)
 	})
 	running.Wait()
+	if first.announces() || second.announces() { // The other request may turn zones off meanwhile.
+		for _, id := range slices.Concat(first.zones, second.zones) {
+			v.waiting[id] = before[id].volume
+		}
+	}
 	for i, d := range []deed{first, second} {
 		if answers[i].Code == 200 {
 			for _, id := range decode[Outcome](v.t, answers[i]).Late {
@@ -657,6 +899,9 @@ func (v *ruleVisit) spy(before map[string]zoneFact, allowed []string) func() []s
 		for {
 			for id, now := range v.facts() {
 				was := before[id]
+				if v.undisturbed[id] && now.on && now.hears == "song clip" {
+					problems[id+" doesn't want to be disturbed, but heard an announcement"] = true
+				}
 				if slices.Contains(allowed, id) {
 					continue
 				}

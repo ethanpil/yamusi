@@ -128,3 +128,41 @@ func (s *Service) Export(ctx context.Context, id string, full bool) (name string
 	}
 	return name, format(name, files, full), nil
 }
+
+// Wanted is a song from another installation of yamusi.
+type Wanted struct {
+	// Path is the full path of its file there.
+	Path     string
+	Title    string
+	Artist   string
+	Duration float64 // seconds
+}
+
+// FindSongs finds songs from a backup in the library, like those of an imported playlist. The result has a track ID for
+// each, or "" for those that aren't there.
+func (s *Service) FindSongs(ctx context.Context, wanted []Wanted) ([]string, error) {
+	ids := make([]string, len(wanted))
+	if len(wanted) == 0 {
+		return ids, nil
+	}
+	entries := make([]entry, len(wanted))
+	for i, w := range wanted {
+		entries[i] = entry{location: w.Path, title: w.Title, duration: w.Duration}
+		if w.Artist != "" && w.Title != "" {
+			entries[i].title = w.Artist + " - " + w.Title
+		}
+	}
+	s.importing.Lock()
+	defer s.importing.Unlock()
+	m := newMatcher(entries)
+	if err := s.Store.EachSongFile(ctx, m.offer); err != nil {
+		return nil, err
+	}
+	for i, w := range m.wanted {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		ids[i], _ = m.find(w)
+	}
+	return ids, nil
+}

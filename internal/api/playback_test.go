@@ -29,10 +29,14 @@ type fakeMedia struct {
 }
 
 func newFakeMedia(t *testing.T, db *store.Store) *fakeMedia {
-	silence := audiotest.WAV(8000 * int(songLength.Seconds()))
+	silence, clip := audiotest.WAV(8000*int(songLength.Seconds())), audiotest.WAV(8000*3/2)
 	m := &fakeMedia{db: db}
 	m.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		http.ServeContent(w, r, "music.wav", time.Time{}, bytes.NewReader(silence))
+		content := silence
+		if strings.HasPrefix(r.URL.Path, "/clip/") {
+			content = clip
+		}
+		http.ServeContent(w, r, "music.wav", time.Time{}, bytes.NewReader(content))
 	}))
 	t.Cleanup(m.server.Close)
 	return m
@@ -50,6 +54,11 @@ func (m *fakeMedia) station(_ context.Context, item model.PlayItem) (*player.Pro
 			return media.Item{URL: m.server.URL + "/" + item.ID + "/" + q.Tag, MIME: "audio/wav"}, nil
 		},
 	}}, nil
+}
+
+// Clip is the same recording of 1.5 seconds for every announcement.
+func (m *fakeMedia) Clip(_ context.Context, q media.ClipRequest) (media.Item, error) {
+	return media.Item{URL: m.server.URL + "/clip/" + q.Tag, MIME: "audio/wav", Duration: 1500 * time.Millisecond}, nil
 }
 
 func (*fakeMedia) Prepare(context.Context, media.Item) error { return nil }

@@ -383,12 +383,16 @@ func (b *libraryBatch) insertTrack(ctx context.Context, r trackRow) (int64, erro
 	if added.IsZero() {
 		added = b.now
 	}
-	id, err := b.takeLostTrack(ctx, r.content)
+	lost, err := b.findLostTrack(ctx, r.content)
 	if err != nil {
 		return 0, err
 	}
-	return b.insert(ctx, "INSERT INTO tracks (id, added_at, "+trackColumns+") VALUES (?, ?, "+trackValues+")",
-		append([]any{id, added.UnixMilli()}, r.values()...)...)
+	id, err := b.insert(ctx, "INSERT INTO tracks (id, added_at, "+trackColumns+") VALUES (?, ?, "+trackValues+")",
+		append([]any{lost, added.UnixMilli()}, r.values()...)...)
+	if err != nil || !lost.Valid {
+		return id, err
+	}
+	return id, b.endLostTrack(ctx, id)
 }
 
 // updateTrack rewrites a row. A track that still has an album keeps the old one for now, which

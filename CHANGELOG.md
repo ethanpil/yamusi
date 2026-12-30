@@ -45,3 +45,10 @@ All notable changes to this project are documented in this file. The format is b
 - Searches in Hebrew and Arabic also find words with a prefix, such as "the" or "in".
 - Downloads for Linux, macOS, and Windows, and a Docker image for amd64, arm64, and armv7.
 - `THIRD_PARTY_NOTICES.txt` lists the licenses of all included software. `make notices` creates it.
+- Scenes that set volumes, turn off zones, and start something, under `/scenes`. `/scenes/capture` describes what zones do now.
+- Backup and restore, also on another computer, under `/backup`.
+- `yamusi reset-password` removes a forgotten admin password.
+- Schedules, once or weekly, for music, inputs, scenes, and announcements, with volume, fade-in, and end,
+  under `/schedules`.
+- Announcements from recordings or audio files, saved or played once, under `/announcements`. The music goes on afterward,
+  also if yamusi restarts in the middle.

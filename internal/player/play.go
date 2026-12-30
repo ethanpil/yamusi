@@ -3,6 +3,7 @@ package player
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"time"
 
@@ -23,6 +24,10 @@ const (
 // PlayRequest asks to play something in zones.
 type PlayRequest struct {
 	ZoneIDs []string
+	// Off are other zones to turn off, and Volumes the volumes in percent that zones get before the music starts. They
+	// are only for ModeReplace. Undo brings both back.
+	Off     []string
+	Volumes map[string]int
 	Item    model.PlayItem
 	Mode    string
 	// Resolve is the ID of the chosen option of an earlier *model.Conflict, or house.ResolveAuto.
@@ -35,6 +40,8 @@ type PlayRequest struct {
 type Outcome struct {
 	// StreamID is the stream that plays now. It is empty after a stop, and for sources without a queue.
 	StreamID string
+	// SourceID is what the zones hear if it has no queue, such as an input. It is the ID of a house.Source.
+	SourceID string
 	// UndoID can be given to Undo for a short time. It is empty if there is nothing to undo.
 	UndoID string
 	// Failed are zones that didn't do what was asked, while the rest did.
@@ -57,6 +64,9 @@ func (p *Player) Play(ctx context.Context, req PlayRequest) (*Outcome, error) {
 	asked := p.arrive()
 	program := req.Program
 	if program == nil {
+		if req.Item.Kind == "announcement" {
+			return nil, invalid("choose music to play instead") // See Interrupt.
+		}
 		var err error
 		if program, err = p.resolve(ctx, req.Item); err != nil {
 			return nil, err
@@ -76,20 +86,24 @@ func (p *Player) Play(ctx context.Context, req PlayRequest) (*Outcome, error) {
 	default:
 		return nil, invalid("choose when to play this")
 	}
-	a, err := p.begin(ctx, req.ZoneIDs, claim{asked: asked})
+	all := union(req.ZoneIDs, req.Off)
+	a, err := p.begin(ctx, all, claim{asked: asked})
 	if err != nil {
 		return nil, err
 	}
 	defer a.end()
-	before := a.moment(req.ZoneIDs)
+	before := a.moment(all)
 	result, err := p.house.Connect(a.ctx, house.ConnectRequest{ //nolint:contextcheck // a.ctx comes from ctx.
-		ZoneIDs: req.ZoneIDs, Input: program.Input, ReceiverID: program.ReceiverID, Fresh: program.Then != nil, Resolve: req.Resolve,
+		ZoneIDs: req.ZoneIDs, Off: req.Off, Input: program.Input, ReceiverID: program.ReceiverID, Fresh: program.Then != nil, Resolve: req.Resolve,
 	})
-	a.settleOrLeave(result, err, chosen(req.ZoneIDs, req.Resolve))
+	a.settleOrLeave(result, err, chosen(all, req.Resolve))
 	if err != nil {
 		return nil, err
 	}
 	out := newOutcome(result)
+	volumes := maps.Clone(req.Volumes)
+	maps.DeleteFunc(volumes, func(id string, _ int) bool { return !slices.Contains(result.Route.ZoneIDs, id) }) // An answer can leave zones out.
+	before.levels = p.setLevels(a.ctx, volumes, out)                                                            //nolint:contextcheck // As above.
 	if program.Input != "" && (program.Input != yxc.InputServer || program.Then != nil) {
 		if program.Input == yxc.InputServer {
 			p.leaveTo(result.Route.ReceiverID)
@@ -97,6 +111,7 @@ func (p *Player) Play(ctx context.Context, req PlayRequest) (*Outcome, error) {
 		if program.Then != nil {
 			err = program.Then(a.ctx, *result.Route) //nolint:contextcheck // As above.
 		}
+		out.SourceID = result.Route.ReceiverID + "." + program.Input
 		out.UndoID = p.remember(before, result)
 		return out, err
 	}

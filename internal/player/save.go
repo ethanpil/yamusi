@@ -123,6 +123,17 @@ func (p *Player) playback(id string, withSongs bool) store.Playback {
 		s, out.Kind = p.parked[i].stream, store.PlaybackResumable
 		state.Reason, state.At = p.parked[i].reason, p.parked[i].at
 	}
+	songs := p.describe(s, &state)
+	// These types can't fail.
+	out.State, _ = json.Marshal(state)
+	if withSongs {
+		out.Queue, _ = json.Marshal(songs)
+	}
+	return out
+}
+
+// describe fills in what is kept of a stream, and returns its songs. mu is held.
+func (p *Player) describe(s *stream, state *savedState) []entry {
 	now := p.now()
 	state.Item, state.From, state.Show, state.Route, state.Playing = s.item, s.from, s.show, s.route, s.goal.playing
 	state.Position, state.Length = s.position(now, p.speed), s.length
@@ -133,12 +144,7 @@ func (p *Player) playback(id string, withSongs bool) store.Playback {
 		state.Index, state.Shuffle, state.Repeat, state.Version = s.queue.index, s.queue.shuffle, s.queue.repeat, s.queue.version
 		songs = s.queue.entries
 	}
-	// These types can't fail.
-	out.State, _ = json.Marshal(state)
-	if withSongs {
-		out.Queue, _ = json.Marshal(songs)
-	}
-	return out
+	return songs
 }
 
 // load reads what played before the restart.
@@ -166,7 +172,7 @@ func (p *Player) load(ctx context.Context) error {
 		s.ctx, s.end = context.WithCancelCause(p.base)
 	}
 	slices.SortFunc(p.parked, func(a, b *parked) int { return b.at.Compare(a.at) })
-	return nil
+	return p.loadInterruptions(ctx)
 }
 
 func (p *Player) unpack(one store.Playback) (*stream, savedState, error) {
@@ -178,9 +184,13 @@ func (p *Player) unpack(one store.Playback) (*stream, savedState, error) {
 	if err := json.Unmarshal(one.Queue, &songs); err != nil {
 		return nil, state, err
 	}
+	return unpackState(one.ID, state, songs, one.UpdatedAt), state, nil
+}
+
+func unpackState(id string, state savedState, songs []entry, at time.Time) *stream {
 	s := &stream{
-		id: one.ID, item: state.Item, from: state.From, show: state.Show, route: state.Route,
-		goal: point{load: 1, playing: state.Playing}, status: model.StatePaused, pos: state.Position, posAt: one.UpdatedAt,
+		id: id, item: state.Item, from: state.From, show: state.Show, route: state.Route,
+		goal: point{load: 1, playing: state.Playing}, status: model.StatePaused, pos: state.Position, posAt: at,
 		length: state.Length, heard: state.Heard, counted: state.Counted, now: state.Now, next: state.Next, sent: state.Sent,
 	}
 	if len(songs) > 0 {
@@ -189,7 +199,7 @@ func (p *Player) unpack(one store.Playback) (*stream, savedState, error) {
 			version: state.Version + 1,
 		}
 	}
-	return s, state, nil
+	return s
 }
 
 // recover finds out whether the receiver still plays a stream from before the restart. If so, the player takes over

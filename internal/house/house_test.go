@@ -129,6 +129,46 @@ func TestStopTurnsOffWokenZones(t *testing.T) {
 	stop()
 }
 
+// A zone that yamusi woke for a link must not play its old input when the link fails.
+func TestFailedLinkTurnsOffWokenZones(t *testing.T) {
+	p := quick
+	p.react = 300 * time.Millisecond
+	for name, refuse := range map[string][2]string{
+		"client": {"b", "dist/setClientInfo"}, "leader": {"a", "dist/setServerInfo"}, "start": {"a", "dist/startDistribution"},
+	} {
+		for _, on := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s refuses, on is %v", name, on), func(t *testing.T) {
+				l := newLab(t, labOptions{pace: &p}, sim.RXA6A, sim.RXS602)
+				l.play("old", ConnectRequest{ZoneIDs: l.ids("a.main")}) // So that a leads.
+				for zone, input := range map[string]string{"main": "av1", "zone2": "av3"} {
+					l.sims["b"].SetInputByRemote(zone, input)
+					l.sims["b"].SetPowerByRemote(zone, on)
+				}
+				l.eventually("the house knows", func() bool {
+					main, _ := l.Zone(l.id("b.main"))
+					second, _ := l.Zone(l.id("b.zone2"))
+					return main.Power == on && main.Input == "av1" && second.Power == on && second.Input == "av3"
+				})
+				l.sims[refuse[0]].Refuse(refuse[1], yxc.CodeInternalError, -1)
+				result := l.play("one", ConnectRequest{ZoneIDs: l.ids("a.main", "b.main", "b.zone2"), ReceiverID: l.id("a")})
+				var failed []string
+				for _, f := range result.Failed {
+					failed = append(failed, f.ZoneID)
+				}
+				wantIDs(t, l.short(failed), "b.main", "b.zone2")
+				l.wantHears("one", "a.main")
+				l.wantOn(on, "b.main", "b.zone2")
+				if on {
+					l.wantHears("input:av1", "b.main")
+					l.wantHears("input:av3", "b.zone2")
+				} else {
+					l.wantHears("", "b.main", "b.zone2")
+				}
+			})
+		}
+	}
+}
+
 // People who turn a zone on, or choose its source, want it to stay on.
 func TestForgetsWhoWokeZones(t *testing.T) {
 	l := newLab(t, labOptions{}, sim.RXA6A, sim.RXS602)
@@ -571,7 +611,7 @@ func TestUndo(t *testing.T) {
 	// Someone turns one zone off.
 	l.sims["a"].SetPowerByRemote("zone2", false)
 	l.eventually("the house knows", func() bool { z, _ := l.Zone(l.id("a.zone2")); return !z.Power })
-	out, err := l.Restore(t.Context(), RestoreRequest{To: two.Before, Since: &since, Music: []string{one.Route.ReceiverID}, Volumes: true})
+	out, err := l.Restore(t.Context(), RestoreRequest{To: two.Before, Since: &since, Music: []string{one.Route.ReceiverID}})
 	must(t, err)
 	if len(out.Failed) > 0 || len(out.Music) != 1 {
 		t.Fatalf("restored: %+v", out)
@@ -674,11 +714,12 @@ func TestUndoAllOff(t *testing.T) {
 	l.wantOn(false, "a.main", "b.main")
 	l.sims["b"].SetVolumeByRemote("main", 10)
 	since := l.Save(l.ids("a.main", "b.main"))
-	out, err := l.Restore(t.Context(), RestoreRequest{To: stopped.Before, Since: &since, Music: []string{one.Route.ReceiverID}, Volumes: true})
+	out, err := l.Restore(t.Context(), RestoreRequest{To: stopped.Before, Since: &since, Music: []string{one.Route.ReceiverID}})
 	must(t, err)
 	if len(out.Failed)+len(out.Skipped) > 0 || len(out.Music) != 1 {
 		t.Fatalf("restored: %+v", out)
 	}
+	l.RestoreVolumes(t.Context(), stopped.Before.Zones)
 	l.start("one", &Result{Route: &out.Music[0].Route})
 	l.wantHears("one", "a.main", "b.main")
 	if got := l.zone("b.main").Volume; got != volume {

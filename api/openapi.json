@@ -100,6 +100,149 @@
         ],
         "type": "object"
       },
+      "AnnounceInput": {
+        "additionalProperties": false,
+        "properties": {
+          "resolve": {
+            "description": "After a conflict, the ID of the chosen option",
+            "maxLength": 10000,
+            "type": "string"
+          },
+          "volume": {
+            "description": "Percent, for all zones up to their own maximum. Without it, each zone uses its announcement volume",
+            "format": "int64",
+            "maximum": 100,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "zoneIds": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "zoneIds"
+        ],
+        "type": "object"
+      },
+      "AnnounceOutcome": {
+        "additionalProperties": false,
+        "properties": {
+          "failed": {
+            "description": "Zones that didn't do what was asked. The others did",
+            "items": {
+              "$ref": "#/components/schemas/ZoneProblem"
+            },
+            "type": "array"
+          },
+          "late": {
+            "description": "Zones whose receivers are still linking. They join by themselves",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "queued": {
+            "description": "It plays after another announcement, so the rest isn't known yet",
+            "type": "boolean"
+          },
+          "skipped": {
+            "description": "Zones that don't play it, because do not disturb is on",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "streamId": {
+            "description": "The stream that the zones hear now, if yamusi plays it",
+            "type": "string"
+          },
+          "superseded": {
+            "description": "A newer request for these zones took over",
+            "type": "boolean"
+          },
+          "undoId": {
+            "description": "Undoes the action, for about 30 seconds. Missing if there is nothing to undo",
+            "type": "string"
+          }
+        },
+        "required": [
+          "skipped",
+          "failed",
+          "late"
+        ],
+        "type": "object"
+      },
+      "Announcement": {
+        "additionalProperties": false,
+        "properties": {
+          "audioUrl": {
+            "description": "Where to listen to it in the browser",
+            "type": "string"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "duration": {
+            "description": "Seconds",
+            "format": "double",
+            "type": "number"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "description": "Missing until the announcement is saved",
+            "type": "string"
+          },
+          "saved": {
+            "description": "False for one that yamusi deletes an hour after its upload",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "saved",
+          "duration",
+          "audioUrl",
+          "createdAt"
+        ],
+        "type": "object"
+      },
+      "AnnouncementList": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Announcement"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "AnnouncementNameInput": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
       "Artist": {
         "additionalProperties": false,
         "properties": {
@@ -145,6 +288,29 @@
         "required": [
           "artist",
           "albums"
+        ],
+        "type": "object"
+      },
+      "BackupCopy": {
+        "additionalProperties": false,
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "size": {
+            "description": "Bytes",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "size",
+          "createdAt"
         ],
         "type": "object"
       },
@@ -275,6 +441,21 @@
         "required": [
           "command",
           "zoneIds"
+        ],
+        "type": "object"
+      },
+      "CopyList": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/BackupCopy"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
         ],
         "type": "object"
       },
@@ -1766,6 +1947,44 @@
         ],
         "type": "object"
       },
+      "ResolveInput": {
+        "additionalProperties": false,
+        "properties": {
+          "resolve": {
+            "description": "After a conflict, the ID of the chosen option",
+            "maxLength": 10000,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "RestoreResult": {
+        "additionalProperties": false,
+        "properties": {
+          "copy": {
+            "description": "The copy of how everything was before, to go back",
+            "type": "string"
+          },
+          "createdAt": {
+            "description": "When the backup was made",
+            "format": "date-time",
+            "type": "string"
+          },
+          "warnings": {
+            "description": "What isn't complete, in sentences for people",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "createdAt",
+          "copy",
+          "warnings"
+        ],
+        "type": "object"
+      },
       "Resumable": {
         "additionalProperties": false,
         "properties": {
@@ -1845,6 +2064,422 @@
           "added",
           "updated",
           "removed"
+        ],
+        "type": "object"
+      },
+      "Scene": {
+        "additionalProperties": false,
+        "properties": {
+          "icon": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "item": {
+            "$ref": "#/components/schemas/PlayItem",
+            "description": "What starts in the zones that aren't turned off. Missing if the scene leaves the music alone"
+          },
+          "itemName": {
+            "description": "The name of the item, for display",
+            "type": "string"
+          },
+          "missing": {
+            "description": "True if the item was deleted",
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "zones": {
+            "items": {
+              "$ref": "#/components/schemas/SceneZone"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "icon",
+          "zones"
+        ],
+        "type": "object"
+      },
+      "SceneDraft": {
+        "additionalProperties": false,
+        "properties": {
+          "item": {
+            "$ref": "#/components/schemas/PlayItem",
+            "description": "What plays there, if a scene can start it"
+          },
+          "itemName": {
+            "type": "string"
+          },
+          "problem": {
+            "description": "Why there is no item although something plays",
+            "type": "string"
+          },
+          "zones": {
+            "items": {
+              "$ref": "#/components/schemas/SceneZone"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "zones"
+        ],
+        "type": "object"
+      },
+      "SceneInput": {
+        "additionalProperties": false,
+        "properties": {
+          "icon": {
+            "enum": [
+              "Living",
+              "Kitchen",
+              "Dining",
+              "Master",
+              "Bedroom",
+              "Baby",
+              "Kids",
+              "Boys",
+              "Girls",
+              "Bath",
+              "Laundry",
+              "Hallway",
+              "Basement",
+              "Garage",
+              "Gym",
+              "TV room",
+              "Games",
+              "Party",
+              "Patio",
+              "Backyard",
+              "Frontyard",
+              "Office",
+              "Meeting",
+              "Break",
+              "Receiver"
+            ],
+            "type": "string"
+          },
+          "item": {
+            "$ref": "#/components/schemas/PlayItem",
+            "description": "What to start in the zones that aren't turned off: anything but an announcement. Leave it out to leave the music alone"
+          },
+          "name": {
+            "maxLength": 60,
+            "minLength": 1,
+            "type": "string"
+          },
+          "zones": {
+            "items": {
+              "$ref": "#/components/schemas/SceneZone"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "icon",
+          "zones"
+        ],
+        "type": "object"
+      },
+      "SceneList": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Scene"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "SceneZone": {
+        "additionalProperties": false,
+        "properties": {
+          "off": {
+            "description": "Turn the zone off",
+            "type": "boolean"
+          },
+          "volume": {
+            "description": "Missing to leave the volume alone",
+            "format": "int64",
+            "maximum": 100,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "zoneId": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "zoneId"
+        ],
+        "type": "object"
+      },
+      "Schedule": {
+        "additionalProperties": false,
+        "properties": {
+          "date": {
+            "description": "For a schedule that runs once, such as 2026-12-31. Leave out weekdays then",
+            "format": "date",
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "end": {
+            "description": "Such as 08:15. A time before the start is on the next day",
+            "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+            "patternDescription": "HH:MM",
+            "type": "string"
+          },
+          "endsAt": {
+            "description": "While it runs: when it ends. Missing if it ends with its music",
+            "format": "date-time",
+            "type": "string"
+          },
+          "fadeIn": {
+            "description": "Minutes in which the volume rises from 0. Not for scenes and announcements",
+            "format": "int64",
+            "maximum": 60,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          },
+          "item": {
+            "$ref": "#/components/schemas/PlayItem",
+            "description": "What to play. Leave it out for a scene"
+          },
+          "itemName": {
+            "description": "The name of the item or scene, for display",
+            "type": "string"
+          },
+          "length": {
+            "description": "Minutes, instead of end. Stations, inputs, tuners, presets, and what repeats need one of both",
+            "format": "int64",
+            "maximum": 1440,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "missing": {
+            "description": "True if the item or scene was deleted",
+            "type": "boolean"
+          },
+          "name": {
+            "maxLength": 60,
+            "minLength": 1,
+            "type": "string"
+          },
+          "next": {
+            "description": "The next start, in the server's time zone",
+            "format": "date-time",
+            "type": "string"
+          },
+          "nextEnd": {
+            "description": "Missing if it ends with its music",
+            "format": "date-time",
+            "type": "string"
+          },
+          "repeat": {
+            "description": "Only for songs. Off if it is missing",
+            "enum": [
+              "off",
+              "all",
+              "one"
+            ],
+            "type": "string"
+          },
+          "running": {
+            "type": "boolean"
+          },
+          "sceneId": {
+            "type": "string"
+          },
+          "skipped": {
+            "description": "The start that people chose to skip",
+            "format": "date-time",
+            "type": "string"
+          },
+          "start": {
+            "description": "Such as 07:30",
+            "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+            "patternDescription": "HH:MM",
+            "type": "string"
+          },
+          "volume": {
+            "description": "Each zone gets it, up to its own maximum. Missing to leave it alone. Scenes and announcements have their own",
+            "format": "int64",
+            "maximum": 100,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "weekdays": {
+            "description": "For a schedule that runs every week. Leave out date then",
+            "items": {
+              "enum": [
+                "monday",
+                "tuesday",
+                "wednesday",
+                "thursday",
+                "friday",
+                "saturday",
+                "sunday"
+              ],
+              "type": "string"
+            },
+            "maxItems": 7,
+            "type": "array"
+          },
+          "zoneIds": {
+            "description": "Not for scenes, which have their own",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200,
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "itemName",
+          "running",
+          "name",
+          "enabled",
+          "start"
+        ],
+        "type": "object"
+      },
+      "ScheduleList": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Schedule"
+            },
+            "type": "array"
+          },
+          "now": {
+            "description": "The server's time in the time zone of the schedules, to show when it differs",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "items",
+          "now"
+        ],
+        "type": "object"
+      },
+      "SchedulePlan": {
+        "additionalProperties": false,
+        "properties": {
+          "date": {
+            "description": "For a schedule that runs once, such as 2026-12-31. Leave out weekdays then",
+            "format": "date",
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "end": {
+            "description": "Such as 08:15. A time before the start is on the next day",
+            "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+            "patternDescription": "HH:MM",
+            "type": "string"
+          },
+          "fadeIn": {
+            "description": "Minutes in which the volume rises from 0. Not for scenes and announcements",
+            "format": "int64",
+            "maximum": 60,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "item": {
+            "$ref": "#/components/schemas/PlayItem",
+            "description": "What to play. Leave it out for a scene"
+          },
+          "length": {
+            "description": "Minutes, instead of end. Stations, inputs, tuners, presets, and what repeats need one of both",
+            "format": "int64",
+            "maximum": 1440,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "name": {
+            "maxLength": 60,
+            "minLength": 1,
+            "type": "string"
+          },
+          "repeat": {
+            "description": "Only for songs. Off if it is missing",
+            "enum": [
+              "off",
+              "all",
+              "one"
+            ],
+            "type": "string"
+          },
+          "sceneId": {
+            "type": "string"
+          },
+          "start": {
+            "description": "Such as 07:30",
+            "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+            "patternDescription": "HH:MM",
+            "type": "string"
+          },
+          "volume": {
+            "description": "Each zone gets it, up to its own maximum. Missing to leave it alone. Scenes and announcements have their own",
+            "format": "int64",
+            "maximum": 100,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "weekdays": {
+            "description": "For a schedule that runs every week. Leave out date then",
+            "items": {
+              "enum": [
+                "monday",
+                "tuesday",
+                "wednesday",
+                "thursday",
+                "friday",
+                "saturday",
+                "sunday"
+              ],
+              "type": "string"
+            },
+            "maxItems": 7,
+            "type": "array"
+          },
+          "zoneIds": {
+            "description": "Not for scenes, which have their own",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200,
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "enabled",
+          "start"
         ],
         "type": "object"
       },
@@ -2515,6 +3150,18 @@
         ],
         "type": "object"
       },
+      "Switch-scheduleRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "type": "object"
+      },
       "TagList": {
         "additionalProperties": false,
         "properties": {
@@ -3002,6 +3649,23 @@
         ],
         "type": "object"
       },
+      "ZonesInput": {
+        "additionalProperties": false,
+        "properties": {
+          "zoneIds": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "zoneIds"
+        ],
+        "type": "object"
+      },
       "ZonesMuteInput": {
         "additionalProperties": false,
         "properties": {
@@ -3140,6 +3804,320 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/v1/announcements": {
+      "get": {
+        "operationId": "list-announcements",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnnouncementList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List the saved announcements by name",
+        "tags": [
+          "Announcements"
+        ]
+      },
+      "post": {
+        "description": "The body is the file, 50 MiB and 10 minutes at most: WebM, Ogg, MP4, MP3, FLAC, WAV, AIFF, or AAC. Yamusi makes all announcements equally loud.",
+        "operationId": "upload-announcement",
+        "parameters": [
+          {
+            "description": "Saves the announcement. Without it, yamusi deletes the announcement an hour later",
+            "explode": false,
+            "in": "query",
+            "name": "name",
+            "schema": {
+              "description": "Saves the announcement. Without it, yamusi deletes the announcement an hour later",
+              "maxLength": 100,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "contentMediaType": "application/octet-stream",
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Announcement"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Upload a recording or an audio file",
+        "tags": [
+          "Announcements"
+        ]
+      }
+    },
+    "/api/v1/announcements/{id}": {
+      "delete": {
+        "operationId": "delete-announcement",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Delete an announcement",
+        "tags": [
+          "Announcements"
+        ]
+      },
+      "get": {
+        "operationId": "get-announcement",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Announcement"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get an announcement, saved or not",
+        "tags": [
+          "Announcements"
+        ]
+      },
+      "patch": {
+        "operationId": "rename-announcement",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnnouncementNameInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Announcement"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Name an announcement. This also saves one that wasn't saved",
+        "tags": [
+          "Announcements"
+        ]
+      }
+    },
+    "/api/v1/announcements/{id}/audio": {
+      "get": {
+        "description": "Supports range requests.",
+        "operationId": "get-announcement-audio",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "audio/flac": {
+                "schema": {
+                  "contentMediaType": "application/octet-stream",
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The recording"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Listen to an announcement",
+        "tags": [
+          "Announcements"
+        ]
+      }
+    },
+    "/api/v1/announcements/{id}/play": {
+      "post": {
+        "description": "It interrupts what the zones play. Afterward, they get back their music, position, source, volume, and power, except where someone changed that meanwhile. If another announcement plays, this one waits for it.",
+        "operationId": "play-announcement",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnnounceInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnnounceOutcome"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Conflict"
+                }
+              }
+            },
+            "description": "The request would change zones that weren't asked for. Repeat it with a choice"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Play an announcement in zones",
+        "tags": [
+          "Announcements"
+        ]
+      }
+    },
     "/api/v1/art/{kind}/{id}": {
       "get": {
         "description": "Add `\u0026size=` to the `artUrl` of an item. The answer is 404 if there is no picture, which is only known by asking.",
@@ -3222,6 +4200,202 @@
         "summary": "Get the picture of an album, song, artist, or folder",
         "tags": [
           "Library"
+        ]
+      }
+    },
+    "/api/v1/backup": {
+      "get": {
+        "description": "It has settings, playlists, favorites, plays, groups, stations, schedules, scenes, announcements, and the names and settings of receivers and zones. It has no music, password, or API tokens.",
+        "operationId": "create-backup",
+        "responses": {
+          "200": {
+            "content": {
+              "application/zip": {
+                "schema": {
+                  "contentMediaType": "application/octet-stream",
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The file"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Download a backup",
+        "tags": [
+          "Backup"
+        ]
+      }
+    },
+    "/api/v1/backup/copies": {
+      "get": {
+        "operationId": "list-backup-copies",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CopyList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List the copies that yamusi made before restores, the latest first",
+        "tags": [
+          "Backup"
+        ]
+      }
+    },
+    "/api/v1/backup/copies/{name}": {
+      "get": {
+        "operationId": "download-backup-copy",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/zip": {
+                "schema": {
+                  "contentMediaType": "application/octet-stream",
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The file"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Download a copy",
+        "tags": [
+          "Backup"
+        ]
+      }
+    },
+    "/api/v1/backup/copies/{name}/restore": {
+      "post": {
+        "description": "This is a restore like any other, so it makes a copy, too.",
+        "operationId": "restore-backup-copy",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RestoreResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Go back to a copy",
+        "tags": [
+          "Backup"
+        ]
+      }
+    },
+    "/api/v1/backup/restore": {
+      "post": {
+        "description": "The body is the file, 1 GiB at most. This replaces everything that the backup has, all of it or nothing. Receivers and music folders that aren't in the backup stay. Before that, yamusi keeps a copy of how everything was.",
+        "operationId": "restore-backup",
+        "requestBody": {
+          "content": {
+            "application/zip": {
+              "schema": {
+                "contentMediaType": "application/octet-stream",
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RestoreResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Restore a backup",
+        "tags": [
+          "Backup"
         ]
       }
     },
@@ -6604,6 +7778,687 @@
         "summary": "Go on with music that gave way",
         "tags": [
           "Playback"
+        ]
+      }
+    },
+    "/api/v1/scenes": {
+      "get": {
+        "operationId": "list-scenes",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SceneList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List the scenes in the order they were made",
+        "tags": [
+          "Scenes"
+        ]
+      },
+      "post": {
+        "operationId": "create-scene",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SceneInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Scene"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Save a scene",
+        "tags": [
+          "Scenes"
+        ]
+      }
+    },
+    "/api/v1/scenes/capture": {
+      "post": {
+        "description": "This saves nothing. Add a name and an icon, and create the scene with the answer.",
+        "operationId": "capture-scene",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ZonesInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SceneDraft"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Describe what zones do now, to save it as a scene",
+        "tags": [
+          "Scenes"
+        ]
+      }
+    },
+    "/api/v1/scenes/{id}": {
+      "delete": {
+        "operationId": "delete-scene",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Delete a scene. Its zones aren't affected",
+        "tags": [
+          "Scenes"
+        ]
+      },
+      "get": {
+        "operationId": "get-scene",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Scene"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get a scene",
+        "tags": [
+          "Scenes"
+        ]
+      },
+      "put": {
+        "operationId": "update-scene",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SceneInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Scene"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Replace a scene",
+        "tags": [
+          "Scenes"
+        ]
+      }
+    },
+    "/api/v1/scenes/{id}/run": {
+      "post": {
+        "description": "One undo takes back everything, volumes included. A scene without an item turns no zone on, and sets volumes only in zones that are on.",
+        "operationId": "run-scene",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResolveInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Outcome"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Conflict"
+                }
+              }
+            },
+            "description": "The request would change zones that weren't asked for. Repeat it with a choice"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Run a scene",
+        "tags": [
+          "Scenes"
+        ]
+      }
+    },
+    "/api/v1/schedules": {
+      "get": {
+        "operationId": "list-schedules",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScheduleList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List the schedules by the time of day",
+        "tags": [
+          "Schedules"
+        ]
+      },
+      "post": {
+        "description": "A schedule that is on can't overlap with others in the same zones, or in zones that share one network player. Announcements can. What plays without an end time counts with its length.",
+        "operationId": "create-schedule",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SchedulePlan"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Schedule"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Save a schedule",
+        "tags": [
+          "Schedules"
+        ]
+      }
+    },
+    "/api/v1/schedules/{id}": {
+      "delete": {
+        "operationId": "delete-schedule",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Delete a schedule. If it runs now, it goes on until its end",
+        "tags": [
+          "Schedules"
+        ]
+      },
+      "get": {
+        "operationId": "get-schedule",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Schedule"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get a schedule",
+        "tags": [
+          "Schedules"
+        ]
+      },
+      "patch": {
+        "operationId": "switch-schedule",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Switch-scheduleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Schedule"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Turn a schedule on or off. If it runs now, it goes on until its end",
+        "tags": [
+          "Schedules"
+        ]
+      },
+      "put": {
+        "description": "A schedule that is on can't overlap with others in the same zones, or in zones that share one network player. Announcements can. What plays without an end time counts with its length. If it runs now, a new end counts at once, and the rest from the next time on.",
+        "operationId": "update-schedule",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SchedulePlan"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Schedule"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Replace a schedule",
+        "tags": [
+          "Schedules"
+        ]
+      }
+    },
+    "/api/v1/schedules/{id}/run": {
+      "post": {
+        "description": "It lasts as long as planned. This also works for a schedule that is off, and doesn't change its next start.",
+        "operationId": "run-schedule",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResolveInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Outcome"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Conflict"
+                }
+              }
+            },
+            "description": "The request would change zones that weren't asked for. Repeat it with a choice"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Start a schedule now",
+        "tags": [
+          "Schedules"
+        ]
+      }
+    },
+    "/api/v1/schedules/{id}/skip": {
+      "delete": {
+        "operationId": "unskip-schedule",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Schedule"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Don't leave out the next start",
+        "tags": [
+          "Schedules"
+        ]
+      },
+      "post": {
+        "operationId": "skip-schedule",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Schedule"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Leave out the next start",
+        "tags": [
+          "Schedules"
         ]
       }
     },

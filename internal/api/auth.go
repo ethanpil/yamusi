@@ -64,6 +64,22 @@ func SeedPassword(ctx context.Context, s *store.Store, seed string) error {
 	return password.Set(ctx, s, passwordSetting{Hash: hash, Decided: true})
 }
 
+// ResetPassword is for people who forgot the admin password. It sets the one from the configuration, or removes the
+// password if there is none, and signs every browser out. A running server notices this at the next request.
+func ResetPassword(ctx context.Context, s *store.Store, seed string) error {
+	hash := ""
+	if seed != "" {
+		var err error
+		if hash, err = hashPassword(seed, passwordCost); err != nil {
+			return fmt.Errorf("reset the admin password: %w", err)
+		}
+	}
+	return password.UpdateAndSignOut(ctx, s, func(value *passwordSetting) error {
+		*value = passwordSetting{Hash: hash, Decided: true}
+		return nil
+	})
+}
+
 func hashPassword(plain string, cost int) (string, error) {
 	if len([]rune(plain)) < minPasswordLength {
 		return "", fmt.Errorf("%w: password must be at least %d characters", store.ErrInvalid, minPasswordLength)

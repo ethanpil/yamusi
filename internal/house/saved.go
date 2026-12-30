@@ -37,6 +37,8 @@ type SavedZone struct {
 	Source     string `json:"source,omitempty"`
 	// Theirs is true while another app plays on the server input, which yamusi's own music uses, too.
 	Theirs bool `json:"theirs,omitempty"`
+	// Quiet is true if the source is a network service that didn't play, such as a station that was stopped.
+	Quiet bool `json:"quiet,omitempty"`
 	// Volume is the receiver's own value. It is nil if the zone has none.
 	Volume *int `json:"volume,omitempty"`
 	Muted  bool `json:"muted,omitempty"`
@@ -58,6 +60,7 @@ func (h *House) Save(zoneIDs []string) Saved {
 		heard := w.source(r, z)
 		one := SavedZone{ID: id, On: z.on, Input: z.input, ReceiverID: heard.receiver, Source: heard.input, Volume: state.status.Volume}
 		one.Theirs = heard.input == yxc.InputServer && !w.owned[heard.receiver] && !w.silent(heard)
+		one.Quiet = h.stopped(r, heard)
 		one.Muted = state.status.Mute != nil && *state.status.Mute
 		if slices.Contains(hidden, one.Input) && z.earlier != "" {
 			one.Input = z.earlier
@@ -69,6 +72,36 @@ func (h *House) Save(zoneIDs []string) Saved {
 		}
 	}
 	return saved
+}
+
+// stopped reports whether a source is a network service that doesn't play now. listener is a receiver that hears it. mu is
+// held.
+func (h *House) stopped(listener *receiver, s source) bool {
+	i := slices.IndexFunc(h.devices, func(d *device) bool { return d.id == s.receiver })
+	if i < 0 || !listener.isNetwork(s.input) || h.owned[s.receiver] && s.input == yxc.InputServer {
+		return false
+	}
+	play := h.devices[i].live.play
+	return play != nil && (play.Input != s.input || slices.Contains([]string{yxc.PlaybackStop, yxc.PlaybackPause}, play.Playback))
+}
+
+// grow adds the zones and tuners that s doesn't have yet. It reports whether there were any zones.
+func (s *Saved) grow(more Saved) bool {
+	known := len(s.Zones)
+	for _, z := range more.Zones {
+		if !slices.ContainsFunc(s.Zones, func(old SavedZone) bool { return old.ID == z.ID }) {
+			s.Zones = append(s.Zones, z)
+		}
+	}
+	for _, t := range more.Tuners {
+		if !slices.ContainsFunc(s.Tuners, func(old SavedTuner) bool { return old.ReceiverID == t.ReceiverID }) {
+			s.Tuners = append(s.Tuners, t)
+		}
+	}
+	if s.At.IsZero() {
+		s.At = more.At
+	}
+	return len(s.Zones) > known
 }
 
 // tuning returns how to get back to what a source plays, or nothing if it isn't a tuner. mu is held.
@@ -95,8 +128,6 @@ type RestoreRequest struct {
 	// Since is what the action that is undone left behind. Zones that changed since then are left alone. Nil
 	// restores all of them.
 	Since *Saved
-	// Volumes also restores volume and mute.
-	Volumes bool
 	// Music lists the receivers in To whose music from yamusi should go on. Their zones are connected again, and
 	// the caller starts the music. Zones that heard the server input of others become silent.
 	Music []string
@@ -114,10 +145,12 @@ type Restored struct {
 	Results []*Result
 }
 
-// Restore puts zones back: power, input, links, volume, and the station of a tuner. It never changes other zones.
+// Restore puts zones back: power, input, links, and the station of a tuner. It never changes other zones. For volumes, see
+// RestoreVolumes.
 func (h *House) Restore(ctx context.Context, req RestoreRequest) (*Restored, error) {
 	out := &Restored{}
 	var off, silent []string
+	quiet := map[source]bool{}
 	groups := map[source][]string{}
 	var order []source
 	var zones []SavedZone
@@ -134,12 +167,14 @@ func (h *House) Restore(ctx context.Context, req RestoreRequest) (*Restored, err
 		case s == (source{}), s.input == yxc.InputServer && !slices.Contains(req.Music, s.receiver):
 			silent = append(silent, z.ID)
 		default:
+			quiet[s] = z.Quiet
 			if groups[s] == nil {
 				order = append(order, s)
 			}
 			groups[s] = append(groups[s], z.ID)
 		}
 	}
+	wake := slices.Clone(silent)
 	w := h.snapshot()
 	order = slices.DeleteFunc(order, func(s source) bool {
 		// A zone can have heard an input of another receiver, where it doesn't play anymore.
@@ -149,10 +184,6 @@ func (h *House) Restore(ctx context.Context, req RestoreRequest) (*Restored, err
 		}
 		return lost
 	})
-	if req.Volumes {
-		// While the zones are on: they take no volume in standby.
-		h.restoreVolumes(ctx, zones)
-	}
 	// First silence, so that these zones aren't in the way of the others.
 	var steps []restoreStep
 	for _, part := range []ReleaseRequest{{ZoneIDs: off, Off: true}, {ZoneIDs: silent}} {
@@ -161,7 +192,7 @@ func (h *House) Restore(ctx context.Context, req RestoreRequest) (*Restored, err
 		}
 	}
 	for _, s := range order {
-		connect := ConnectRequest{ZoneIDs: groups[s], Input: s.input, ReceiverID: s.receiver}
+		connect := ConnectRequest{ZoneIDs: groups[s], Input: s.input, ReceiverID: s.receiver, Quiet: quiet[s]}
 		if s.input == yxc.InputServer {
 			connect.ReceiverID = "" // Any receiver can play it, and this one may be in use by now.
 		} else {
@@ -172,11 +203,26 @@ func (h *House) Restore(ctx context.Context, req RestoreRequest) (*Restored, err
 	if err := out.run(steps); err != nil {
 		return out, err
 	}
-	h.restoreTuners(ctx, req, zones)
-	if req.Volumes {
-		h.restoreVolumes(ctx, zones)
+	if err := h.wakeSilent(ctx, wake, out); err != nil {
+		return out, err
 	}
+	h.restoreTuners(ctx, req, zones)
 	return out, nil
+}
+
+// wakeSilent turns on zones that were on, although they played nothing. They can be off because something had to stop them.
+// Those whose input could make a sound now stay off.
+func (h *House) wakeSilent(ctx context.Context, zones []string, out *Restored) error {
+	w := h.snapshot()
+	zones = slices.DeleteFunc(zones, func(id string) bool {
+		r, z := w.zone(id)
+		return z == nil || !r.online || z.on || !w.silent(source{r.id, yxc.InputServer})
+	})
+	if len(zones) == 0 {
+		return nil
+	}
+	result, err := h.PowerOn(ctx, zones, "")
+	return out.note(zones, result, err)
 }
 
 // restoreStep puts some of the zones back. source is what they heard, if that was something.
@@ -290,7 +336,8 @@ func (h *House) restoreTuners(ctx context.Context, req RestoreRequest, zones []S
 	}
 }
 
-func (h *House) restoreVolumes(ctx context.Context, zones []SavedZone) {
+// RestoreVolumes gives zones that are on their volume and mute back, and changes nothing else about them.
+func (h *House) RestoreVolumes(ctx context.Context, zones []SavedZone) {
 	for _, z := range zones {
 		h.mu.Lock()
 		d, state := h.zoneState(z.ID)
@@ -300,10 +347,7 @@ func (h *House) restoreVolumes(ctx context.Context, zones []SavedZone) {
 		}
 		_, key, _ := strings.Cut(z.ID, ".")
 		if z.Volume != nil && state.status.Volume != nil && *state.status.Volume != *z.Volume {
-			features, _ := d.features.Zone(key)
-			s := volumeRange(features)
-			exact := float64(*z.Volume-s.min) * 100 / float64(s.max-s.min)
-			if err := h.setVolume(ctx, z.ID, exact); err != nil {
+			if err := h.setVolume(ctx, z.ID, d.percent(key, *z.Volume)); err != nil {
 				h.log.Warn("couldn't restore a volume", "zone", z.ID, "error", err)
 			}
 		}
@@ -313,4 +357,45 @@ func (h *House) restoreVolumes(ctx context.Context, zones []SavedZone) {
 			}
 		}
 	}
+}
+
+// RestoreVolume sets a zone back to the volume and mute in was, unless they aren't as in set anymore, because then
+// somebody else changed them. done is false while the zone is off or offline, because it takes no volume then.
+func (h *House) RestoreVolume(ctx context.Context, was, set SavedZone) (done bool, err error) {
+	h.mu.Lock()
+	d, state := h.zoneState(was.ID)
+	if d == nil {
+		h.mu.Unlock()
+		return true, nil // It was removed.
+	}
+	ready, percent := d.online && state.status != nil && state.status.IsOn(), 0.0
+	if ready && was.Volume != nil {
+		_, key, _ := strings.Cut(was.ID, ".")
+		percent = d.percent(key, *was.Volume)
+	}
+	h.mu.Unlock()
+	if !ready {
+		return false, nil
+	}
+	now := h.Save([]string{was.ID})
+	if len(now.Zones) == 0 {
+		return false, nil
+	}
+	same := func(a, b *int) bool { return a != nil && b != nil && *a == *b }
+	if is := now.Zones[0].Volume; was.Volume != nil && same(is, set.Volume) && !same(is, was.Volume) {
+		if err := h.setVolume(ctx, was.ID, percent); err != nil {
+			return false, err
+		}
+	}
+	if is := now.Zones[0].Muted; is == set.Muted && is != was.Muted {
+		return true, h.SetMute(ctx, []string{was.ID}, was.Muted)
+	}
+	return true, nil
+}
+
+// percent converts a raw volume of a zone exactly.
+func (d *device) percent(key string, raw int) float64 {
+	features, _ := d.features.Zone(key)
+	s := volumeRange(features)
+	return float64(raw-s.min) * 100 / float64(s.max-s.min)
 }

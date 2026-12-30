@@ -134,6 +134,17 @@ func TestCancelAtEveryStep(t *testing.T) {
 		return n
 	}
 	for step := range 14 {
+		both := map[string]string{"a": "av2", "b": "av1"}
+		for name, input := range both {
+			l.sims[name].SetInputByRemote("main", input)
+			l.sims[name].SetPowerByRemote("main", false)
+		}
+		l.eventually("the house knows", func() bool {
+			return !slices.ContainsFunc([]string{"a", "b"}, func(name string) bool {
+				z, _ := l.Zone(l.id(name + ".main"))
+				return z.Power || z.Input != both[name]
+			})
+		})
 		for _, r := range l.sims {
 			r.ForgetCalls()
 		}
@@ -154,6 +165,9 @@ func TestCancelAtEveryStep(t *testing.T) {
 		}
 		l.wantHears("input:hdmi1", "c.main")
 		l.wantHears("input:av1", "a.zone3")
+		if err != nil {
+			l.wantHears("", "a.main", "b.main") // Not what they played before they were off.
+		}
 		l.wantOn(false, "a.zone2", "b.zone2", "c.zone2")
 		if step%2 == 0 {
 			l.play("one", ConnectRequest{ZoneIDs: l.ids("a.main", "b.main")})

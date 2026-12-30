@@ -16,6 +16,8 @@ type Moment struct {
 	saved house.Saved
 	// streams are copies of what played on the receivers of the zones.
 	streams []*stream
+	// levels are the volumes that the action changed. Restore doesn't use them.
+	levels *levels
 }
 
 // undo is a moment to go back to for a short time.
@@ -41,6 +43,9 @@ func (a *action) moment(zones []string) *Moment {
 func (p *Player) moment(streams []*stream, zones []string) *Moment {
 	m := &Moment{saved: p.house.Save(zones)}
 	for _, s := range streams {
+		if s.item.Kind == "announcement" {
+			continue // Nobody wants to hear it again.
+		}
 		now, c := p.now(), s.copy()
 		c.pos, c.heard, c.posAt = s.position(now, p.speed), s.heard+s.passed(now, p.speed), now
 		m.streams = append(m.streams, c)
@@ -61,7 +66,7 @@ func (p *Player) rememberLocked(m *Moment, result *house.Result) string {
 	if len(result.Before.Zones) > 0 {
 		m.saved = result.Before
 	}
-	if len(m.saved.Zones) == 0 {
+	if len(m.saved.Zones) == 0 && m.levels == nil {
 		return ""
 	}
 	p.forgetUndos()
@@ -86,7 +91,7 @@ func (m *Moment) zones() []string {
 	return ids
 }
 
-// Undo puts the zones of an action back: power, inputs, links, the tuner, queue, and position. Zones that someone changed since
+// Undo puts the zones of an action back: power, inputs, links, the tuner, queue, position, and the volumes that it set. Zones that someone changed since
 // then stay as they are.
 func (p *Player) Undo(ctx context.Context, id string) (*Outcome, error) {
 	p.mu.Lock()
@@ -99,7 +104,22 @@ func (p *Player) Undo(ctx context.Context, id string) (*Outcome, error) {
 	u := p.undos[i]
 	p.undos = slices.Delete(p.undos, i, i+1)
 	p.mu.Unlock()
-	out, err := p.restore(ctx, &u.Moment, &u.since, false)
+	if u.levels != nil {
+		var zones []string
+		for _, z := range u.levels.before.Zones {
+			zones = append(zones, z.ID)
+		}
+		p.house.LookAgain(ctx, zones)
+	}
+	back := p.oldLevels(&u.Moment)
+	p.house.RestoreVolumes(ctx, back.woken)
+	if len(u.saved.Zones) == 0 {
+		p.house.RestoreVolumes(ctx, back.others)
+		return &Outcome{}, nil
+	}
+	out, err := p.restore(ctx, &u.Moment, &u.since)
+	// After the music, so that it doesn't get louder for a moment.
+	p.house.RestoreVolumes(ctx, back.others)
 	if err == nil && u.resumed != nil {
 		p.mu.Lock()
 		defer p.mu.Unlock()
@@ -114,30 +134,22 @@ func (p *Player) Undo(ctx context.Context, id string) (*Outcome, error) {
 	return out, err
 }
 
-// Capture notes what zones play, for Restore.
-func (p *Player) Capture(ctx context.Context, zoneIDs []string) (*Moment, error) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	streams, _, err := p.playing(ctx, zoneIDs)
-	if err != nil {
-		return nil, err
-	}
-	return p.moment(streams, zoneIDs), nil
-}
-
-// Restore brings a moment back, such as after an announcement: power, inputs, links, volumes, queues, and positions. It
-// never changes other zones.
-func (p *Player) Restore(ctx context.Context, m *Moment) (*Outcome, error) {
-	return p.restore(ctx, m, nil, true)
-}
-
-func (p *Player) restore(ctx context.Context, m *Moment, since *house.Saved, volumes bool) (*Outcome, error) {
+// restore brings a moment back, except where zones changed since then. It never changes other zones.
+func (p *Player) restore(ctx context.Context, m *Moment, since *house.Saved) (*Outcome, error) {
 	a, err := p.begin(ctx, m.zones(), claim{})
 	if err != nil {
 		return nil, err
 	}
 	defer a.end()
-	req := house.RestoreRequest{To: house.Saved{At: m.saved.At, Tuners: m.saved.Tuners}, Since: since, Volumes: volumes}
+	return p.restoreIn(a, m, since)
+}
+
+// restoreIn is restore within an action for the zones.
+func (p *Player) restoreIn(a *action, m *Moment, since *house.Saved) (*Outcome, error) {
+	if since != nil {
+		p.house.LookAgain(a.ctx, m.zones())
+	}
+	req := house.RestoreRequest{To: house.Saved{At: m.saved.At, Tuners: m.saved.Tuners}, Since: since}
 	// Zones go back to streams that still play elsewhere. The others begin again.
 	var rejoins []rejoin
 	p.mu.Lock()
@@ -167,7 +179,7 @@ func (p *Player) restore(ctx context.Context, m *Moment, since *house.Saved, vol
 	// The zones can be in each other's way, so what doesn't work yet comes again after the rest.
 	out := &Outcome{}
 	for {
-		restored, err := p.house.Restore(a.ctx, req) //nolint:contextcheck // a.ctx comes from ctx.
+		restored, err := p.house.Restore(a.ctx, req)
 		if restored != nil {
 			out.Failed = append(out.Failed, restored.Failed...)
 			p.settleRestored(a, m, restored, out)

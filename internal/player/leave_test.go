@@ -355,8 +355,6 @@ func TestLiveAndAnnouncement(t *testing.T) {
 	l := newLab(t, labOptions{songs: []float64{4000, 100}}, sim.RXA6A, sim.RXS602)
 	first := l.play("one", "a.main", "b.main")
 	l.wantState(first.StreamID, model.StatePlaying, "one")
-	moment, err := l.Capture(t.Context(), l.ids("a.main", "b.main"))
-	must(t, err)
 
 	program := func(kind string, length time.Duration, song string) *Program {
 		return &Program{Live: &Live{
@@ -375,7 +373,7 @@ func TestLiveAndAnnouncement(t *testing.T) {
 		t.Errorf("announcement %+v", s)
 	}
 	must(t, l.Wait(t.Context(), said.StreamID))
-	_, err = l.Restore(t.Context(), moment)
+	_, err = l.Undo(t.Context(), said.UndoID)
 	must(t, err)
 	l.wantHears("one", "a.main", "b.main")
 	l.wantState(first.StreamID, model.StatePlaying, "one")

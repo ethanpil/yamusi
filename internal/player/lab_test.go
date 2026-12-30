@@ -155,8 +155,12 @@ func (l *lab) open(o labOptions) {
 	l.house, l.Player = h, p
 	l.media.player.Store(p)
 	var running sync.WaitGroup
-	running.Go(func() { h.Run(ctx) })
-	running.Go(func() { p.Run(ctx) })
+	houseCtx, stopHouse := context.WithCancel(context.Background())
+	running.Go(func() { h.Run(houseCtx) })
+	running.Go(func() { // The house outlives the player, as in the real program.
+		defer stopHouse()
+		p.Run(ctx)
+	})
 	l.stop = func() {
 		cancel()
 		running.Wait()

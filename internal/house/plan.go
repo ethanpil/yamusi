@@ -16,6 +16,8 @@ import (
 // connectTask is to play one source in the selected zones.
 type connectTask struct {
 	zones []string
+	// off are zones to turn off. An answer can also want them in.
+	off   []string
 	input string
 	// receiver limits whose input it is. Empty means any.
 	receiver string
@@ -105,9 +107,11 @@ func planConnect(w *world, task connectTask, c choices) *draft {
 		// Only yamusi's own music can go on from another receiver.
 		task.receiver = task.keep
 	}
+	task.off = without(task.off, c.add)
+	zones = without(zones, task.off)
 	var best *draft
 	for _, lead := range candidates(w, zones, task.input, task.receiver) {
-		d := connectFrom(w, task, zones, c.stop, lead)
+		d := connectFrom(w, task, zones, union(c.stop, task.off), lead)
 		if best == nil || better(d, best, task) {
 			best = d
 		}
@@ -145,6 +149,7 @@ func candidates(w *world, zones []string, input, receiverID string) []string {
 	})
 }
 
+// connectFrom plans with one zone as the leader. stop are all zones that fall silent, those to turn off included.
 func connectFrom(w *world, task connectTask, zones, stop []string, lead string) *draft {
 	d := newDraft(w)
 	r, _ := w.zone(lead)
@@ -155,6 +160,9 @@ func connectFrom(w *world, task connectTask, zones, stop []string, lead string) 
 		}
 	}
 	d.continueOthers(union(zones, stop), used, source{task.keep, task.input})
+	if len(task.off) > 0 {
+		d.silence(task.off, true, used)
+	}
 	d.silence(stop, false, used)
 	reached := d.route(zones, task.input, lead, task.keep != r.id)
 	d.endOurParty(r.id, nil, false)
@@ -165,7 +173,7 @@ func connectFrom(w *world, task connectTask, zones, stop []string, lead string) 
 	// Party mode wakes zones, also those that were to be stopped.
 	d.turnOff(slices.DeleteFunc(slices.Clone(stop), func(id string) bool {
 		owner, z := d.zone(id)
-		return owner == nil || d.source(owner, z) != d.target
+		return owner == nil || d.source(owner, z) != d.target && !slices.Contains(task.off, id)
 	}))
 	d.noteEnded(task.keep)
 	d.affected = d.changes(union(zones, stop), func(s source) source {
@@ -483,7 +491,8 @@ func (d *draft) joins(r *receiver, clients []*receiver, byClient map[string]ways
 	var list []join
 	for _, c := range clients {
 		if leader, _ := d.leader(c); leader != r {
-			list = append(list, join{receiver: c.id, zones: byClient[c.id].own})
+			w := byClient[c.id]
+			list = append(list, join{receiver: c.id, zones: w.own, followers: slices.Concat(w.sync, w.party)})
 		}
 	}
 	return list

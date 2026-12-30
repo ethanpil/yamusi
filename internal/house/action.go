@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -170,6 +171,29 @@ func (a *action) survey(zones []string) (*world, error) {
 	}
 }
 
+// sleepAgain turns off the zones that an action woke, but left with their old input, because it was canceled in between.
+// Nobody wants to hear that, such as the TV. before is how everything was, and input what the action was about to select.
+func (a *action) sleepAgain(ctx context.Context, before *world, input string) {
+	w := a.h.snapshot()
+	for _, d := range a.awake() {
+		r, old := w.receiver(d.id), before.receiver(d.id)
+		if r == nil || old == nil {
+			continue
+		}
+		for i := range r.zones {
+			z := &r.zones[i]
+			was := old.zone(z.key)
+			if was == nil || was.on || !z.on || r.follows(z) || z.input != was.input || z.input == input {
+				continue
+			}
+			if err := a.h.setPower(ctx, d, z.key, false); err != nil {
+				a.h.log.Warn("couldn't turn a zone off again", "receiver", d.id, "zone", z.key, "error", err)
+			}
+		}
+	}
+	a.h.refresh(ctx, a.awake(), 0, a.h.pace.look)
+}
+
 // withPartners adds the receivers that are linked with the given ones.
 func (w *world) withPartners(ids []string) []string {
 	ids = slices.Clone(ids)
@@ -205,6 +229,20 @@ func (h *House) Refresh(ctx context.Context, receiverID string) {
 		}
 	}
 	h.refresh(ctx, partners, h.pace.fresh, h.pace.look)
+}
+
+// LookAgain reads the receivers of zones now. Whoever puts zones back needs it, or would undo what somebody did with the
+// remote a moment ago: events come late, and can be lost.
+func (h *House) LookAgain(ctx context.Context, zoneIDs []string) {
+	var devices []*device
+	h.mu.Lock()
+	for _, d := range h.devices {
+		if slices.ContainsFunc(zoneIDs, func(id string) bool { return strings.HasPrefix(id, d.id+".") }) {
+			devices = append(devices, d)
+		}
+	}
+	h.mu.Unlock()
+	h.refresh(context.WithoutCancel(ctx), devices, 0, h.pace.look)
 }
 
 // refresh reads receivers whose state is older than the given age. It doesn't wait longer than limit for one that is

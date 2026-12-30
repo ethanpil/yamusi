@@ -297,6 +297,8 @@ type step struct {
 type join struct {
 	receiver string
 	zones    []string
+	// followers are zones of the same receiver that hear it through Main.
+	followers []string
 }
 
 // touches lists the receivers that take part in a step.

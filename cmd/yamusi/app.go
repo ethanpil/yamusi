@@ -10,8 +10,11 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	_ "time/tzdata" // Schedules need the time zone in TZ, also on computers without a list of them.
 
+	"github.com/ethanpil/yamusi/internal/announce"
 	"github.com/ethanpil/yamusi/internal/api"
+	"github.com/ethanpil/yamusi/internal/backup"
 	"github.com/ethanpil/yamusi/internal/config"
 	"github.com/ethanpil/yamusi/internal/house"
 	"github.com/ethanpil/yamusi/internal/library"
@@ -24,6 +27,8 @@ import (
 	"github.com/ethanpil/yamusi/internal/player"
 	"github.com/ethanpil/yamusi/internal/playlist"
 	"github.com/ethanpil/yamusi/internal/radio"
+	"github.com/ethanpil/yamusi/internal/scene"
+	"github.com/ethanpil/yamusi/internal/schedule"
 	"github.com/ethanpil/yamusi/internal/store"
 	"github.com/ethanpil/yamusi/internal/web"
 )
@@ -38,6 +43,11 @@ type services struct {
 	radio   *radio.Service
 	// playlists are the same that library searches.
 	playlists *playlist.Service
+	scenes    *scene.Service
+	schedules *schedule.Service
+	backup    *backup.Service
+
+	announcements *announce.Service
 }
 
 // features lists the API's feature routes. The server and the OpenAPI document both use it, so
@@ -47,6 +57,7 @@ func (s services) features() []api.Feature {
 		api.Library(s.library), api.House(s.house), api.Sound(s.house.House),
 		api.Tuner(s.house.House, s.player), api.Presets(s.house.House), api.Groups(s.groups),
 		api.Playback(s.player), api.Stations(s.radio), api.Playlists(s.playlists),
+		api.Scenes(s.scenes), api.Schedules(s.schedules), api.Backup(s.backup), api.Announcements(s.announcements),
 	}
 }
 
@@ -124,7 +135,22 @@ func newApp(ctx context.Context, cfg *config.Config, log *slog.Logger) (_ *app, 
 	state.player, err = player.New(ctx, player.Options{
 		Store: db, House: state.house, Media: mediaServer, Log: log,
 		LinkTracks: songs.Artwork.LinkTracks, SourceArt: api.SourceArtURL, OnChange: hub.StateChanged,
-		Resolvers: map[string]player.Resolver{"station": stations, "playlist": songs.Playlists},
+		Resolvers: map[string]player.Resolver{"station": stations, "playlist": songs.Playlists, "announcement": announce.Resolver(db, mediaServer)},
+	})
+	if err != nil {
+		return nil, err
+	}
+	announcements := announce.New(ctx, announce.Options{
+		Store: db, Player: state.player, House: state.house, Media: mediaServer, DataDir: cfg.DataDir, FFmpeg: cfg.FFmpeg, Log: log,
+		OnChange: func() { hub.Changed(model.TopicAnnouncements) },
+	})
+	scenes := scene.New(scene.Options{
+		Store: db, House: state.house, Player: state.player,
+		OnChange: func() { hub.Changed(model.TopicScenes) },
+	})
+	schedules, err := schedule.New(ctx, schedule.Options{
+		Store: db, Player: state.player, House: state.house, Scenes: scenes, Announcements: announcements, State: state.read, Log: log,
+		OnChange: func() { hub.Changed(model.TopicSchedules) },
 	})
 	if err != nil {
 		return nil, err
@@ -144,6 +170,14 @@ func newApp(ctx context.Context, cfg *config.Config, log *slog.Logger) (_ *app, 
 			radio:   stations,
 
 			playlists: songs.Playlists,
+			scenes:    scenes,
+			schedules: schedules,
+
+			announcements: announcements,
+			backup: newBackup(ctx, cfg, log, backupSources{
+				store: db, hub: hub, house: state.house, library: songs, stations: stations, scenes: scenes, schedules: schedules,
+				announcements: announcements,
+			}),
 		}.features(),
 
 		AllowedHosts:   cfg.AllowedHosts,
@@ -153,19 +187,20 @@ func newApp(ctx context.Context, cfg *config.Config, log *slog.Logger) (_ *app, 
 		return nil, fmt.Errorf("prepare the API: %w", err)
 	}
 	return &app{handler: handler, store: db, media: mediaServer, background: []func(context.Context){
-		hub.Run, songs.Library.Run, songs.Artwork.Run,
-		func(ctx context.Context) { runMusic(ctx, state, mediaServer, log) },
+		hub.Run, songs.Library.Run, songs.Artwork.Run, announcements.Run,
+		func(ctx context.Context) { runMusic(ctx, state, schedules, mediaServer, log) },
 	}}, nil
 }
 
 // runMusic runs everything that plays, until ctx ends. Then the player goes first, and saves what plays. Otherwise, it
 // would take the end of the others for a problem with the music. Receivers play on, and the next start takes over
 // again.
-func runMusic(ctx context.Context, state *liveState, mediaServer *media.Server, log *slog.Logger) {
+func runMusic(ctx context.Context, state *liveState, schedules *schedule.Service, mediaServer *media.Server, log *slog.Logger) {
 	houseCtx, stopHouse := context.WithCancel(context.WithoutCancel(ctx))
 	defer stopHouse()
 	var running sync.WaitGroup
 	running.Go(func() { state.house.Run(houseCtx) })
+	running.Go(func() { schedules.Run(ctx) })
 	state.player.Run(ctx)
 	// Radio streams never end by themselves, and would hold up the shutdown.
 	if err := mediaServer.Close(); err != nil {
@@ -219,7 +254,7 @@ func newMedia(ctx context.Context, cfg *config.Config, db *store.Store, art rece
 	}
 	return media.New(media.Options{
 		Secret: secret, DataDir: cfg.DataDir, MediaURL: cfg.MediaURL, HTTPAddr: cfg.HTTPAddr, FFmpeg: cfg.FFmpeg,
-		Tracks: db, Stations: art.stations, Art: art, Log: log,
+		Tracks: db, Stations: art.stations, Clips: announce.Files{Store: db}, Art: art, Log: log,
 		OnFetch:    func(f media.Fetch) { state.player.Fetched(f) },
 		OnFetchEnd: func(f media.Fetch, result media.FetchResult) { state.player.FetchEnded(f, result) },
 		OnTitle:    func(f media.Fetch, title string) { state.player.SetTitle(f, title) },

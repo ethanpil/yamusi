@@ -46,6 +46,7 @@ func commands() []command {
 		{name: "serve", summary: "Run the server (default)", run: serve},
 		{name: "check", summary: "Test your receivers and print a report", run: checkReceivers},
 		{name: "simulate", summary: "Run fake receivers to try yamusi with", run: simulate},
+		{name: "reset-password", summary: "Remove a forgotten admin password", run: resetPassword},
 		{name: "healthcheck", summary: "Ask the running server whether it works", run: healthcheck},
 		{name: "version", summary: "Print the version", run: printVersion},
 		{name: "openapi", summary: "Write the OpenAPI document", hidden: true, run: writeOpenAPI},
@@ -100,7 +101,7 @@ func printHelp(w io.Writer) {
 	fmt.Fprint(w, "Usage: yamusi [command] [flags]\n\nCommands:\n")
 	for _, c := range commands() {
 		if !c.hidden {
-			fmt.Fprintf(w, "  %-12s %s\n", c.name, c.summary)
+			fmt.Fprintf(w, "  %-15s %s\n", c.name, c.summary)
 		}
 	}
 	fmt.Fprint(w, "\nRun \"yamusi <command> -h\" for its flags and environment variables.\n")

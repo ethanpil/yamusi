@@ -20,6 +20,8 @@ type joining struct {
 	*device
 	address string
 	zones   []string
+	// followers are zones of the same receiver that hear it through Main.
+	followers []string
 }
 
 // link adds clients to the group of a leader, or starts one, and waits until it works.
@@ -32,7 +34,7 @@ func (r *runner) link(ctx context.Context, s step) {
 	for _, j := range s.joins {
 		if d, err := r.h.find(j.receiver); err == nil {
 			if zones := r.fine(d, j.zones); len(zones) > 0 {
-				clients = append(clients, joining{d, strings.Join(r.addresses([]string{d.id}), ""), zones})
+				clients = append(clients, joining{d, strings.Join(r.addresses([]string{d.id}), ""), zones, j.followers})
 			}
 		}
 	}
@@ -198,9 +200,11 @@ func (r *runner) giveUp(ctx context.Context, leader *device, clients []joining, 
 	r.leaderDrops(ctx, leader, r.addresses(leaves), before == nil || before.Role() != yxc.RoleServer)
 }
 
-// giveUpClient takes a client out and lets it have its earlier input back.
+// giveUpClient takes a client out. Its zones get their earlier inputs back, except that those which yamusi woke are turned
+// off, because the input could make a sound, such as that of the TV.
 func (r *runner) giveUpClient(ctx context.Context, c joining, err error) {
-	for _, key := range c.zones {
+	zones := slices.Concat(c.zones, c.followers)
+	for _, key := range zones {
 		r.fail(c.device, key, err, textNoLink)
 	}
 	if errors.Is(err, yxc.ErrUnreachable) {
@@ -210,13 +214,18 @@ func (r *runner) giveUpClient(ctx context.Context, c joining, err error) {
 		r.h.log.Warn("couldn't take a receiver out of a group", "receiver", c.id, "error", err)
 	}
 	w := r.h.snapshot()
-	for _, key := range c.zones {
+	for _, key := range zones {
 		_, z := w.zone(c.id + "." + key)
-		if z == nil || z.input != yxc.InputMCLink || z.home() == "" {
-			continue
-		}
-		if err := r.input(ctx, c.device, key, z.home(), true); err != nil {
-			r.h.log.Warn("couldn't give a zone its input back", "receiver", c.id, "zone", key, "error", err)
+		switch {
+		case z == nil || !z.on:
+		case z.woken:
+			if err := r.h.setPower(ctx, c.device, key, false); err != nil {
+				r.h.log.Warn("couldn't turn a zone off again", "receiver", c.id, "zone", key, "error", err)
+			}
+		case z.input == yxc.InputMCLink && z.home() != "":
+			if err := r.input(ctx, c.device, key, z.home(), true); err != nil {
+				r.h.log.Warn("couldn't give a zone its input back", "receiver", c.id, "zone", key, "error", err)
+			}
 		}
 	}
 }

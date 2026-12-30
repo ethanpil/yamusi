@@ -360,6 +360,10 @@ const (
 	TopicPresets   = "presets" // Presets stored in receivers.
 	TopicPlaylists = "playlists"
 	TopicStations  = "stations"
+	// TopicAnnouncements is about the saved ones.
+	TopicAnnouncements = "announcements"
+	TopicScenes        = "scenes"
+	TopicSchedules     = "schedules"
 )
 
 // Changed tells clients that a list or setting they may have loaded is out of date.

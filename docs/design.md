@@ -65,7 +65,8 @@ a schedule or an announcement.
 
 Playing to a sleeping zone wakes it. Stopping leaves it on, except when other zones of the
 same receiver keep playing the same music. They share one network player, so the zone is turned
-off. A zone that yamusi woke is also turned off if it would go back to another input, such as the TV.
+off. A zone that yamusi woke is also turned off if it would go back to another input, such as the TV, or if it
+couldn't join the music.
 Each zone has a power button, and one button turns everything off. Schedules and
 announcements turn off only the zones they turned on.
 
@@ -108,20 +109,24 @@ announcements turn off only the zones they turned on.
   scene, or saved announcement on chosen zones, with a volume, an optional fade-in, and an
   optional end time. A schedule replaces what is playing. A start missed by more than five
   minutes is skipped and reported.
+  - At its end, a schedule turns off the zones that it woke. In the others, it only stops the music. HDMI and
+    the like go on there, because only turning off the zone would silence them.
 - Yamusi refuses to save schedules that overlap on the same zones, or on zones that share one
   network player. Radio, inputs, and repeating playlists need an end time. Other items use
   their own length. Announcements are exempt.
 - **Scenes** set zones and volumes, and optionally start something. A scene without content
-  leaves the music alone.
+  leaves the music alone, and turns no zone on. One undo takes back a whole scene.
 - **Announcements** are recorded in the browser or uploaded, can be saved and reused, and play
   at each zone's announcement volume. Do-not-disturb zones are skipped. Yamusi interrupts the
   music, plays the clip, then restores source, volume, links, and position.
-- **Backup** exports and restores settings, playlists, groups, stations, schedules, and scenes.
+- **Backup** exports and restores settings, playlists, favorites, plays, groups, stations, schedules, scenes,
+  announcements, and the names and settings of receivers and zones. It never has the password, logins, or API tokens. A restore
+  replaces all of that or nothing, keeps a copy of how it was, and finds songs again on another computer.
 
 ## Access
 
 One household, no per-person accounts. An optional admin password and API tokens for other
-apps. HTTPS is optional, but browsers need it to record clips.
+apps. `yamusi reset-password` helps those who forgot it. HTTPS is optional, but browsers need it to record clips.
 
 ## Limits we accept
 

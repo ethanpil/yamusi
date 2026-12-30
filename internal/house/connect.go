@@ -2,6 +2,7 @@ package house
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"net"
@@ -18,6 +19,8 @@ type ConnectRequest struct {
 	// ZoneIDs are the selected zones. With Keep, the ones that hear it already are added: Connect takes no zone
 	// away from music. Release does.
 	ZoneIDs []string
+	// Off are zones to turn off in the same step, such as for a scene, so that all questions come before any change.
+	Off []string
 	// Input is the source. Empty means the server input, on which receivers play yamusi's music.
 	Input string
 	// ReceiverID says whose input it is, such as the receiver with the TV. Empty leaves the choice to the house.
@@ -31,6 +34,13 @@ type ConnectRequest struct {
 	// Fresh says that the input will play something else than now, such as a preset. Zones that hear it already then
 	// count as changed.
 	Fresh bool
+	// Quiet says that the input played nothing before, and must not begin to play by itself.
+	Quiet bool
+	// Avoid are zones that no answer may add, not even ResolveAuto, such as those that announcements leave alone.
+	Avoid []string
+	// Before is called with what the zones do now, right before the first change. If more zones turn out to be involved,
+	// it is called again, with all of them. It may be nil.
+	Before func(Saved)
 	// Resolve is the ID of the chosen option of an earlier *model.Conflict, or ResolveAuto.
 	Resolve string
 }
@@ -116,25 +126,28 @@ func (h *House) Connect(ctx context.Context, req ConnectRequest) (*Result, error
 	if slices.Contains(hidden, req.Input) {
 		return nil, invalid("choose another source")
 	}
-	return h.change(ctx, req.ZoneIDs, req.Resolve, req.manner(), func(w *world, zones []string) planner {
+	return h.change(ctx, union(req.ZoneIDs, req.Off), req.Resolve, req.manner(), func(w *world, zones []string) planner {
 		task := req.task(w, zones)
 		return func(c choices) *draft { return planConnect(w, task, c) }
 	})
 }
 
 func (req ConnectRequest) manner() manner {
-	how := manner{unasked: req.Unasked, wakes: !req.Unasked}
-	if req.Fresh && req.Input != yxc.InputTuner { // Only network inputs know the mode.
+	how := manner{unasked: req.Unasked, wakes: !req.Unasked, avoid: req.Avoid, before: req.Before}
+	if (req.Fresh || req.Quiet) && req.Input != yxc.InputTuner { // Only network inputs know the mode.
 		how.quiet = req.Input // Or the old station would play for a moment.
 	}
 	return how
 }
 
-func (req ConnectRequest) task(w *world, zones []string) connectTask {
+// task is about those of the request's zones that can be reached.
+func (req ConnectRequest) task(w *world, ready []string) connectTask {
+	off := without(req.Off, without(req.Off, ready))
+	zones := ready
 	if req.Keep != "" {
 		zones = union(zones, w.listeners(source{req.Keep, req.Input}))
 	}
-	return connectTask{zones: zones, input: req.Input, receiver: req.ReceiverID, keep: req.Keep, fresh: req.Fresh}
+	return connectTask{zones: without(zones, off), off: off, input: req.Input, receiver: req.ReceiverID, keep: req.Keep, fresh: req.Fresh}
 }
 
 // Release silences zones. Music that others hear goes on for them. Linked receivers leave their group and get their
@@ -154,12 +167,13 @@ func (h *House) CheckConnect(req ConnectRequest) error {
 		req.Input = yxc.InputServer
 	}
 	w := h.snapshot()
-	zones, _, err := w.available(req.ZoneIDs)
+	zones, _, err := w.available(union(req.ZoneIDs, req.Off))
 	if err != nil {
 		return err
 	}
 	task := req.task(w, zones)
-	_, err = decide(w, func(c choices) *draft { return planConnect(w, task, c) }, parseChoices(req.Resolve))
+	c := parseChoices(req.Resolve).avoiding(req.Avoid)
+	_, err = decide(w, func(c choices) *draft { return planConnect(w, task, c) }, c)
 	return err
 }
 
@@ -259,16 +273,19 @@ func decide(w *world, p planner, c choices) (*draft, error) {
 }
 
 // manner says how an action treats others. A polite one doesn't end older actions. One that wakes zones for somebody ends
-// their sleep timers whose time was up. quiet is an input that must not begin to play by itself.
+// their sleep timers whose time was up. quiet is an input that must not begin to play by itself. avoid and before are
+// those of ConnectRequest.
 type manner struct {
 	polite, unasked, wakes bool
 	quiet                  string
+	avoid                  []string
+	before                 func(Saved)
 }
 
 // change plans and carries out an action. If the leader fails, it plans again without it. If zones didn't get where they
 // should, such as because a group fell apart on the way, it tries once more from where everything is then.
 func (h *House) change(ctx context.Context, zones []string, resolve string, how manner, plan func(*world, []string) planner) (result *Result, err error) {
-	c := parseChoices(resolve)
+	c := parseChoices(resolve).avoiding(how.avoid)
 	all := union(zones, c.add, c.stop)
 	a := h.begin(ctx, all, how.polite)
 	a.exact = how.unasked
@@ -335,8 +352,8 @@ func (h *House) change(ctx context.Context, zones []string, resolve string, how 
 		if how.wakes {
 			h.stayAwake(ctx, union(zones, c.add))
 		}
-		if len(total.Before.Zones) == 0 {
-			total.Before = h.Save(d.involved())
+		if total.Before.grow(h.Save(d.involved())) && how.before != nil {
+			how.before(total.Before)
 		}
 		if d.carries {
 			defer a.steady()()
@@ -346,6 +363,9 @@ func (h *House) change(ctx context.Context, zones []string, resolve string, how 
 		h.rememberInputs(ctx, w, d)
 		if err := r.run(a.ctx, d.steps); err != nil { //nolint:contextcheck // a.ctx comes from ctx.
 			h.refresh(context.WithoutCancel(ctx), a.awake(), 0, h.pace.look)
+			if !d.wakes && !errors.Is(err, ErrSuperseded) { // A newer action looks after all zones itself.
+				a.sleepAgain(context.WithoutCancel(ctx), w, d.target.input)
+			}
 			return total.orNil(), err
 		}
 		result := r.conclude(a.ctx, d) //nolint:contextcheck // As above.

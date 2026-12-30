@@ -76,6 +76,18 @@ Self-hosted MusicCast server and controller. Go server with an embedded Svelte a
 - **Mark missing files before saving found ones** in a scan, or moved songs get new IDs.
 - **A sleep timer stays saved until its zone is off**, and yamusi tries again for half an hour. So whatever wakes
   a zone for a person must end a timer whose time was up (`stayAwake`), or the zone goes off again.
+- **Schedules use their own loop, not gocron:** a library knows nothing of ends, restarts in the middle, missed starts, or
+  zones that people took over.
+- **A schedule never turns off a zone that it didn't wake.** So an input such as HDMI goes on there after the end, because
+  only turning off the zone would silence it.
+- **Tests of ending yamusi must let the house outlive the player**, as `runMusic` does. Otherwise, requests that clean up
+  fail, and the test shows a problem that the program doesn't have.
+- **A look at runs uses only a state that was read after their last change** (`schedule.tick`). An older one looks as if
+  people had changed the zones.
+- **After an announcement, the house may still think that it plays**, and take it for another app's music because the stream
+  is over. `player.followed` checks the address, or the zones would stay silent.
+- **Uploads are read with FFmpeg's `-format_whitelist`.** Otherwise, a playlist that claims to be audio reads other files of the
+  server.
 - **Tokens must be declared again where `color-scheme` changes.** The build turns `light-dark()` into
   variables that are worked out where they are declared, so `color-scheme: light` alone does nothing.
   Use the `.light` class. `npm run dev` doesn't show the problem.
@@ -114,3 +126,9 @@ Self-hosted MusicCast server and controller. Go server with an embedded Svelte a
 - **`.clip` uses `overflow: clip`**, because `hidden` cuts vowel points and stacked accents.
 - **Releases carry the source code of TagLib**, because it is LGPL and compiled into the program. Its version
   is in `scripts/release`, and must match the one inside go-taglib.
+- **A backup part must never call a writing store method in `Apply`**, or it waits forever for its own transaction.
+- **Track IDs for songs that a backup knows but the library doesn't are reserved** (`ReserveTrackIDs`), so that no new song gets
+  them. `lost_tracks` may hold songs that no playlist has, if they were favorites or played.
+- **Receivers in a backup have IP addresses only.** Yamusi connects to them, and a backup can come from a stranger.
+- **Answers to questions can be old**, or belong to another question. So `house` drops zones with do not disturb from them
+  (`choices.avoiding`), and nothing may trust an answer to name only zones that the question had.

@@ -13,7 +13,7 @@ web (Svelte) ── HTTP/JSON + SSE ──► internal/api ──► internal/pl
 
 | Package | Job |
 |---|---|
-| `cmd/yamusi` | Commands: `serve` (default), `check`, `simulate`, `healthcheck`, `version` |
+| `cmd/yamusi` | Commands: `serve` (default), `check`, `simulate`, `reset-password`, `healthcheck`, `version` |
 | `internal/config` | Flags and `YAMUSI_*` environment variables |
 | `internal/model` | Types shared by packages and the API. No logic beyond small helpers |
 | `internal/charset` | Text in old encodings, and cutting names between characters |
@@ -84,7 +84,7 @@ Dependencies point downward only. `house` never imports `player`. Features never
    the least. If a zone that nobody selected would hear something else, the action ends here with a
    `model.Conflict`.
 1. The steps run, at the same time for different receivers. A zone that fails is left out, and
-   the rest goes on.
+   the rest goes on. If yamusi woke it, it is turned off again, because its old input could make a sound.
 1. The house looks at what came of it and returns a `house.Route`. `player` starts the music there.
 
 A newer action for the same zones ends an older one, but only between steps, so no group stays half
@@ -111,7 +111,7 @@ A stream is one queue, or one endless thing such as a station, in the zones that
   forgets it, the player starts the song itself.
 - **Everything is saved.** After a restart, a stream goes on if its receiver still plays its address.
   Otherwise, people can resume it. At shutdown, the player ends before `media` and `house`, so that it doesn't
-  mistake their end for a problem with the music.
+  mistake their end for a problem with the music. It first waits for canceled actions, which turn off zones that they woke.
 - **The queue has its own table.** SQLite rewrites whole rows, and the position is saved every 10 seconds.
   A row with both would cost megabytes each time for a long queue.
 - **Random households test it.** `TestChaos` and its neighbors compare what yamusi shows with what
@@ -142,6 +142,62 @@ knowing models. To add a setting, add a line there. `soundVersion` of a zone tel
 - **M3U files come from other computers.** `playlist/match.go` compares paths from the end, and guesses
   only if the title or length supports it. If both contradict, only the song's whole path counts, so that exports
   work after tags change. It reports the rest.
+
+## How schedules run
+
+`internal/schedule` has the details in its package comment.
+
+- **Overlaps are compared on the wall clock.** `instant` turns those times into real ones without ever changing their
+  order. So what doesn't overlap there never does, not even when daylight saving time begins or ends.
+- **A loop looks at the clock** every 2 to 10 seconds. Timers alone stand still while a computer sleeps, and know
+  nothing of a clock that is set.
+- **A start is noted before it happens** (`handled_at`), so it never happens twice. Starts that are more than
+  5 minutes late become a notice.
+- **A run remembers what is the schedule's own:** the stream, its zones, and which of them it woke. It drops zones that
+  people turn off or use for something else. It is saved, so the end also comes after a restart.
+- **A start is saved before it changes anything** (`attempt`), with how the zones were. If yamusi dies in the first seconds, the
+  next start of the program begins again, and still turns off in the end what the first attempt woke.
+- **The next schedule takes over zones** before the last one ends, so they stay on in between. Whether the zone was
+  woken moves along.
+
+## How announcements work
+
+`internal/announce` keeps the recordings, and `player.Interrupt` plays them. An upload becomes FLAC, as loud as all others,
+in `announcements` in the data directory. The media server makes the MP3 for receivers from that before the music stops.
+
+- **What it interrupts is saved before the first change**, in the table `interruptions`. After a crash, yamusi puts the zones
+  back if the announcement was over less than 10 minutes ago. Later, it only restores volumes, and the music can be resumed.
+- **Zones that someone changed meanwhile stay that way.** Volumes are separate: a zone that someone switched to HDMI
+  still loses the volume of the announcement, unless someone changed that, too.
+- **Receivers are read again right before zones go back** (`house.LookAgain`), because events come late or get lost. Otherwise,
+  what somebody just did with the remote would be undone.
+- **What was silent stays silent.** Such a zone is turned on again only if its input can't make a sound.
+- **A zone that is off takes no volume.** So if someone turns a zone off during an announcement, yamusi waits until it is on again.
+- **Pausing or stopping an announcement asks for silence.** Zones go back, but the music waits.
+- **One announcement plays at a time.** The others wait, and their questions come at once, while someone is there to answer.
+- **No answer adds a zone with do not disturb** (`house.ConnectRequest.Avoid`), not even `ResolveAuto`.
+
+## How scenes run
+
+- **A scene is one action.** `player.Play` takes the zones to turn off and the volumes along (`PlayRequest.Off` and `Volumes`), so
+  every question comes before any change, and one undo takes back everything.
+- **Without content**, `player.Arrange` sets volumes only in zones that are on, and doesn't touch their music.
+- **Undo restores a volume only if nobody changed it since.**
+
+## How backups work
+
+A backup is a ZIP file with JSON, described in `internal/backup/archive.go`. It isn't a copy of the database, because it must fit
+other installations and later versions.
+
+- **Each feature has a `backup.Part`** for its own data. `newBackup` in `cmd/yamusi` lists them. To add one, read `backup/part.go`.
+- **Songs are described, not numbered.** A restore looks for the same file by size and tags, then for the same song at a similar
+  path, and then waits: `lost_tracks`, `lost_favorites`, and `lost_plays` keep the rest until a scan finds it.
+- **The number of values in a backup is limited**, not only its size. A ZIP file of 60 KB can hold a list that needs gigabytes.
+- **All parts change in one transaction**, after everything was read and checked. Before that, a copy goes to `backups` in
+  the data directory. The latest five stay.
+- **Receivers and music folders are only added**, never removed. Receivers come with their IP address, so that they are found
+  without a search.
+- **The version goes up** only if an older yamusi would read the file wrongly. Unknown parts give a warning.
 
 ## State and live updates
 

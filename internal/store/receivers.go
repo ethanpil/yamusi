@@ -209,8 +209,8 @@ func (z ZoneSettings) validate() error {
 	return nil
 }
 
-// DeleteReceiver forgets a receiver, its zones, and their settings. Groups lose those zones, and
-// groups with no zone left are deleted.
+// DeleteReceiver forgets a receiver, its zones, and their settings. Groups and scenes lose those zones, and
+// are deleted if no zone is left.
 func (s *Store) DeleteReceiver(ctx context.Context, id string) error {
 	err := s.write(ctx, func(tx *sql.Tx) error {
 		if err := execOne(ctx, tx, "DELETE FROM receivers WHERE id = ?", id); err != nil {
@@ -218,7 +218,10 @@ func (s *Store) DeleteReceiver(ctx context.Context, id string) error {
 		}
 		_, err := tx.ExecContext(ctx,
 			"DELETE FROM zone_groups WHERE id NOT IN (SELECT group_id FROM zone_group_members)")
-		return err
+		if err != nil {
+			return err
+		}
+		return deleteEmptyScenes(ctx, tx)
 	})
 	if err != nil {
 		return fmt.Errorf("delete receiver %s: %w", id, err)

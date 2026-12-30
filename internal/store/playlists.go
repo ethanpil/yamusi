@@ -19,7 +19,8 @@ const (
 	// MaxPlaylistName is the longest name, in characters.
 	MaxPlaylistName = 100
 
-	maxPlaylists = 1000
+	// MaxPlaylists is how many playlists there can be.
+	MaxPlaylists = 1000
 	// automaticSongs is how many songs the automatic playlists have that would otherwise go on through the
 	// whole library.
 	automaticSongs = 500
@@ -353,7 +354,7 @@ func (s *Store) CreatePlaylist(ctx context.Context, name string, trackIDs []stri
 		if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM playlists").Scan(&n); err != nil {
 			return err
 		}
-		if n >= maxPlaylists {
+		if n >= MaxPlaylists {
 			return fmt.Errorf("%w: there are too many playlists. Delete one first", ErrInvalid)
 		}
 		now := s.now().UnixMilli()
@@ -699,14 +700,25 @@ func (b *libraryBatch) keepLostTrack(ctx context.Context, id int64) error {
 		WHERE t.id = ? AND EXISTS (SELECT 1 FROM playlist_entries WHERE track_id = t.id)`, id)
 }
 
-// takeLostTrack returns the ID that a new file had before its music folder was removed, or NULL.
-func (b *libraryBatch) takeLostTrack(ctx context.Context, content []byte) (sql.NullInt64, error) {
+// findLostTrack returns the ID that a new file had before its music folder was removed, or that a backup gave it, or NULL.
+func (b *libraryBatch) findLostTrack(ctx context.Context, content []byte) (sql.NullInt64, error) {
 	var id sql.NullInt64
-	found, err := b.get(ctx, []any{&id}, "SELECT id FROM lost_tracks WHERE content_key = ? ORDER BY id LIMIT 1", content)
-	if err != nil || !found {
-		return id, err
+	_, err := b.get(ctx, []any{&id}, "SELECT id FROM lost_tracks WHERE content_key = ? ORDER BY id LIMIT 1", content)
+	return id, err
+}
+
+// endLostTrack gives a track that is back in the library what waited for it.
+func (b *libraryBatch) endLostTrack(ctx context.Context, id int64) error {
+	for _, query := range []string{
+		"INSERT INTO favorites (track_id, added_at) SELECT track_id, added_at FROM lost_favorites WHERE track_id = ?",
+		"INSERT INTO plays (track_id, count, last_played_at) SELECT track_id, count, last_played_at FROM lost_plays WHERE track_id = ?",
+		"DELETE FROM lost_tracks WHERE id = ?",
+	} {
+		if err := b.exec(ctx, query, id); err != nil {
+			return err
+		}
 	}
-	return id, b.exec(ctx, "DELETE FROM lost_tracks WHERE id = ?", id)
+	return nil
 }
 
 func loadLostTracks(ctx context.Context, q querier, ids []int64) ([]model.Track, error) {
@@ -726,8 +738,10 @@ func scanLostTrack(row scanner) (model.Track, error) {
 	return t, err
 }
 
-// forgetLostTracks deletes those that no playlist has anymore.
+// forgetLostTracks deletes those that no playlist has anymore, and that weren't favorites or played either.
 func forgetLostTracks(ctx context.Context, tx *sql.Tx) error {
-	_, err := tx.ExecContext(ctx, "DELETE FROM lost_tracks WHERE NOT EXISTS (SELECT 1 FROM playlist_entries WHERE track_id = lost_tracks.id)")
+	_, err := tx.ExecContext(ctx, `DELETE FROM lost_tracks WHERE NOT EXISTS (SELECT 1 FROM playlist_entries WHERE track_id = lost_tracks.id)
+		AND NOT EXISTS (SELECT 1 FROM lost_favorites WHERE track_id = lost_tracks.id)
+		AND NOT EXISTS (SELECT 1 FROM lost_plays WHERE track_id = lost_tracks.id)`)
 	return err
 }

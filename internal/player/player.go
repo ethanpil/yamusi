@@ -115,6 +115,8 @@ type Player struct {
 	notices []model.Notice
 	undos   []*undo
 	actions []*action
+	// interruptions are announcements that aren't over, and their traces that aren't gone.
+	interruptions []*interruption
 	// arrivals counts requests, and asked has the last one for each zone.
 	arrivals uint64
 	asked    map[string]uint64
@@ -167,13 +169,33 @@ func (p *Player) Run(ctx context.Context) {
 	for _, s := range p.streams {
 		p.goRun(func(ctx context.Context) { p.recover(ctx, s) })
 	}
+	for _, i := range p.interruptions {
+		p.goRun(func(ctx context.Context) { p.recoverInterruption(ctx, i) })
+	}
 	p.mu.Unlock()
 	for o := range p.house.Watch(p.base) { //nolint:contextcheck // It ends with ctx.
 		p.observe(o)
 	}
 	p.running.Wait()
 	others.Wait()
+	p.awaitActions(ctx)
 	p.flush() //nolint:contextcheck // It also saves after the end of ctx.
+}
+
+// maxUnwinding is how long the end of the program waits for actions.
+const maxUnwinding = 5 * time.Second
+
+// awaitActions gives actions that were canceled the time to leave zones in order, while the house still works.
+func (p *Player) awaitActions(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), maxUnwinding)
+	defer cancel()
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for len(p.actions) > 0 {
+		if p.waitTurn(ctx) != nil {
+			return
+		}
+	}
 }
 
 // observe wakes the streams that a change of a receiver concerns.

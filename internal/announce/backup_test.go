@@ -1,0 +1,95 @@
+package announce
+
+import (
+	"context"
+	"errors"
+	"io"
+	"log/slog"
+	"math"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/ethanpil/yamusi/internal/backup"
+	"github.com/ethanpil/yamusi/internal/playlist"
+	"github.com/ethanpil/yamusi/internal/store"
+)
+
+func (l *lab) backups() *backup.Service {
+	return backup.New(backup.Options{
+		Store: l.Store, Dir: l.t.TempDir(), Version: "1", Log: slog.New(slog.DiscardHandler),
+		FindSongs: func(context.Context, []playlist.Wanted) ([]string, error) { return nil, nil },
+		Parts:     []backup.Part{l.Backup()},
+	})
+}
+
+func TestBackup(t *testing.T) {
+	t.Parallel()
+	old, l := newLab(t), newLab(t)
+	dinner := old.add("Dinner", sound(t, "a.wav", "sine=d=2"))
+	old.add("", sound(t, "b.wav", "sine=d=1"))
+	file, err := old.backups().Create(t.Context())
+	must(t, err)
+	defer file.Close()
+
+	l.add("Lunch", sound(t, "c.wav", "sine=d=1"))
+	draft := l.add("", sound(t, "d.wav", "sine=d=1"))
+	for range 2 { // The second time, there is the same one already.
+		_, err = l.backups().Restore(t.Context(), file.File)
+		must(t, err)
+		list, err := l.List(t.Context())
+		must(t, err)
+		if len(list) != 1 || list[0].ID != dinner.ID || list[0].Name != "Dinner" || math.Abs(list[0].Duration-2) > 0.01 {
+			t.Errorf("list %+v", list)
+		}
+		audio, _, err := l.Open(t.Context(), dinner.ID)
+		must(t, err)
+		content, err := io.ReadAll(audio)
+		must(t, errors.Join(err, audio.Close()))
+		if len(content) < 1000 || string(content[:4]) != "fLaC" {
+			t.Errorf("%d bytes", len(content))
+		}
+		if _, err := l.Get(t.Context(), draft.ID); err != nil {
+			t.Errorf("what nobody saved is gone: %v", err)
+		}
+		if n := len(l.files()); n != 2 {
+			t.Errorf("files %v", l.files())
+		}
+	}
+
+	// A file that isn't audio changes nothing, and leaves nothing behind.
+	stored, err := old.Store.Announcement(t.Context(), dinner.ID)
+	must(t, err)
+	must(t, writeFile(old, stored.File, "nonsense"))
+	bad, err := old.backups().Create(t.Context())
+	must(t, err)
+	defer bad.Close()
+	if _, err := l.backups().Restore(t.Context(), bad.File); !errors.Is(err, store.ErrInvalid) {
+		t.Errorf("restored nonsense: %v", err)
+	}
+	if n := len(l.files()); n != 2 {
+		t.Errorf("files %v", l.files())
+	}
+}
+
+// An announcement whose file is gone must not stop backups, and with them every restore.
+func TestBackupWithoutAFile(t *testing.T) {
+	t.Parallel()
+	l := newLab(t)
+	l.add("Dinner", sound(t, "a.wav", "sine=d=1"))
+	lost, err := l.Store.Announcement(t.Context(), l.add("Lost", sound(t, "b.wav", "sine=d=1")).ID)
+	must(t, err)
+	l.remove(lost.File)
+	file, err := l.backups().Create(t.Context())
+	must(t, err)
+	defer file.Close()
+	_, err = l.backups().Restore(t.Context(), file.File)
+	must(t, err)
+	if list, err := l.List(t.Context()); err != nil || len(list) != 1 || list[0].Name != "Dinner" {
+		t.Errorf("list %+v, %v", list, err)
+	}
+}
+
+func writeFile(l *lab, name, content string) error {
+	return os.WriteFile(filepath.Join(l.dir, name), []byte(content), 0o600)
+}

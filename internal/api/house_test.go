@@ -16,6 +16,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/ethanpil/yamusi/internal/announce"
 	"github.com/ethanpil/yamusi/internal/house"
 	"github.com/ethanpil/yamusi/internal/model"
 	"github.com/ethanpil/yamusi/internal/musiccast/events"
@@ -23,6 +24,8 @@ import (
 	"github.com/ethanpil/yamusi/internal/musiccast/upnp"
 	"github.com/ethanpil/yamusi/internal/player"
 	"github.com/ethanpil/yamusi/internal/playlist"
+	"github.com/ethanpil/yamusi/internal/scene"
+	"github.com/ethanpil/yamusi/internal/schedule"
 	"github.com/ethanpil/yamusi/internal/store"
 )
 
@@ -30,9 +33,12 @@ import (
 // and b an RX-S602 with two.
 type houseHarness struct {
 	*harness
-	house  *house.House
-	player *player.Player
-	media  *fakeMedia
+	house     *house.House
+	player    *player.Player
+	media     *fakeMedia
+	schedules *schedule.Service
+	// announcements has none yet.
+	announcements *announce.Service
 	// found is what a search finds.
 	found []upnp.Device
 	a, b  *sim.Receiver
@@ -85,17 +91,38 @@ func newEmptyHouse(t *testing.T, speed float64) *houseHarness {
 		if err != nil {
 			t.Fatal(err)
 		}
+		scenes := scene.New(scene.Options{
+			Store: base.store, House: h.house, Player: h.player, OnChange: func() { base.hub.Changed(model.TopicScenes) },
+		})
+		h.announcements = announce.New(t.Context(), announce.Options{
+			Store: base.store, Player: h.player, House: h.house, Media: h.media, DataDir: t.TempDir(), Log: log,
+			OnChange: func() { base.hub.Changed(model.TopicAnnouncements) },
+		})
+		h.schedules, err = schedule.New(t.Context(), schedule.Options{
+			Store: base.store, Player: h.player, House: h.house, Scenes: scenes, Announcements: h.announcements, Log: log,
+			OnChange: func() { base.hub.Changed(model.TopicSchedules) },
+			State: func(ctx context.Context) (model.State, error) {
+				state := model.State{Receivers: h.house.Receivers()}
+				return state, h.player.Describe(ctx, &state)
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
 		return []Feature{
 			Playback(h.player),
 			House(HouseServices{Store: base.store, House: h.house, Player: h.player}),
 			Sound(h.house), Tuner(h.house, h.player), Presets(h.house),
 			Groups(GroupServices{Store: base.store, House: h.house, Hub: base.hub}),
+			Scenes(scenes), Schedules(h.schedules), Announcements(h.announcements),
 		}
 	})
 	ctx, stop := context.WithCancel(context.Background())
 	var running sync.WaitGroup
 	running.Go(func() { h.house.Run(ctx) })
 	running.Go(func() { h.player.Run(ctx) })
+	running.Go(func() { h.schedules.Run(ctx) })
+	running.Go(func() { h.announcements.Run(ctx) })
 	t.Cleanup(func() { stop(); running.Wait() })
 	return h
 }
