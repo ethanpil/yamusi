@@ -1,0 +1,128 @@
+import { render, screen } from '@testing-library/svelte';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ScanProgress } from '$lib/api/types';
+import { house } from '$lib/house.svelte';
+import EntryDialog from '$lib/zones/EntryDialog.svelte';
+import { fakeServer, json } from '../../test/fakes';
+import { household } from '../../test/house';
+import { ago } from './ago';
+import FolderDialog from './FolderDialog.svelte';
+import { changeSettings } from './general';
+import { nameOf, parentOf } from './paths';
+import { scanText } from './scan';
+import ZoneSettings from './ZoneSettings.svelte';
+
+const press = (name: string | RegExp) => userEvent.click(screen.getByRole('button', { name }));
+
+beforeEach(() => house.update(household()));
+
+it('says how long ago something was', () => {
+  const now = Date.parse('2030-01-10T12:00:00Z');
+  const at = (seconds: number) => ago(now - seconds * 1000, now);
+  expect(at(-5)).toBe('just now');
+  expect(at(59)).toBe('just now');
+  expect(at(60)).toBe('1 minute ago');
+  expect(at(3 * 3600 + 60)).toBe('3 hours ago');
+  expect(at(86_400)).toBe('yesterday');
+});
+
+it('says what the scan does', () => {
+  const now = Date.parse('2030-01-10T12:00:00Z');
+  const idle: ScanProgress = {
+    running: false, checked: 0, total: 0, added: 0, updated: 0, removed: 0,
+  };
+  expect(scanText(idle, now)).toBe('Not scanned yet');
+  expect(scanText({ ...idle, running: true }, now)).toBe('Counting files…');
+  expect(scanText({ ...idle, running: true, checked: 1200, total: 4000 }, now)).toBe(
+    'Scanning library… 1,200 of 4,000 files',
+  );
+  const done = { ...idle, finishedAt: '2030-01-10T11:00:00Z', added: 3, removed: 1 };
+  expect(scanText(done, now)).toBe('Scanned 1 hour ago · 3 added · 1 removed');
+});
+
+it('understands paths of every system', () => {
+  expect(nameOf('/srv/Music/')).toBe('Music');
+  expect(nameOf('D:\\Music\\Jazz')).toBe('Jazz');
+  expect(nameOf('/')).toBe('');
+  expect(parentOf('/srv/Music')).toBe('/srv');
+  expect(parentOf('/srv')).toBe('');
+  expect(parentOf('')).toBe('');
+  expect(parentOf('D:\\Music')).toBe('D:\\');
+  expect(parentOf('\\\\nas\\share\\Music')).toBe('\\\\nas\\share');
+});
+
+it('changes only the settings that it is told to', async () => {
+  const put = vi.fn((body: unknown) => json(200, body));
+  const saved = { scanEvery: 'weekly', onlineArt: false, radioSearch: true };
+  fakeServer({ 'GET /api/v1/settings': () => json(200, saved), 'PUT /api/v1/settings': put });
+  await changeSettings({ onlineArt: true });
+  expect(put.mock.calls[0]?.[0]).toEqual({ ...saved, onlineArt: true });
+});
+
+describe('the group form', () => {
+  it('needs a name and a zone', async () => {
+    const post = vi.fn((_body: unknown) => json(201, {}));
+    fakeServer({ 'POST /api/v1/groups': post });
+    const onclose = vi.fn();
+    render(EntryDialog, { onclose });
+    await press('Save group');
+    expect(screen.getByRole('alert')).toHaveTextContent('Enter a name.');
+    await userEvent.type(screen.getByLabelText('Name'), 'Party');
+    await press('Save group');
+    expect(screen.getByRole('alert')).toHaveTextContent('Choose at least one zone.');
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Den' }));
+    await press('Save group');
+    await vi.waitFor(() => expect(onclose).toHaveBeenCalled());
+    expect(post.mock.calls[0]?.[0]).toEqual({ name: 'Party', icon: 'Living', zoneIds: ['b.main'] });
+  });
+
+  it('changes zones, and keeps those that are gone at the moment', async () => {
+    const zoneIds = ['a.main', 'a.zone2', 'c.main'];
+    house.update(household({ groups: [{ id: 'g', name: 'Cooking', icon: 'Kitchen', zoneIds }] }));
+    const put = vi.fn((_body: unknown) => json(200, {}));
+    fakeServer({ 'PUT /api/v1/groups/g': put });
+    render(EntryDialog, { entry: house.groupEntries[0], onclose: () => {} });
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Kitchen' }));
+    await press('Save group');
+    await vi.waitFor(() => expect(put).toHaveBeenCalled());
+    expect(put.mock.calls[0]?.[0]).toMatchObject({ zoneIds: ['a.main', 'c.main'] });
+  });
+});
+
+describe('ZoneSettings', () => {
+  it('saves only what changed', async () => {
+    const patch = vi.fn((_body: unknown) => json(200, {}));
+    fakeServer({ 'PATCH /api/v1/zones/a.zone2': patch });
+    const zone = house.zone('a.zone2');
+    if (!zone) throw new Error('no zone');
+    render(ZoneSettings, { zone });
+    const name = screen.getByLabelText('Name');
+    await userEvent.type(name, '{Enter}');
+    expect(patch).not.toHaveBeenCalled();
+    await userEvent.type(name, ' 2{Enter}');
+    await userEvent.click(screen.getByRole('switch', { name: 'Do not disturb' }));
+    expect(patch.mock.calls.map(([body]) => body)).toEqual([
+      { name: 'Kitchen 2' },
+      { doNotDisturb: true },
+    ]);
+  });
+});
+
+describe('FolderDialog', () => {
+  it('opens a typed path before it uses it', async () => {
+    const folders = vi.fn(() => json(200, { path: '/srv', parent: '/', directories: [] }));
+    fakeServer({ 'GET /api/v1/library/directories': folders });
+    const onsave = vi.fn(async () => {});
+    const onclose = vi.fn();
+    render(FolderDialog, { title: 'Add folder', onsave, onclose });
+    const path = screen.getByLabelText('Folder path');
+    await vi.waitFor(() => expect(path).toHaveValue('/srv'));
+    await userEvent.type(path, '/');
+    await press('Open folder');
+    expect(onsave).not.toHaveBeenCalled();
+    await press('Use srv');
+    expect(onsave).toHaveBeenCalledWith('/srv');
+    await vi.waitFor(() => expect(onclose).toHaveBeenCalled());
+  });
+});

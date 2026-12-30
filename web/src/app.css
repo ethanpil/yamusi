@@ -1,10 +1,8 @@
 /* Design tokens and element defaults. Components use the tokens, never raw colors. */
 
-:root {
-  /* Dark comes from the approved mockup. Light keeps its hues. theme.js and theme.svelte.ts set
-     data-theme to override the OS. */
-  color-scheme: light dark;
-
+/* Dark comes from the approved mockup. Light keeps its hues. */
+:root,
+.light {
   --bg: light-dark(#f8f0f3, #1d151b); /* Page, navigation, dialogs */
   --panel: light-dark(#ffffff, #251a22); /* Main column */
   --card: light-dark(#eee1e7, #2b2028); /* Rows and fields */
@@ -14,11 +12,21 @@
   --muted: light-dark(#64495a, #d9c6d0);
   --accent: light-dark(#a32c50, #ff9db0); /* Selected things, and links */
   --on-accent: light-dark(#ffffff, #2a1119);
-  --invert: light-dark(#2a1119, #f8eff3); /* Messages and the main button */
+  --accent-rail: light-dark(rgb(255 255 255 / 0.4), #f8eff3); /* The rest of a slider on the accent */
+  --played: light-dark(#ff9db0, #8c2443); /* How far the song is, on the accent */
+  --invert: light-dark(#2a1119, #f8eff3); /* Messages */
   --on-invert: light-dark(#f8eff3, #2a1119);
   --invert-accent: light-dark(#ff9db0, #8c2443);
   --danger: light-dark(#b3201f, #ffb4a9);
   --backdrop: light-dark(rgb(42 17 25 / 0.5), rgb(15 9 13 / 0.75));
+  --primary: var(--invert); /* The main button */
+  --on-primary: var(--on-invert);
+  --strong: light-dark(#8c2443, #ff9db0); /* The main button in dialogs */
+  --on-strong: light-dark(#ffffff, #2a1119);
+  --picked: #ff9db0; /* The chosen one on a light card */
+  --on-picked: #2a1119;
+  --knob: light-dark(#ffffff, #f8eff3); /* Round play buttons */
+  --on-knob: #1d151b;
   --focus: var(--text);
 
   --radius-s: 8px;
@@ -30,7 +38,11 @@
   --size-title: 36px;
   --bold: 700;
   --heavy: 800;
+}
 
+:root {
+  /* theme.js and theme.svelte.ts set data-theme to override the OS. */
+  color-scheme: light dark;
   font: 16px/1.4 'Figtree Variable', system-ui, sans-serif;
   color: var(--text);
   background: var(--bg);
@@ -43,6 +55,12 @@
 }
 
 :root[data-theme='light'] {
+  color-scheme: light;
+}
+
+/* A light part of a dark page. The tokens must be declared on it again, see above: the build turns
+   light-dark() into variables, which are worked out where they are declared. */
+.light {
   color-scheme: light;
 }
 
@@ -101,6 +119,12 @@ a {
   outline-offset: 2px;
 }
 
+.clip {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .muted {
   color: var(--muted);
 }
@@ -113,6 +137,19 @@ a {
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
+}
+
+/* For controls that appear where someone just tapped. A double tap must not press them, because one of
+   them can change a volume or answer a question. */
+.arriving {
+  animation: arriving 300ms !important;
+}
+
+@keyframes arriving {
+  from,
+  99% {
+    pointer-events: none;
+  }
 }
 
 @media (max-width: 999px) {

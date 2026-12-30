@@ -28,3 +28,8 @@ window.matchMedia = (query: string) => {
 beforeEach(() => {
   viewport.width = 1280;
 });
+
+// jsdom hides popovers, but can't show them.
+HTMLElement.prototype.showPopover = function () {
+  this.removeAttribute('popover');
+};

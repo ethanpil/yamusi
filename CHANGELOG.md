@@ -24,3 +24,10 @@ All notable changes to this project are documented in this file. The format is b
 - API for receivers, zones, and groups of zones, under `/receivers`, `/zones`, and `/groups`.
 - API for playback: play, transport buttons, queues, resume, and undo.
 - Web app frame with dark and light themes, for phones, tablets, and desktops.
+- Web app: zone list with groups, player, inputs, sleep timer, and undo.
+- Web app: queue with drag to reorder, and settings for receivers, zones, groups, music folders, password,
+  and API tokens.
+- Web app: start page, library with letters to jump to, folders, instant search, and favorites.
+- API: `GET /library/letters`, `folderId` of songs, and the playlists `favorites` and `songs` for `/play`.
+- `make e2e` tries the web app in a real browser, with simulated receivers.
+- Receivers of the same model get numbers, such as "RX-S602 2".

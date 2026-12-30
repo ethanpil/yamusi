@@ -372,6 +372,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/library/letters": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List where each first letter begins in a sorted list */
+        get: operations["list-letters"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/library/recent": {
         parameters: {
             query?: never;
@@ -1396,6 +1413,18 @@ export interface components {
             resolve?: string;
             zoneIds: string[];
         };
+        Letter: {
+            /** @description A to Z, # for numbers and symbols, or … for other scripts and empty names */
+            letter: string;
+            /**
+             * Format: int64
+             * @description The first item with this letter
+             */
+            offset: number;
+        };
+        LetterList: {
+            items: components["schemas"]["Letter"][];
+        };
         LoginInput: {
             password: string;
         };
@@ -1727,6 +1756,8 @@ export interface components {
             /** Format: double */
             duration: number;
             favorite: boolean;
+            /** @description The folder with its file */
+            folderId?: string;
             /** @description Lowercase codec name, such as flac or mp3 */
             format: string;
             genre?: string;
@@ -2638,6 +2669,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PageTrack"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-letters": {
+        parameters: {
+            query: {
+                list: "artists" | "albums" | "tracks";
+                /** @description The order of the list. Artists have only title, and albums title and artist */
+                sort?: "title" | "artist" | "album";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LetterList"];
                 };
             };
             /** @description Error */

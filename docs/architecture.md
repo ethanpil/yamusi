@@ -101,6 +101,29 @@ for scan progress and `changed` with `{topic}` when a list such as `playlists` s
 again. A full snapshot keeps clients simple: no merging, no missed deltas. `liveState` in
 `cmd/yamusi/state.go` puts the state together.
 
+## Web app
+
+Everything is in `web/src`. Pages only use what `lib` offers:
+
+- **State:** `house` holds what the server says. `selection` holds the zones of this tab. `player` is
+  what these zones play. None of them guesses. Only sliders and favorites show a change before the
+  server does.
+- **`actions` does everything that changes zones or music.** It asks where to play, asks the questions of
+  conflicts, shows errors, and offers Undo. Pages never call those routes themselves.
+- **Long lists** use `paged` and `VirtualList`, which load pages on demand and keep only visible rows.
+  `paged` keeps recent lists, so that Back returns to the same place. `resource` and `Loaded` load
+  single things.
+- **Follow `changed` with `live.onChanged`.** The server doesn't repeat what a tab missed while it was hidden or
+  offline, so the handler also runs after a gap.
+- **The queue page** (`pages/queue`) shows a move before the server confirms it. `QueueList` applies its own
+  moves to pages that don't have them yet, going by the queue's version, so rows never jump back.
+- **Letters:** `LongList` adds letters to jump to. They come from `GET /library/letters`, because the app
+  knows only the pages that it loaded.
+- **Pages** are registered in `pages/index.ts`, with the navigation.
+- **Page frame:** every page starts with `PageHeader`, which also names the browser tab. `Loaded`, `EmptyState`,
+  and `Waiting` show single things, nothing, and slow answers.
+- **Colors** are the tokens in `app.css`. `.light` makes a light card, such as a question, in both themes.
+
 ## Pictures
 
 `GET /api/v1/art/{kind}/{id}` serves pictures to the web app. Each `artUrl` ends in `?v=` and a
@@ -123,6 +146,10 @@ the local address that routes to that receiver.
 AVTransport, and UDP events, enforce the one-player rule, fetch the media they are told to play,
 and advance time. `yamusi simulate` runs them for hand testing; tests start them in-process. Linked receivers
 need different IP addresses, so `simulate` uses 127.0.0.1 and 127.0.0.2 on Linux, and can't link elsewhere.
+
+`make e2e` runs `web/e2e/run.js`: the built program, simulated receivers, a tiny generated library, and a real
+browser, on free ports. It needs an installed Playwright and is skipped without one. Its steps build on each
+other.
 
 `scripts/demo-music DIRECTORY` creates 40 made-up albums in many formats, for hand testing and
 screenshots. It takes about a minute.

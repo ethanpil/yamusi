@@ -3,9 +3,12 @@
 //
 //   const { items } = await call(api.GET('/api/v1/playlists'));
 import createClient from 'openapi-fetch';
+import { clock } from '../clock.svelte';
 import type { paths } from './schema';
 
-const timeoutMs = 30_000;
+const readTimeoutMs = 30_000;
+/** Waking and linking receivers takes a while. */
+const changeTimeoutMs = 90_000;
 
 /** One way to go on after a conflict. */
 export interface ConflictOption {
@@ -48,9 +51,14 @@ export class UnreachableError extends Error {
 
 export const api = createClient<paths>({
   baseUrl: location.origin,
-  // Looked up per call, so tests can replace it.
-  fetch: (request) =>
-    fetch(request, { signal: AbortSignal.any([request.signal, AbortSignal.timeout(timeoutMs)]) }),
+  fetch: async (request) => {
+    const timeout = AbortSignal.timeout(request.method === 'GET' ? readTimeoutMs : changeTimeoutMs);
+    const sentAt = Date.now();
+    // Looked up per call, so tests can replace it.
+    const response = await fetch(request, { signal: AbortSignal.any([request.signal, timeout]) });
+    clock.observe(response.headers.get('Date'), sentAt, Date.now());
+    return response;
+  },
 });
 
 let unauthorized = () => {};

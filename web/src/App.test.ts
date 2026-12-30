@@ -3,7 +3,9 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App.svelte';
 import { questions } from './lib/questions.svelte';
+import { router } from './lib/router.svelte';
 import { session } from './lib/session.svelte';
+import { toasts } from './lib/toasts.svelte';
 import { FakeEventSource, fakeServer, json } from './test/fakes';
 
 const password = 'correct horse';
@@ -37,7 +39,7 @@ async function logIn(text: string) {
 describe('App', () => {
   beforeEach(() => {
     session.status = 'loading';
-    history.replaceState(null, '', '/');
+    router.go('/', { replace: true });
     FakeEventSource.install();
   });
 
@@ -47,9 +49,11 @@ describe('App', () => {
         json(200, { passwordSet: false, authenticated: false, version: '0.1.0' }),
     });
     render(App);
-    expect(await screen.findByRole('heading', { name: 'Settings' })).toBeVisible();
-    expect(location.pathname).toBe('/settings');
+    expect(await screen.findByRole('heading', { name: 'Home' })).toBeVisible();
+    expect(location.pathname).toBe('/');
     expect(FakeEventSource.last.url).toBe('/api/v1/events');
+    await userEvent.click(screen.getByRole('link', { name: 'Settings' }));
+    expect(await screen.findByRole('heading', { name: 'Settings' })).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Sign out' })).toBeNull();
   });
 
@@ -62,6 +66,7 @@ describe('App', () => {
     expect(FakeEventSource.all).toHaveLength(0);
 
     await logIn(password);
+    await userEvent.click(await screen.findByRole('link', { name: 'Settings' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Sign out' }));
     expect(await screen.findByLabelText('Password')).toBeVisible();
     expect(FakeEventSource.last.closed).toBe(true);
@@ -102,10 +107,37 @@ describe('App', () => {
     const info = { passwordSet: true, authenticated: true, version: '0.1.0' };
     fakeServer({ 'GET /api/v1/session': () => json(200, info) });
     render(App);
-    await screen.findByRole('heading', { name: 'Settings' });
+    await screen.findByRole('heading', { name: 'Home' });
     info.authenticated = false;
     FakeEventSource.last.onerror?.();
     expect(await screen.findByLabelText('Password')).toBeVisible();
+  });
+
+  it('forgets messages from before the sign-in', async () => {
+    protectedServer();
+    render(App);
+    await screen.findByLabelText('Password');
+    toasts.show('Sign in to yamusi first.');
+    await logIn(password);
+    await screen.findByRole('heading', { name: 'Home' });
+    expect(screen.queryByText('Sign in to yamusi first.')).toBeNull();
+  });
+
+  it.each([
+    ['/settings/', '/settings'],
+    ['//settings//password/?a=1', '/settings/password?a=1'],
+    ['/library/', '/library/albums'],
+  ])('corrects the address %s', async (typed, want) => {
+    fakeServer({
+      'GET /api/v1/session': () =>
+        json(200, { passwordSet: false, authenticated: false, version: '0.1.0' }),
+    });
+    render(App);
+    await screen.findByRole('heading', { name: 'Home' });
+    history.replaceState(null, '', location.origin + typed);
+    window.dispatchEvent(new PopStateEvent('popstate'));
+    await expect.poll(() => location.pathname + location.search).toBe(want);
+    expect(screen.queryByText('Page not found')).toBeNull();
   });
 
   it('shows questions and returns the answer', async () => {
@@ -114,7 +146,7 @@ describe('App', () => {
         json(200, { passwordSet: false, authenticated: false, version: '0.1.0' }),
     });
     render(App);
-    await screen.findByRole('heading', { name: 'Settings' });
+    await screen.findByRole('heading', { name: 'Home' });
     const answered = vi.fn();
     void questions
       .ask({

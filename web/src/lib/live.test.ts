@@ -35,6 +35,29 @@ describe('Live', () => {
     expect(late).toHaveBeenCalledExactlyOnceWith({ topic: 'playlists' });
   });
 
+  it('tells about changes of a topic, and after a gap, because the server repeats none', () => {
+    const handler = vi.fn();
+    const off = live.onChanged(['library'], handler);
+    live.start();
+    FakeEventSource.last.onopen?.();
+    expect(handler).not.toHaveBeenCalled(); // Nothing was missed yet.
+    FakeEventSource.last.send('changed', { topic: 'tokens' });
+    expect(handler).not.toHaveBeenCalled();
+    FakeEventSource.last.send('changed', { topic: 'library' });
+    expect(handler).toHaveBeenCalledTimes(1);
+
+    FakeEventSource.last.onerror?.();
+    vi.advanceTimersByTime(1000);
+    FakeEventSource.last.onopen?.();
+    expect(handler).toHaveBeenCalledTimes(2);
+
+    off();
+    FakeEventSource.last.onerror?.();
+    vi.advanceTimersByTime(1000);
+    FakeEventSource.last.onopen?.();
+    expect(handler).toHaveBeenCalledTimes(2);
+  });
+
   it('stops delivering to a removed handler', () => {
     const handler = vi.fn();
     const off = live.on('state', handler);

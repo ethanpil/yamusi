@@ -70,6 +70,20 @@ func TestPasswordProtectsEverythingButThePublicPaths(t *testing.T) {
 	}
 }
 
+func TestClientsThatLeaveAreNoError(t *testing.T) {
+	h := newHarness(t)
+	cookie := h.setPassword()
+	h.do("GET", "/api/v1/settings", "", func(r *http.Request) {
+		r.AddCookie(cookie)
+		ctx, leave := context.WithCancel(r.Context())
+		leave()
+		*r = *r.WithContext(ctx)
+	})
+	if logs := h.logs.String(); strings.Contains(logs, "can't check the login") {
+		t.Errorf("the log reports a client that left:\n%s", logs)
+	}
+}
+
 func TestLoginAndLogout(t *testing.T) {
 	h := newHarness(t)
 	h.setPassword()

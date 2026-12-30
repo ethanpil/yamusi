@@ -111,7 +111,7 @@ func TestTrackRoundTrip(t *testing.T) {
 	album := l.albums(SortTitle)[0]
 	equal(t, "track", got, model.Track{
 		ID: got.ID, Title: "Song", Artist: "Ann feat. Bob", ArtistID: album.ArtistID, AlbumArtist: "Ann",
-		Album: "Record", AlbumID: album.ID, Genre: "Rock; Pop; rock", Year: 1999, Disc: 2, Number: 3, Duration: 12.5,
+		Album: "Record", AlbumID: album.ID, FolderID: "3", Genre: "Rock; Pop; rock", Year: 1999, Disc: 2, Number: 3, Duration: 12.5,
 		Format: "flac", SampleRate: 96000, BitDepth: 24, Channels: 2, Bitrate: 3000, AddedAt: f.AddedAt,
 	})
 	equal(t, "album", album, model.Album{
@@ -391,7 +391,24 @@ func TestSortedLists(t *testing.T) {
 	} {
 		equal(t, "albums by "+sort, albumNames(l.albums(sort)), want)
 	}
-	_, err := l.Tracks(ctx, SortYear, Range{})
+	letters := func(list, sort string) string {
+		all, err := l.Letters(ctx, list, sort)
+		must(t, err)
+		var out []string
+		for _, one := range all {
+			out = append(out, fmt.Sprint(one.Letter, one.Offset))
+		}
+		return strings.Join(out, " ")
+	}
+	equal(t, "letters of titles", letters(ListTracks, SortTitle), "#0 A3 W4")
+	equal(t, "letters of artists' songs", letters(ListTracks, SortArtist), "#0 A1 B2 Z3 …4")
+	equal(t, "letters of albums' songs", letters(ListTracks, SortAlbum), "#0 B1 D2 E3 …4")
+	equal(t, "letters of albums", letters(ListAlbums, SortTitle), "#0 B1 D2 E3")
+	equal(t, "letters of artists' albums", letters(ListAlbums, SortArtist), "#0 A1 B2 Z3")
+	equal(t, "letters of artists", letters(ListArtists, SortTitle), "#0 A1 B2 Z3")
+	_, err := l.Letters(ctx, ListAlbums, SortYear)
+	wantErr(t, err, ErrInvalid)
+	_, err = l.Tracks(ctx, SortYear, Range{})
 	wantErr(t, err, ErrInvalid)
 	_, err = l.Albums(ctx, "x", Range{})
 	wantErr(t, err, ErrInvalid)
@@ -689,6 +706,14 @@ func TestTrackIDs(t *testing.T) {
 			wantErr(t, err, ErrNotFound)
 		}
 	}
+	must(t, l.SetFavorite(ctx, track.ID, true))
+	for _, id := range []string{PlaylistFavorites, PlaylistSongs} {
+		ids, err := l.TrackIDs(ctx, model.PlayItem{Kind: "playlist", ID: id})
+		must(t, err)
+		equal(t, id, ids, []string{track.ID})
+	}
+	_, err = l.TrackIDs(ctx, model.PlayItem{Kind: "playlist", ID: "1"})
+	wantErr(t, err, ErrNotFound)
 	_, err = l.TrackIDs(ctx, model.PlayItem{Kind: "station", ID: "1"})
 	wantErr(t, err, ErrInvalid)
 }

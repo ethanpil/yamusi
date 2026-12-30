@@ -3,8 +3,9 @@
   import type { HTMLButtonAttributes } from 'svelte/elements';
 
   interface Props extends HTMLButtonAttributes {
-    /** primary: the main action. quiet: other actions. outline: on a colored bar. danger: deletes. */
-    variant?: 'primary' | 'quiet' | 'outline' | 'danger';
+    /** primary: the main action. quiet: other actions. outline: on a colored bar. plain: without a
+     * shape, such as Cancel. danger: deletes. */
+    variant?: 'primary' | 'quiet' | 'outline' | 'plain' | 'danger';
     /** Shows that work is going on, and ignores clicks. */
     busy?: boolean;
     children: Snippet;
@@ -43,8 +44,8 @@
   }
 
   .primary {
-    background: var(--invert);
-    color: var(--on-invert);
+    background: var(--primary);
+    color: var(--on-primary);
   }
 
   .quiet {
@@ -54,6 +55,10 @@
   .outline {
     background: none;
     border-color: currentColor;
+  }
+
+  .plain {
+    background: none;
   }
 
   .danger {

@@ -1,18 +1,28 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
+  import { chooser } from '$lib/chooser.svelte';
+  import { house } from '$lib/house.svelte';
   import { live } from '$lib/live.svelte';
+  import { watchNotices } from '$lib/notices';
+  import NowPlaying from '$lib/player/NowPlaying.svelte';
+  import PlayerBar from '$lib/player/PlayerBar.svelte';
+  import { playerView } from '$lib/player/view.svelte';
   import { questions } from '$lib/questions.svelte';
   import { router } from '$lib/router.svelte';
+  import { selection } from '$lib/selection.svelte';
   import { session } from '$lib/session.svelte';
   import { toasts } from '$lib/toasts.svelte';
   import QuestionDialog from '$lib/ui/QuestionDialog.svelte';
   import Shell from '$lib/ui/Shell.svelte';
-  import { findPage, pages } from './pages';
+  import ChooserDialog from '$lib/zones/ChooserDialog.svelte';
+  import ZoneList from '$lib/zones/ZoneList.svelte';
+  import { findPage, nav, redirects } from './pages';
   import Login from './pages/Login.svelte';
   import NotFound from './pages/NotFound.svelte';
   import Unreachable from './pages/Unreachable.svelte';
 
-  const nav = pages.flatMap((page) => (page.nav ? [{ label: page.nav, href: page.path }] : []));
+  /** Only one zone, or none, leaves nothing to add. */
+  const hint = $derived(house.zones.length > 1 ? 'Use + to add zones' : undefined);
   const found = $derived(findPage(router.path));
 
   onMount(() => {
@@ -20,14 +30,26 @@
     return router.start();
   });
 
+  /** The proper address, if this one leads elsewhere or has a slash too many. */
+  const goal = $derived.by(() => {
+    const path = router.path.replace(/\/{2,}/g, '/').replace(/(.)\/$/, '$1');
+    const to = redirects[path] ?? path;
+    return to === router.path ? null : to + router.search;
+  });
+
   $effect(() => {
-    if (router.path === '/') router.go(pages[0].path, { replace: true });
+    if (goal) router.go(goal, { replace: true });
   });
 
   $effect(() => {
     if (session.status !== 'ready') return;
+    untrack(() => toasts.clear()); // Such as "Sign in first", from before the sign-in.
+    const stop = [watchNotices(), selection.watch()];
     live.start();
-    return () => live.stop();
+    return () => {
+      live.stop();
+      for (const end of stop) end();
+    };
   });
 </script>
 
@@ -36,12 +58,23 @@
 {:else if session.status === 'unreachable'}
   <Unreachable />
 {:else if session.status === 'ready'}
-  <Shell {nav} path={router.path} connection={live.status} {toasts}>
+  <Shell {nav} path={router.path} connection={live.status} {hint} {toasts}>
     {#if found}
       <found.page.component params={found.params} />
-    {:else}
+    {:else if !goal}
       <NotFound />
     {/if}
+    {#snippet zones()}<ZoneList />{/snippet}
+    {#snippet player({ compact, openZones })}
+      <PlayerBar {compact} {openZones} />
+      {#if playerView.open}
+        <NowPlaying
+          onclose={() => (playerView.open = false)}
+          openZones={compact ? openZones : undefined}
+        />
+      {/if}
+    {/snippet}
   </Shell>
+  <ChooserDialog {chooser} />
   <QuestionDialog {questions} />
 {/if}

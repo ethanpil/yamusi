@@ -13,7 +13,7 @@ RACE := $(shell command -v gcc >/dev/null 2>&1 && echo -race)
 
 .PHONY: help
 help: ## List the commands
-	@awk -F ':.*## ' '/^[a-z-]+:.*## / { printf "  %-10s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
+	@awk -F ':.*## ' '/^[a-z0-9-]+:.*## / { printf "  %-10s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
 
 # npm ci runs again only when the locked dependencies change.
 web/node_modules/.package-lock.json: web/package.json web/package-lock.json
@@ -32,6 +32,10 @@ build: ## Compile bin/yamusi with the web app that "make web" built
 test: web/node_modules/.package-lock.json ## Run all tests
 	CGO_ENABLED=$(if $(RACE),1,0) go test $(RACE) ./...
 	cd web && npm test
+
+.PHONY: e2e
+e2e: ## Try the built bin/yamusi in a browser. Needs Playwright
+	node web/e2e/run.js
 
 .PHONY: lint
 lint: web/node_modules/.package-lock.json ## Check formatting, types, and common mistakes

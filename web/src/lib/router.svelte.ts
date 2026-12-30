@@ -1,9 +1,17 @@
+const scrollKey = 'scrolled';
+const maxSaved = 50;
+let ids = 0;
+
 export type Params = Record<string, string>;
 
 /** A small router on the browser's history. The server answers every app path with the app. */
 export class Router {
   path = $state(location.pathname);
   search = $state(location.search);
+
+  /** How far each visited page was scrolled, by the ID of its history entry. */
+  #scrolled = new Map<string, number>(savedScroll());
+  #entry = entryId();
 
   /** The query, such as ?q=jazz. */
   get query(): URLSearchParams {
@@ -14,20 +22,42 @@ export class Router {
   start(): () => void {
     window.addEventListener('popstate', this.#sync);
     document.addEventListener('click', this.#click);
+    window.addEventListener('pagehide', this.#save);
     return () => {
       window.removeEventListener('popstate', this.#sync);
       document.removeEventListener('click', this.#click);
+      window.removeEventListener('pagehide', this.#save);
     };
   }
 
   /** Goes to a path. Use replace for redirects and for changes that Back should skip. */
   go(to: string, { replace = false } = {}): void {
-    if (replace) history.replaceState(null, '', to);
-    else history.pushState(null, '', to);
+    if (replace) history.replaceState({ entry: this.#entry }, '', to);
+    else history.pushState({ entry: newId() }, '', to);
     this.#sync();
   }
 
+  /** How far this page was scrolled when the person left it. 0 for a page that is new. */
+  get scrolled(): number {
+    return this.#scrolled.get(this.#entry) ?? 0;
+  }
+
+  set scrolled(top: number) {
+    this.#scrolled.set(this.#entry, top);
+  }
+
+  /** For a reload, and for phones, which close pages that nobody looks at. */
+  #save = (): void => {
+    try {
+      const recent = [...this.#scrolled].slice(-maxSaved);
+      sessionStorage.setItem(scrollKey, JSON.stringify(recent));
+    } catch {
+      // Without storage, a reload starts at the top.
+    }
+  };
+
   #sync = (): void => {
+    this.#entry = entryId();
     this.path = location.pathname;
     this.search = location.search;
   };
@@ -41,6 +71,28 @@ export class Router {
     event.preventDefault();
     if (link.href !== location.href) this.go(link.pathname + link.search);
   };
+}
+
+function entryId(): string {
+  const entry = (history.state as { entry?: string } | null)?.entry;
+  if (entry) return entry;
+  // The first page, or an address that someone typed.
+  const id = newId();
+  history.replaceState({ entry: id }, '');
+  return id;
+}
+
+function savedScroll(): [string, number][] {
+  try {
+    return JSON.parse(sessionStorage.getItem(scrollKey) ?? '[]') as [string, number][];
+  } catch {
+    return [];
+  }
+}
+
+function newId(): string {
+  // A reload keeps the history but starts counting again, so the time makes it unique.
+  return `${Date.now()}-${ids++}`;
 }
 
 function isServerPath(path: string): boolean {

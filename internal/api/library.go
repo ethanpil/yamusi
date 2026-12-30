@@ -57,6 +57,10 @@ type ItemPageInput struct {
 	PageInput
 }
 
+type letterList struct {
+	Items []model.Letter `json:"items"`
+}
+
 // AlbumSort is the order of a list of albums.
 type AlbumSort struct {
 	Sort string `query:"sort" enum:"title,artist,year,added" default:"title" doc:"Order. With added, the newest come first"`
@@ -129,6 +133,18 @@ func (s LibraryServices) browseRoutes(api huma.API) {
 			}
 			track.ArtURL = s.Artwork.TrackURL(track)
 			return &body[model.Track]{track}, nil
+		})
+
+	huma.Register(api, libraryOp(http.MethodGet, "list-letters", "letters", "List where each first letter begins in a sorted list"),
+		func(ctx context.Context, in *struct {
+			List string `query:"list" required:"true" enum:"artists,albums,tracks"`
+			Sort string `query:"sort" enum:"title,artist,album" default:"title" doc:"The order of the list. Artists have only title, and albums title and artist"`
+		}) (*body[letterList], error) {
+			letters, err := s.Store.Letters(ctx, in.List, in.Sort)
+			if err != nil {
+				return nil, err
+			}
+			return &body[letterList]{letterList{letters}}, nil
 		})
 
 	huma.Register(api, libraryOp(http.MethodGet, "list-genres", "genres", "List the genres by name"),

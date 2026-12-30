@@ -154,6 +154,9 @@ func scaleQueries(t *testing.T, s *Store, folderID string, n int) []scaleQuery {
 			return second(s.ArtistTracks(ctx, various, Range{Offset: r.Offset / 10, Limit: 100}))
 		})
 	}
+	for key := range letterKeys {
+		add("letters/"+key[0]+"/"+key[1], func() error { return second(s.Letters(ctx, key[0], key[1])) })
+	}
 	add("genres", func() error { return second(s.Genres(ctx, first)) })
 	add("album", func() error { return second(s.Album(ctx, album)) })
 	add("artist", func() error { return second(s.Artist(ctx, various)) })
@@ -195,6 +198,9 @@ func TestLibraryPlans(t *testing.T) {
 	}
 	for sort, order := range albumOrders {
 		plans["albums by "+sort] = query{albumColumns + "WHERE track_count > 0 ORDER BY " + order, nil}
+	}
+	for key := range letterKeys {
+		plans["letters of "+key[0]+" by "+key[1]], _ = lettersQuery(key[0], key[1])
 	}
 	for _, table := range []searchTable{searchTracks, searchAlbums, searchArtists} {
 		plans["names of "+table.table] = table.stages([]string{"love"})[0]

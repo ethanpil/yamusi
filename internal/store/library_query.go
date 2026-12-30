@@ -97,7 +97,7 @@ func loadTracks(ctx context.Context, q querier, ids []int64) ([]model.Track, err
 	}
 	// CROSS JOIN keeps SQLite from reading all tracks first.
 	return queryAll(ctx, q, scanTrack, `
-		SELECT t.id, t.title, t.artist, t.artist_id, coalesce(a.artist, t.album_artist), t.album, t.album_id,
+		SELECT t.id, t.title, t.artist, t.artist_id, coalesce(a.artist, t.album_artist), t.album, t.album_id, t.directory_id,
 			t.genre, t.year, t.disc, t.number, t.duration, t.format, t.sample_rate, t.bit_depth, t.channels,
 			t.bitrate, t.added_at, f.track_id IS NOT NULL, t.missing OR NOT m.available
 		FROM json_each(?) AS j
@@ -111,13 +111,14 @@ func loadTracks(ctx context.Context, q querier, ids []int64) ([]model.Track, err
 func scanTrack(row scanner) (model.Track, error) {
 	var (
 		t                 model.Track
-		id, added         int64
+		id, folder, added int64
 		artistID, albumID sql.NullInt64
 	)
-	err := row.Scan(&id, &t.Title, &t.Artist, &artistID, &t.AlbumArtist, &t.Album, &albumID,
+	err := row.Scan(&id, &t.Title, &t.Artist, &artistID, &t.AlbumArtist, &t.Album, &albumID, &folder,
 		&t.Genre, &t.Year, &t.Disc, &t.Number, &t.Duration, &t.Format, &t.SampleRate, &t.BitDepth, &t.Channels,
 		&t.Bitrate, &added, &t.Favorite, &t.Missing)
-	t.ID, t.ArtistID, t.AlbumID, t.AddedAt = formatID(id), optionalID(artistID), optionalID(albumID), fromMillis(added)
+	t.ID, t.ArtistID, t.AlbumID, t.FolderID = formatID(id), optionalID(artistID), optionalID(albumID), formatID(folder)
+	t.AddedAt = fromMillis(added)
 	return t, err
 }
 
@@ -163,16 +164,20 @@ func (s *Store) Tracks(ctx context.Context, sort string, r Range) (model.Page[mo
 		if !ok {
 			return trackList{}, fmt.Errorf("%w: songs can't be sorted by %q", ErrInvalid, sort)
 		}
-		return trackList{
-			// The music folders' counts add up to the whole library.
-			count: query{"SELECT coalesce(sum(track_count), 0) FROM directories WHERE parent_id IS NULL", nil},
-			ids:   query{"SELECT id FROM tracks WHERE missing = 0 ORDER BY " + order, nil},
-		}, nil
+		return allTracks(order), nil
 	})
 	if err != nil {
 		return page, fmt.Errorf("list tracks: %w", err)
 	}
 	return page, nil
+}
+
+func allTracks(order string) trackList {
+	return trackList{
+		// The music folders' counts add up to the whole library.
+		count: query{"SELECT coalesce(sum(track_count), 0) FROM directories WHERE parent_id IS NULL", nil},
+		ids:   query{"SELECT id FROM tracks WHERE missing = 0 ORDER BY " + order, nil},
+	}
 }
 
 const albumColumns = `
@@ -568,9 +573,15 @@ func treeStart(ctx context.Context, q querier, dir treeDirectory, offset int) (k
 	return dir.key, skipped, nil
 }
 
-// TrackIDs returns the tracks that a track, album, artist, genre, or folder plays, in order. It
-// leaves out missing ones, except for a single track. Shuffle and StartTrackID are up to the
-// caller. Other kinds give ErrInvalid.
+// IDs of the playlists that the library itself keeps, for model.PlayItem.
+const (
+	PlaylistFavorites = "favorites"
+	PlaylistSongs     = "songs" // Every song.
+)
+
+// TrackIDs returns the tracks that a track, album, artist, genre, folder, or one of the library's
+// own playlists plays, in order. It leaves out missing ones, except for a single track. Shuffle
+// and StartTrackID are up to the caller. Other kinds give ErrInvalid.
 func (s *Store) TrackIDs(ctx context.Context, item model.PlayItem) ([]string, error) {
 	out := []string{}
 	err := s.readTx(ctx, func(tx *sql.Tx) error {
@@ -594,6 +605,15 @@ func (s *Store) TrackIDs(ctx context.Context, item model.PlayItem) ([]string, er
 }
 
 func itemTracks(ctx context.Context, q querier, item model.PlayItem) (trackList, error) {
+	if item.Kind == "playlist" {
+		switch item.ID {
+		case PlaylistFavorites:
+			return favoriteTracks, nil
+		case PlaylistSongs:
+			return allTracks(trackOrders[SortTitle]), nil
+		}
+		return trackList{}, ErrNotFound
+	}
 	id, err := parseID(item.ID)
 	if err != nil {
 		return trackList{}, err

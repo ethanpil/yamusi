@@ -53,32 +53,36 @@ func (s *Store) changeTrack(ctx context.Context, trackID string, change func(tx 
 	})
 }
 
+var favoriteTracks = userTracks("favorites", "u.added_at DESC, u.track_id DESC")
+
 // Favorites lists the favorite tracks, those added last first.
 func (s *Store) Favorites(ctx context.Context, r Range) (model.Page[model.Track], error) {
-	return s.userTracks(ctx, "favorites", "u.added_at DESC, u.track_id DESC", r)
+	return s.userTracks(ctx, "favorites", favoriteTracks, r)
 }
 
 // RecentlyPlayed lists the tracks that were played, the last one first.
 func (s *Store) RecentlyPlayed(ctx context.Context, r Range) (model.Page[model.Track], error) {
-	return s.userTracks(ctx, "plays", "u.last_played_at DESC, u.track_id DESC", r)
+	return s.userTracks(ctx, "plays", userTracks("plays", "u.last_played_at DESC, u.track_id DESC"), r)
 }
 
 // MostPlayed lists the tracks that were played, the most frequent first.
 func (s *Store) MostPlayed(ctx context.Context, r Range) (model.Page[model.Track], error) {
-	return s.userTracks(ctx, "plays", "u.count DESC, u.last_played_at DESC, u.track_id DESC", r)
+	return s.userTracks(ctx, "plays", userTracks("plays", "u.count DESC, u.last_played_at DESC, u.track_id DESC"), r)
 }
 
-// userTracks lists the tracks of favorites or plays that aren't missing.
-func (s *Store) userTracks(ctx context.Context, table, order string, r Range) (model.Page[model.Track], error) {
+// userTracks finds the tracks of favorites or plays that aren't missing.
+func userTracks(table, order string) trackList {
 	from := " FROM " + table + " u CROSS JOIN tracks t ON t.id = u.track_id AND t.missing = 0"
-	page, err := s.trackPage(ctx, r, func(querier) (trackList, error) {
-		return trackList{
-			count: query{"SELECT count(*)" + from, nil},
-			ids:   query{"SELECT u.track_id" + from + " ORDER BY " + order, nil},
-		}, nil
-	})
+	return trackList{
+		count: query{"SELECT count(*)" + from, nil},
+		ids:   query{"SELECT u.track_id" + from + " ORDER BY " + order, nil},
+	}
+}
+
+func (s *Store) userTracks(ctx context.Context, what string, list trackList, r Range) (model.Page[model.Track], error) {
+	page, err := s.trackPage(ctx, r, func(querier) (trackList, error) { return list, nil })
 	if err != nil {
-		return page, fmt.Errorf("list %s: %w", table, err)
+		return page, fmt.Errorf("list %s: %w", what, err)
 	}
 	return page, nil
 }

@@ -13,13 +13,19 @@
     <Dialog open title={question.title} onclose={() => questions.answer(null)}>
       <p>{question.body}</p>
       {#snippet actions()}
-        {#each question.options as option, i (option.id)}
-          <Button variant={i === 0 ? 'primary' : 'quiet'} onclick={() => questions.answer(option.id)}>
+        {#each question.options as option (option.id)}
+          <Button variant="primary" onclick={() => questions.answer(option.id)}>
             {option.label}
           </Button>
         {/each}
-        <Button variant="outline" onclick={() => questions.answer(null)}>Cancel</Button>
+        <Button variant="plain" onclick={() => questions.answer(null)}>Cancel</Button>
       {/snippet}
     </Dialog>
   {/key}
 {/if}
+
+<style>
+  p {
+    overflow-wrap: anywhere;
+  }
+</style>

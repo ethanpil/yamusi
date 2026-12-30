@@ -1,10 +1,9 @@
-<script lang="ts"></script>
+<script lang="ts">
+  import { router } from '$lib/router.svelte';
+  import Button from '$lib/ui/Button.svelte';
+  import PageHeader from '$lib/ui/PageHeader.svelte';
+</script>
 
-<h1>Page not found</h1>
-<p><a href="/">Go home</a></p>
-
-<style>
-  p {
-    margin-top: 6px;
-  }
-</style>
+<PageHeader title="Page not found">
+  {#snippet actions()}<Button onclick={() => router.go('/')}>Go home</Button>{/snippet}
+</PageHeader>

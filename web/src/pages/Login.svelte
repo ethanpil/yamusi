@@ -26,6 +26,8 @@
   }
 </script>
 
+<svelte:head><title>Yamusi</title></svelte:head>
+
 <main>
   <form onsubmit={submit}>
     <img src="/icon.svg" alt="" width="72" height="72" />
@@ -64,6 +66,10 @@
     gap: 8px;
     width: 100%;
     max-width: 320px;
+  }
+
+  img {
+    margin-left: -8px; /* The picture has an empty edge. */
   }
 
   h1 {

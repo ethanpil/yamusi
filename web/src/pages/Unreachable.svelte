@@ -19,6 +19,8 @@
   });
 </script>
 
+<svelte:head><title>Yamusi</title></svelte:head>
+
 <main>
   {#if session.refusal}
     <h1>Can't open yamusi</h1>

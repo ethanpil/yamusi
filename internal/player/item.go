@@ -11,6 +11,7 @@ import (
 	"github.com/ethanpil/yamusi/internal/media"
 	"github.com/ethanpil/yamusi/internal/model"
 	"github.com/ethanpil/yamusi/internal/musiccast/yxc"
+	"github.com/ethanpil/yamusi/internal/store"
 )
 
 // Program is how to play something. One of TrackIDs, Live, and Input is set.
@@ -90,6 +91,13 @@ func (p *Player) builtIn() map[string]Resolver {
 		"folder": tracks(func(ctx context.Context, id string) (string, error) {
 			folder, err := p.store.Folder(ctx, id)
 			return folder.Folder.Name, err
+		}),
+		// People's own playlists need a Resolver that takes over this one, and still knows these two.
+		"playlist": tracks(func(_ context.Context, id string) (string, error) {
+			if id == store.PlaylistFavorites {
+				return "Favorites", nil
+			}
+			return "All songs", nil
 		}),
 		"input": ResolverFunc(func(_ context.Context, item model.PlayItem) (*Program, error) {
 			// The input of a certain receiver is written like the ID of its stream.

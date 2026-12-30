@@ -24,12 +24,14 @@
   const gap = 4;
   let open = $state(false);
   let button = $state<HTMLButtonElement>();
+  let layer = $state<HTMLDivElement>();
   let list = $state<HTMLDivElement>();
   const id = $props.id();
 
   async function show(focus: 'first' | 'last' = 'first') {
     open = true;
     await tick();
+    layer?.showPopover?.(); // Browsers without it show it anyway.
     place();
     options().at(focus === 'first' ? 0 : -1)?.focus();
   }
@@ -40,7 +42,7 @@
     button?.focus({ preventScroll: true });
   }
 
-  /** Fixed, so a scrolling list can't clip it. Below the button if there's room, else above. */
+  /** In the browser's top layer, so that no list around it clips or moves it. Below the button if there's room, else above. */
   function place() {
     if (!button || !list) return;
     const at = button.getBoundingClientRect();
@@ -111,32 +113,44 @@
   onkeydown={buttonKey}
 />
 {#if open}
-  <!-- Catches presses outside the menu, so that closing it doesn't press what is behind it. -->
-  <div class="shade" role="presentation" onclick={hide}></div>
-  <div {id} class="menu" role="menu" tabindex="-1" aria-label={label} bind:this={list} onkeydown={menuKey}>
-    {#each items as item (item.label)}
-      <button
-        type="button"
-        role="menuitem"
-        tabindex="-1"
-        class={{ danger: item.danger }}
-        disabled={item.disabled}
-        onclick={() => choose(item)}>{item.label}</button
-      >
-    {/each}
+  <!-- The layer catches presses outside the menu, so that they don't press what is behind it. -->
+  <div
+    bind:this={layer}
+    popover="manual"
+    class="layer"
+    role="presentation"
+    onclick={(event) => event.target === layer && hide()}
+  >
+    <div {id} class="menu" role="menu" tabindex="-1" aria-label={label} bind:this={list} onkeydown={menuKey}>
+      {#each items as item (item.label)}
+        <button
+          type="button"
+          role="menuitem"
+          tabindex="-1"
+          class={{ danger: item.danger }}
+          disabled={item.disabled}
+          onclick={() => choose(item)}>{item.label}</button
+        >
+      {/each}
+    </div>
   </div>
 {/if}
 
 <style>
-  .shade {
+  .layer {
     position: fixed;
     inset: 0;
-    z-index: 20;
+    width: auto;
+    height: auto;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    border: 0;
+    background: none;
   }
 
   .menu {
     position: fixed;
-    z-index: 20;
     display: flex;
     flex-direction: column;
     min-width: 200px;

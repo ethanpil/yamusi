@@ -73,6 +73,14 @@ describe('Router', () => {
     await expect.poll(() => router.path).toBe('/one');
   });
 
+  it('remembers how far pages were scrolled, also after a reload', () => {
+    router.scrolled = 500;
+    window.dispatchEvent(new Event('pagehide'));
+    expect(new Router().scrolled).toBe(500);
+    router.go('/other');
+    expect(new Router().scrolled).toBe(0);
+  });
+
   it('skips replaced addresses', async () => {
     router.go('/one');
     router.go('/two', { replace: true });

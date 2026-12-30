@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -297,6 +298,31 @@ func TestReceiverErrors(t *testing.T) {
 	wantErr(t, s.DeleteReceiver(ctx, "nope"), ErrNotFound)
 	for _, z := range []ZoneSettings{{MaxVolume: 0, AnnounceVolume: 30}, {MaxVolume: 101, AnnounceVolume: 30}, {MaxVolume: 50}} {
 		wantErr(t, s.UpdateZone(ctx, big+".main", z), ErrInvalid)
+	}
+}
+
+func TestReceiversOfOneModelGetDifferentNames(t *testing.T) {
+	s, c := openTest(t)
+	ctx := t.Context()
+	for _, id := range []string{"a", "b", "c", "b"} {
+		must(t, s.SaveReport(ctx, ReceiverReport{ID: id, Model: "RX-S602", Host: "192.0.2.1"}))
+		c.advance(time.Second)
+	}
+	names := func() (names []string) {
+		all, err := s.Receivers(ctx)
+		must(t, err)
+		for _, r := range all {
+			names = append(names, r.DisplayName())
+		}
+		return names
+	}
+	if got := names(); !slices.Equal(got, []string{"RX-S602", "RX-S602 2", "RX-S602 3"}) {
+		t.Errorf("got %q", got)
+	}
+	must(t, s.UpdateReceiver(ctx, "a", "Attic", ""))
+	must(t, s.SaveReport(ctx, ReceiverReport{ID: "d", Model: "RX-S602", Host: "192.0.2.1"}))
+	if got := names(); got[3] != "RX-S602" {
+		t.Errorf("the model name is free again, but got %q", got)
 	}
 }
 

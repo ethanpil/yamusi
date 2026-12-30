@@ -15,7 +15,7 @@
 </script>
 
 {#if open}
-  <Modal label={title} {onclose} class="dialog">
+  <Modal label={title} {onclose} class="dialog light">
     <h2>{title}</h2>
     <!-- svelte-ignore a11y_no_noninteractive_tabindex (keyboards must reach it to scroll) -->
     <div class="body" tabindex="0" role="group" aria-label={title}>{@render children()}</div>
@@ -28,28 +28,35 @@
     width: calc(100% - 32px);
     max-width: 400px;
     max-height: calc(100dvh - 32px);
-    border: 1px solid var(--line);
     border-radius: var(--radius-l);
+    /* Light in both themes, so that a question stands out. */
+    --primary: var(--strong);
+    --on-primary: var(--on-strong);
   }
 
   h2 {
-    padding: 18px 18px 0;
+    padding: 22px 22px 0;
   }
 
   .body {
     min-height: 0;
-    padding: 12px 18px;
+    padding: 10px 22px 12px;
     overflow-y: auto;
   }
 
   .body:last-child {
-    padding-bottom: 18px;
+    padding-bottom: 22px;
+  }
+
+  .actions :global(.button) {
+    min-height: 48px;
+    border-radius: 24px;
   }
 
   .actions {
     display: flex;
     flex-direction: column;
     gap: 8px;
-    padding: 0 18px 18px;
+    padding: 0 22px 18px;
   }
 </style>

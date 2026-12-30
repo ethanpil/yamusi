@@ -2,6 +2,10 @@
   export interface NavItem {
     label: string;
     href: string;
+    /** Other addresses that belong to it, such as /albums for the library. */
+    also?: string[];
+    /** On phones, it's in the More menu, because there is room for few. */
+    more?: boolean;
   }
 
   /** What the player bar needs to know about the layout. */
@@ -17,9 +21,11 @@
   import { MediaQuery } from 'svelte/reactivity';
   import type { LiveStatus } from '$lib/live.svelte';
   import type { Toasts } from '$lib/toasts.svelte';
+  import { router } from '$lib/router.svelte';
   import ConnectionBanner from './ConnectionBanner.svelte';
+  import Menu from './Menu.svelte';
   import Sheet from './Sheet.svelte';
-  import Toast from './Toast.svelte';
+  import ToastList from './ToastList.svelte';
 
   interface Props {
     nav: NavItem[];
@@ -28,32 +34,57 @@
     toasts: Toasts;
     children: Snippet;
     zones?: Snippet;
+    /** A line above the zones. */
+    hint?: string;
     player?: Snippet<[PlayerSlot]>;
   }
 
-  let { nav, path, connection, toasts, children, zones, player }: Props = $props();
+  let { nav, path, connection, toasts, children, zones, hint, player }: Props = $props();
 
-  const zonesHint = 'Use + to add zones';
   // Keep in step with the media queries below and in app.css.
   const wide = new MediaQuery('min-width: 1000px');
   let sheetOpen = $state(false);
   let main = $state<HTMLElement>();
 
+  const links = $derived(nav.filter((item) => wide.current || !item.more));
+  const more = $derived(nav.filter((item) => !wide.current && item.more));
+
   // The layout can grow while the sheet is open, such as when a tablet turns.
   const showSheet = $derived(sheetOpen && !wide.current);
 
-  // A new page starts at the top, and keyboards and screen readers continue from there.
+  // A new page starts at the top, and Back returns to where the person was. Keyboards and screen
+  // readers continue from there.
   let shownPath = '';
   $effect(() => {
     if (shownPath && shownPath !== path && main) {
-      main.scrollTop = 0;
+      scrollTo(main, router.scrolled);
       main.focus({ preventScroll: true });
+      sheetOpen = false; // It would cover the new page.
+    } else if (!shownPath && main && router.scrolled) {
+      scrollTo(main, router.scrolled); // After a reload or a new sign-in.
     }
     shownPath = path;
   });
 
-  function isCurrent(href: string): boolean {
-    return path === href || path.startsWith(`${href}/`);
+  /** Lists get their full height a moment after they open, so this tries until it fits. */
+  const patienceMs = 1500;
+  let trying = 0;
+
+  function scrollTo(page: HTMLElement, top: number) {
+    const until = performance.now() + patienceMs;
+    cancelAnimationFrame(trying);
+    const attempt = () => {
+      page.scrollTop = top;
+      if (Math.abs(page.scrollTop - top) > 1 && performance.now() < until) {
+        trying = requestAnimationFrame(attempt);
+      }
+    };
+    attempt();
+  }
+
+  function isCurrent({ href, also = [] }: NavItem): boolean {
+    if (href === '/') return path === '/';
+    return [href, ...also].some((start) => path === start || path.startsWith(`${start}/`));
   }
 </script>
 
@@ -62,25 +93,34 @@
   <div class="columns">
     <nav aria-label="Main">
       <p class="brand">yamusi</p>
-      {#each nav as item (item.href)}
-        <a href={item.href} aria-current={isCurrent(item.href) ? 'page' : undefined}>{item.label}</a>
+      {#each links as item (item.href)}
+        <a href={item.href} aria-current={isCurrent(item) ? 'page' : undefined}>{item.label}</a>
       {/each}
+      {#if more.length}
+        <span class={['more', { current: more.some(isCurrent) }]}>
+          <Menu
+            label="More pages"
+            items={more.map(({ label, href }) => ({ label, run: () => router.go(href) }))}
+          />
+        </span>
+      {/if}
     </nav>
-    <main bind:this={main} tabindex="-1">{@render children()}</main>
+    <main
+      bind:this={main}
+      tabindex="-1"
+      onscroll={(event) => (router.scrolled = event.currentTarget.scrollTop)}
+      onwheel={() => cancelAnimationFrame(trying)}
+      ontouchmove={() => cancelAnimationFrame(trying)}
+    >{@render children()}</main>
     {#if zones && wide.current}
       <aside aria-label="Zones">
         <h2>Zones</h2>
-        <p class="hint">{zonesHint}</p>
+        {#if hint}<p class="hint">{hint}</p>{/if}
         {@render zones()}
       </aside>
     {/if}
   </div>
-  <!-- Always here, because screen readers only announce changes inside a region they know. -->
-  <div class="toasts" role="status">
-    {#each toasts.items as toast (toast.id)}
-      <Toast {toast} onclose={() => toasts.dismiss(toast.id)} />
-    {/each}
-  </div>
+  <ToastList {toasts} />
   {#if player}
     <section class="player" aria-label="Player">
       {@render player({ compact: !wide.current, openZones: () => (sheetOpen = true) })}
@@ -89,7 +129,7 @@
 </div>
 
 {#if zones}
-  <Sheet open={showSheet} title="Zones" hint={zonesHint} onclose={() => (sheetOpen = false)}>
+  <Sheet open={showSheet} title="Zones" tall {hint} onclose={() => (sheetOpen = false)}>
     {@render zones()}
   </Sheet>
 {/if}
@@ -135,8 +175,10 @@
     text-decoration: none;
   }
 
-  nav a:hover {
-    background: var(--card);
+  @media (hover: hover) {
+    nav a:hover {
+      background: var(--card);
+    }
   }
 
   nav a[aria-current] {
@@ -162,18 +204,18 @@
     overflow-y: auto;
   }
 
+  h2 {
+    margin-bottom: 12px;
+  }
+
   .hint {
-    margin: 2px 0 12px;
+    margin: -10px 0 12px;
     font-size: var(--size-s);
     color: var(--muted);
   }
 
-  .toasts,
   .player {
     flex: none;
-  }
-
-  .player {
     padding-bottom: env(safe-area-inset-bottom);
   }
 
@@ -185,8 +227,9 @@
     nav {
       flex-direction: row;
       width: auto;
-      padding: calc(12px + env(safe-area-inset-top)) 10px 12px;
+      padding: calc(12px + env(safe-area-inset-top)) 10px 0;
       overflow-x: auto;
+      background: var(--panel);
     }
 
     .brand {
@@ -194,8 +237,20 @@
     }
 
     nav a {
+      flex: 1 1 auto;
+      justify-content: center;
+      padding: 0 8px;
       border-radius: 22px;
       font-size: 15px;
+    }
+
+    .more {
+      display: flex;
+      border-radius: 50%;
+    }
+
+    .current {
+      background: var(--raised);
     }
 
     main {

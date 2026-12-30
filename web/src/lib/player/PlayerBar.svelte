@@ -1,0 +1,218 @@
+<script lang="ts">
+  // The bar at the bottom. It is highlighted while zones are selected, because it controls them.
+  import { tick } from 'svelte';
+  import { house } from '$lib/house.svelte';
+  import { player } from '$lib/player.svelte';
+  import { selection } from '$lib/selection.svelte';
+  import Button from '$lib/ui/Button.svelte';
+  import Cover from '$lib/ui/Cover.svelte';
+  import { glyphs } from '$lib/ui/glyphs';
+  import Icon from '$lib/ui/Icon.svelte';
+  import VolumeControl from '$lib/zones/VolumeControl.svelte';
+  import { zonesLabel } from '$lib/zones/label';
+  import JoinButton from './JoinButton.svelte';
+  import { now } from './now.svelte';
+  import Transport from './Transport.svelte';
+  import { playerView } from './view.svelte';
+
+  interface Props {
+    /** On phones, the zones are in a sheet. */
+    compact: boolean;
+    openZones: () => void;
+  }
+
+  let { compact, openZones }: Props = $props();
+
+  const { stream } = $derived(player);
+  let none = $state<HTMLElement>();
+
+  async function clear() {
+    selection.clear();
+    await tick();
+    none?.focus(); // The button is gone, and keyboards go on from here.
+  }
+  const played = $derived(
+    stream?.now.duration ? (house.position(stream) / stream.now.duration) * 100 : null,
+  );
+</script>
+
+<div class={['bar', { compact, on: selection.ids.length }]}>
+  {#if selection.ids.length}
+    {#if played !== null && !now.starting}
+      <div class="played"><div style:width={`${played}%`}></div></div>
+    {/if}
+    {#if !compact}
+      <div class="target">
+        <span>Controlling{selection.listed ? ` ${selection.listed} zones` : ''}</span>
+        <strong>{selection.title}</strong>
+      </div>
+    {/if}
+    <div class="now">
+      <button type="button" class="open" aria-haspopup="dialog" onclick={() => (playerView.open = true)}>
+        <span class="art"><Cover src={now.item?.artUrl} name={now.item?.album || now.title} pixels={52} eager /></span>
+        <span class="text">
+          <strong class="clip">{now.title}</strong>
+          <span class="clip" title={now.problem || undefined}>
+            {#if now.problem}<Icon d={glyphs.warning} size={14} stroke={2.2} />{/if}
+            {now.detail}
+          </span>
+        </span>
+        <span class="visually-hidden">, open player</span>
+      </button>
+      <Transport short={compact} />
+    </div>
+    <JoinButton />
+    <div class="volume">
+      <VolumeControl
+        name={selection.title}
+        zoneIds={selection.ids}
+        mutable={player.mutable}
+        volume={player.volume}
+        muted={player.muted}
+      />
+    </div>
+    {#if !compact}
+      <Button variant="outline" onclick={clear}>Clear</Button>
+    {/if}
+  {:else if !compact}
+    <strong bind:this={none} class="none" tabindex="-1">No zone selected</strong>
+  {/if}
+  {#if compact}
+    <button type="button" class="zones clip" onclick={openZones}>
+      {selection.ids.length ? zonesLabel(selection) : 'Choose zones'}
+    </button>
+  {/if}
+</div>
+
+<style>
+  .bar {
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 24px;
+    min-height: 84px;
+    padding: 12px 24px;
+    background: var(--raised);
+  }
+
+  .on {
+    background: var(--accent);
+    color: var(--on-accent);
+    --slider: var(--on-accent);
+    --rail: var(--accent-rail);
+    --focus: var(--on-accent);
+  }
+
+  .played {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 4px;
+    background: color-mix(in srgb, var(--on-accent) 35%, var(--accent));
+  }
+
+  /* Never the color of the page above, or it looks like a gap in the bar. */
+  .played div {
+    height: 100%;
+    background: var(--played);
+  }
+
+  .none {
+    font-size: var(--size-l);
+  }
+
+  .target {
+    flex: 1 1 200px;
+    min-width: 0;
+    font-size: var(--size-s);
+  }
+
+  .target strong {
+    display: -webkit-box;
+    overflow: hidden;
+    font-size: var(--size-l);
+    line-height: 1.15;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+  }
+
+  .now {
+    flex: 1.6 1 340px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .open {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-s);
+    background: none;
+    text-align: left;
+  }
+
+  .art {
+    flex: none;
+    width: 52px;
+  }
+
+  .text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    line-height: 1.3;
+  }
+
+  .text span {
+    font-size: var(--size-s);
+  }
+
+  .text :global(svg) {
+    vertical-align: -2px;
+  }
+
+  .volume {
+    flex: 1 1 200px;
+    display: flex;
+    min-width: 0;
+  }
+
+  .compact {
+    gap: 6px 16px;
+    min-height: 0;
+    padding: 12px 14px 14px;
+  }
+
+  .compact .now,
+  .compact .volume {
+    flex: 1 1 280px;
+  }
+
+  .compact .art {
+    width: 48px;
+  }
+
+  .compact .volume {
+    margin-left: -10px;
+  }
+
+  .zones {
+    flex: 1 0 100%;
+    min-height: 48px;
+    padding: 6px 18px;
+    border: 0;
+    border-radius: 24px;
+    background: var(--bg);
+    color: var(--text);
+    font-weight: var(--bold);
+  }
+</style>

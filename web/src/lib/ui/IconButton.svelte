@@ -8,6 +8,8 @@
     /** An SVG path in a 24 by 24 box. */
     icon: string;
     size?: number;
+    /** For the filled shapes in solids. */
+    solid?: boolean;
     element?: HTMLButtonElement;
   }
 
@@ -15,6 +17,7 @@
     label,
     icon,
     size = 22,
+    solid = false,
     type = 'button',
     class: extra,
     element = $bindable(),
@@ -30,7 +33,7 @@
   title={label}
   bind:this={element}
 >
-  <Icon d={icon} {size} stroke={2.2} />
+  <Icon d={icon} {size} stroke={2.2} {solid} />
 </button>
 
 <style>
@@ -47,8 +50,10 @@
     background: none;
   }
 
-  .icon-button:hover:enabled {
-    background: color-mix(in srgb, currentColor 14%, transparent);
+  @media (hover: hover) {
+    .icon-button:hover:enabled {
+      background: color-mix(in srgb, currentColor 14%, transparent);
+    }
   }
 
   .icon-button:disabled {

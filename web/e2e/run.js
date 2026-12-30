@@ -1,0 +1,328 @@
+// Uses the real app in a real browser, against simulated receivers. Run it with "make e2e".
+//
+// Playwright isn't a dependency, because it downloads browsers. This uses one that is installed on
+// the computer, and does nothing without it. Each step goes on where the one before it ended.
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { album, other, songs } from './music.js';
+import { password, startYamusi, until } from './server.js';
+
+let chromium;
+try {
+  ({ chromium } = createRequire(import.meta.url)('playwright'));
+} catch {
+  console.log('Skipped: Playwright is not installed. To run this test: npm install --global playwright');
+  console.log('Then run "npx playwright install chromium", and set NODE_PATH to "$(npm root --global)".');
+  process.exit(0);
+}
+
+const yamusi = await startYamusi();
+const browser = await chromium.launch().catch(async (error) => {
+  await yamusi.stop();
+  throw error;
+});
+const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+context.setDefaultTimeout(15_000);
+const errors = [];
+let page = await open(context);
+
+async function open(from) {
+  const opened = await from.newPage();
+  opened.on('pageerror', (error) => errors.push(error.message));
+  opened.on('console', (message) => {
+    // The browser logs every 401, 404, and 409, which are part of normal use here.
+    if (message.type() === 'error' && !/status of 4\d\d/.test(message.text())) {
+      errors.push(message.text());
+    }
+  });
+  return opened;
+}
+
+const button = (name, options = {}) =>
+  page.getByRole('button', { name, exact: typeof name === 'string', ...options });
+/** A zone, group, or receiver in the list. Its name starts the button's text. */
+const entry = (name) => page.getByRole('button', { name: new RegExp(`^${name}`) }).first();
+const dialog = (name) => page.getByRole('dialog', { name });
+const pressed = (name) => entry(name).getAttribute('aria-pressed');
+
+async function request(method, path, data) {
+  const answer = await context.request.fetch(`${yamusi.url}/api/v1${path}`, { method, data });
+  assert(answer.ok(), `${method} ${path}: ${answer.status()} ${await answer.text()}`);
+  return answer.status() === 204 ? null : answer.json();
+}
+
+const state = () => request('GET', '/state');
+
+async function zone(name) {
+  const { receivers } = await state();
+  return receivers.flatMap((receiver) => receiver.zones).find((found) => found.name === name);
+}
+
+/** What plays in a zone, or null. */
+async function hears(name) {
+  const { streams } = await state();
+  const { id } = await zone(name);
+  const stream = streams.find((found) => found.zoneIds.includes(id));
+  return stream && ['playing', 'loading'].includes(stream.state) ? stream : null;
+}
+
+async function queue() {
+  const stream = await hears('Kitchen');
+  const { items } = await request('GET', `/streams/${stream.id}/queue`);
+  return items.map((item) => item.track.title);
+}
+
+/** Scrolls with a finger that comes down on a slider, which must not change it. */
+async function scrollFromSlider(context, name) {
+  const slider = page.getByRole('slider', { name, exact: true });
+  await page.waitForTimeout(400); // It ignores taps right after it appears.
+  const before = await slider.inputValue();
+  const box = await slider.boundingBox();
+  const [x, y] = [box.x + box.width * 0.9, box.y + box.height / 2];
+  const session = await context.newCDPSession(page);
+  const touch = (type, touchPoints) => session.send('Input.dispatchTouchEvent', { type, touchPoints });
+  await touch('touchStart', [{ x, y }]);
+  for (let i = 1; i <= 10; i++) await touch('touchMove', [{ x, y: y - i * 12 }]);
+  await touch('touchEnd', []);
+  await page.waitForTimeout(300);
+  assert.equal(await slider.inputValue(), before, 'scrolling changed the volume');
+  assert.equal(`${(await zone('Kitchen')).volume}`, before);
+}
+
+const steps = {
+  'signs in': async () => {
+    await page.goto(yamusi.url);
+    await page.getByLabel('Password').fill('wrong password');
+    await button('Sign in').click();
+    await page.getByText('Wrong password').waitFor();
+    await page.getByLabel('Password').fill(password);
+    await button('Sign in').click();
+    await page.getByRole('heading', { name: 'Home' }).waitFor();
+    assert.equal(await page.title(), 'Home · Yamusi');
+  },
+
+  'renames a zone in settings': async () => {
+    await page.getByRole('link', { name: 'Settings' }).click();
+    await page.getByRole('link', { name: /Receivers and zones/ }).click();
+    await page.getByRole('link', { name: /RX-A6A/ }).click();
+    const names = page.locator('main').getByLabel('Name', { exact: true });
+    for (const [i, name] of ['Living room', 'Kitchen', 'Patio'].entries()) {
+      await names.nth(i).fill(name);
+      await names.nth(i).press('Enter');
+      await entry(name).waitFor();
+    }
+    // The second receiver has a zone with the default name, too.
+    const { receivers } = await state();
+    const ids = receivers.find(({ name }) => name === 'RX-S602').zones.map(({ id }) => id);
+    await request('PATCH', `/zones/${ids[0]}`, { name: 'Den' });
+    await request('PATCH', `/zones/${ids[1]}`, { name: 'Office' });
+    await entry('Office').waitFor();
+  },
+
+  'changes the scan schedule': async () => {
+    await page.getByRole('link', { name: 'Settings' }).first().click();
+    await page.getByRole('link', { name: /Music folders/ }).click();
+    await page.getByLabel('Scheduled scan').selectOption('Every week');
+    await until(async () => (await request('GET', '/settings')).scanEvery === 'weekly', 'the setting');
+  },
+
+  'selects one zone, several, and none': async () => {
+    await entry('Kitchen').click();
+    assert.equal(await pressed('Kitchen'), 'true');
+    await entry('Den').click();
+    assert.equal(await pressed('Kitchen'), 'false', 'a tap selects only that zone');
+    await button('Add Kitchen').click();
+    assert.equal(await pressed('Kitchen'), 'true');
+    assert.equal(await pressed('Den'), 'true');
+    await button('Clear').click();
+    await page.getByText('No zone selected').waitFor();
+  },
+
+  'saves and selects a group': async () => {
+    await entry('Living room').click();
+    await button('Add Kitchen').click();
+    await button('Save as group').click();
+    await dialog('New group').getByLabel('Name').fill('Cooking');
+    await button('Save group').click();
+    await entry('Den').click();
+    await entry('Cooking').click();
+    assert.equal(await pressed('Cooking'), 'true');
+    assert.equal(await pressed('Living room'), 'true');
+    assert.equal(await pressed('RX-A6A'), 'mixed');
+  },
+
+  'selects a whole receiver': async () => {
+    await entry('RX-A6A').click();
+    await page.getByText('All of RX-A6A').waitFor();
+    assert.equal(await pressed('Patio'), 'true');
+    assert.equal(await pressed('Den'), 'false');
+  },
+
+  'ignores the second tap of a double tap on a row that moved': async () => {
+    await page.setViewportSize({ width: 1440, height: 1600 }); // Nothing scrolls, so the row must move.
+    const { receivers } = await state();
+    const [first, last] = [receivers[0], receivers.at(-1)];
+    await button('Clear').click();
+    await entry(`${first.name}, all zones`).click();
+    const row = page.locator('aside').getByRole('button', { name: new RegExp(`^${last.zones.at(-1).name}`) });
+    await page.waitForTimeout(300); // For the new size.
+    const { x, y } = await row.boundingBox();
+    const volumes = async () => (await state()).receivers.flatMap(({ zones }) => zones.map((z) => z.volume));
+    const before = await volumes();
+    await page.mouse.click(x + 60, y + 20);
+    await page.waitForTimeout(100);
+    assert((await row.boundingBox()).y < y, 'the row moves up');
+    await page.mouse.click(x + 60, y + 20);
+    assert.equal(await row.getAttribute('aria-pressed'), 'true');
+    assert.equal(await page.locator('aside .zone.on').count(), 1);
+    assert.deepEqual(await volumes(), before);
+    await page.setViewportSize({ width: 1440, height: 900 });
+  },
+
+  'asks before it selects everything': async () => {
+    const question = dialog('Play to every zone on all devices?');
+    await entry('Everywhere').click();
+    await question.getByRole('button', { name: 'Cancel' }).click();
+    assert.equal(await pressed('Den'), 'false');
+    await entry('Everywhere').click();
+    await question.getByRole('button', { name: 'Yes, everywhere' }).click();
+    await question.waitFor({ state: 'detached' });
+    assert.equal(await pressed('Den'), 'true');
+    assert.equal(await pressed('Office'), 'true');
+  },
+
+  'asks where to play when nothing is selected': async () => {
+    await button('Clear').click();
+    await page.getByRole('link', { name: 'Library' }).click();
+    await button(`Play ${album.title}`).click();
+    const where = dialog(`Where should ${album.title} play?`);
+    await where.getByRole('button', { name: /^Cooking/ }).click();
+    await where.getByRole('button', { name: 'Play in Cooking' }).click();
+    await page.getByText(`${album.title} is playing in Cooking`).waitFor();
+    assert.equal((await hears('Kitchen')).now.title, songs[0]);
+    assert.equal((await hears('Kitchen')).id, (await hears('Living room')).id);
+    assert.equal(await pressed('Cooking'), 'true');
+  },
+
+  'sets the volume and keeps the balance': async () => {
+    const ids = [(await zone('Living room')).id, (await zone('Kitchen')).id];
+    await request('PUT', '/zones/volume', { zoneIds: [ids[0]], volume: 60 });
+    await request('PUT', '/zones/volume', { zoneIds: [ids[1]], volume: 30 });
+    const slider = page.getByRole('slider', { name: 'Volume of Cooking' });
+    await until(async () => (await slider.inputValue()) === '60', 'the volume');
+    const box = await slider.boundingBox();
+    await page.mouse.move(box.x + box.width * 0.6, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.4, box.y + box.height / 2, { steps: 10 });
+    await page.mouse.up();
+    await until(async () => {
+      const [loud, quiet] = [(await zone('Living room')).volume, (await zone('Kitchen')).volume];
+      return Math.abs(loud - 40) < 5 && Math.abs(loud - 2 * quiet) <= 3;
+    }, 'both volumes');
+  },
+
+  'reorders the queue': async () => {
+    await page.getByRole('link', { name: 'Queue' }).click();
+    const grip = button(`Move ${songs[4]}`);
+    const [from, to] = [await grip.boundingBox(), await button(`Move ${songs[1]}`).boundingBox()];
+    await page.mouse.move(from.x + 10, from.y + 20);
+    await page.mouse.down();
+    // Other news from the house must not end the drag.
+    await request('PUT', '/zones/volume', { zoneIds: [(await zone('Kitchen')).id], volume: 25 });
+    const slider = page.getByRole('slider', { name: 'Volume of Kitchen' });
+    await until(async () => (await slider.inputValue()) === '25', 'the volume');
+    await page.mouse.move(to.x + 10, to.y + 10, { steps: 12 });
+    await page.mouse.up();
+    const dragged = [songs[0], songs[4], songs[1], songs[2], songs[3]];
+    await until(async () => `${await queue()}` === `${dragged}`, 'the dragged song');
+    await grip.focus();
+    await page.keyboard.press('ArrowDown');
+    const pushed = [songs[0], songs[1], songs[4], songs[2], songs[3]];
+    await until(async () => `${await queue()}` === `${pushed}`, 'the moved song');
+  },
+
+  'asks before it changes other zones': async () => {
+    await entry('Patio').click();
+    await page.getByRole('link', { name: 'Library' }).click();
+    await button(`Play ${other.title}`).click();
+    await button('Stop those zones').waitFor();
+    await button('Cancel').click();
+    assert.equal((await hears('Kitchen')).now.album, album.title);
+    assert.equal(await hears('Patio'), null);
+    await button(`Play ${other.title}`).click();
+    await button('Stop those zones').click();
+    await until(async () => (await hears('Patio'))?.now.album === other.title, 'the other album');
+    assert.equal(await hears('Kitchen'), null);
+  },
+
+  'undoes it': async () => {
+    await button('Undo').click();
+    await until(async () => (await hears('Kitchen'))?.now.album === album.title, 'the first album');
+    assert.equal(await hears('Patio'), null);
+  },
+
+  'returns to the same place with Back': async () => {
+    await page.setViewportSize({ width: 1100, height: 420 });
+    const main = page.locator('main');
+    await main.evaluate((element) => (element.scrollTop = 80));
+    // Playwright's own click would scroll the link into view first.
+    await page.getByRole('link', { name: album.title }).evaluate((link) => link.click());
+    await page.getByRole('heading', { name: album.title }).waitFor();
+    assert.equal(await main.evaluate((element) => element.scrollTop), 0);
+    await page.goBack();
+    await until(async () => (await main.evaluate((element) => element.scrollTop)) === 80, 'the place');
+  },
+
+  'works on a phone': async () => {
+    const { cookies } = await context.storageState();
+    const phone = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      hasTouch: true,
+      isMobile: true,
+      storageState: { cookies, origins: [] },
+    });
+    phone.setDefaultTimeout(15_000);
+    page = await open(phone);
+    for (const path of ['/', '/library/albums', '/library/songs', '/queue', '/inputs', '/settings']) {
+      await page.goto(yamusi.url + path);
+      await page.getByRole('heading', { level: 1 }).waitFor();
+      const extra = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+      assert(extra <= 0, `${path} is ${extra}px too wide`);
+    }
+    await button('Choose zones').tap();
+    await dialog('Zones').waitFor();
+    await entry('Cooking').tap();
+    await scrollFromSlider(phone, 'Volume of Kitchen');
+    await button('Done').tap();
+    await button('Zones: Cooking').waitFor();
+    await button(/open player/).tap();
+    await dialog('Player').getByRole('heading', { name: songs[0] }).waitFor();
+    await dialog('Player').getByRole('button', { name: 'Pause Cooking' }).tap();
+    await until(async () => !(await hears('Kitchen')), 'the pause');
+    await button('Close').tap();
+    await button('More pages').tap();
+    await page.getByRole('menuitem', { name: 'Settings' }).tap();
+    await page.getByRole('heading', { name: 'Settings', level: 1 }).waitFor();
+  },
+};
+
+let failed = false;
+try {
+  for (const [name, run] of Object.entries(steps)) {
+    await run();
+    assert.deepEqual(errors, [], 'the browser reports errors');
+    console.log(`ok    ${name}`);
+  }
+} catch (error) {
+  failed = true;
+  const picture = join(tmpdir(), 'yamusi-e2e.png');
+  await page.screenshot({ path: picture }).catch(() => {});
+  console.error('FAILED', error);
+  console.error(`The page: ${picture}\nThe end of the log:\n${yamusi.log().slice(-2000)}`);
+} finally {
+  await browser.close();
+  await yamusi.stop();
+}
+process.exit(failed ? 1 : 0);

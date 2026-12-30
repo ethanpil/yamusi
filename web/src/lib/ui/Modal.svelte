@@ -14,9 +14,14 @@
 
   let { label, onclose, class: extra, children }: Props = $props();
 
+  /** The second tap of a double tap must not press anything here. See .arriving in app.css. */
+  const settleMs = 300;
+  let shownAt = 0;
+
   const modal: Attachment<HTMLDialogElement> = (dialog) => {
     const before = document.activeElement;
     dialog.showModal();
+    shownAt = performance.now();
     // Removing a dialog doesn't give the focus back, so do it here.
     return () => {
       dialog.close();
@@ -42,7 +47,8 @@
   let onBackdrop = false;
 
   function press(event: PointerEvent) {
-    onBackdrop = event.target === event.currentTarget;
+    onBackdrop =
+      event.target === event.currentTarget && performance.now() - shownAt >= settleMs;
   }
 
   function click(event: MouseEvent) {
@@ -60,7 +66,7 @@
   {@attach modal}
 >
   <!-- Fills the dialog, so a press on the dialog itself is a press on the backdrop. -->
-  <div class="content">{@render children()}</div>
+  <div class="content arriving">{@render children()}</div>
 </dialog>
 
 <style>

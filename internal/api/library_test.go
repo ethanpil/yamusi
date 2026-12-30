@@ -138,6 +138,10 @@ func TestBrowseLibrary(t *testing.T) {
 	if got := fetch[model.Page[model.Album]](h, path("recent?limit=1")); len(got.Items) != 1 || got.Total != 2 {
 		t.Errorf("recent = %+v", got)
 	}
+	if got := fetch[letterList](h, path("letters?list=albums&sort=artist")); !slices.Equal(got.Items, []model.Letter{{Letter: "A"}, {Letter: "B", Offset: 1}}) {
+		t.Errorf("letters = %+v", got)
+	}
+	h.want(422, h.do("GET", path("letters?list=artists&sort=album"), ""))
 	album := fetch[model.AlbumDetail](h, path("albums/%s", ash.Albums[0].ID))
 	if titles(album.Tracks) != "Ember 1, Ember 2" || album.Tracks[0].ArtURL != album.Album.ArtURL {
 		t.Errorf("album = %+v", album)

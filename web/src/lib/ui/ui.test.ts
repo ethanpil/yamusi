@@ -7,6 +7,7 @@ import Button from './Button.svelte';
 import ConnectionBanner from './ConnectionBanner.svelte';
 import Dialog from './Dialog.svelte';
 import Menu from './Menu.svelte';
+import Select from './Select.svelte';
 import Slider from './Slider.svelte';
 import Toast from './Toast.svelte';
 
@@ -24,6 +25,23 @@ describe('Button', () => {
   });
 });
 
+describe('Select', () => {
+  it('returns to the old value if the change fails', async () => {
+    const options = [
+      { value: 'daily', label: 'Every day' },
+      { value: 'weekly', label: 'Every week' },
+    ];
+    let fail = () => {};
+    const onchange = () => new Promise<void>((resolve) => (fail = resolve)); // Shows its own error.
+    render(Select, { label: 'Scan', value: 'daily', options, onchange });
+    const field = screen.getByLabelText('Scan');
+    await userEvent.selectOptions(field, 'weekly');
+    expect(field).toHaveValue('weekly');
+    fail();
+    await vi.waitFor(() => expect(field).toHaveValue('daily'));
+  });
+});
+
 describe('Dialog', () => {
   const children = html('<button>Inside</button>');
 
@@ -38,6 +56,11 @@ describe('Dialog', () => {
     expect(onclose).not.toHaveBeenCalled();
     await userEvent.keyboard('{Escape}');
     expect(onclose).toHaveBeenCalledTimes(1);
+    // The second tap of a double tap that opened the dialog.
+    await fireEvent.pointerDown(dialog);
+    await fireEvent.click(dialog);
+    expect(onclose).toHaveBeenCalledTimes(1);
+    await new Promise((done) => setTimeout(done, 320));
     // Closing before the press ends would let a tap go on to what is behind the dialog.
     await fireEvent.pointerDown(dialog);
     expect(onclose).toHaveBeenCalledTimes(1);
@@ -168,6 +191,44 @@ describe('with timers', () => {
         expect(onchange).toHaveBeenCalledExactlyOnceWith(20);
       },
     );
+
+    it('changes nothing when a touch turns into a scroll', async () => {
+      const oninput = vi.fn();
+      const { slider, onchange, input, rerender } = show();
+      await rerender({ oninput });
+      const finger = { pointerType: 'touch', pointerId: 5, clientX: 90, clientY: 100 };
+      await fireEvent.pointerDown(slider, finger);
+      await input(80);
+      await fireEvent.pointerMove(slider, { ...finger, clientX: 95, clientY: 120 });
+      expect(oninput).not.toHaveBeenCalled();
+      await fireEvent.pointerCancel(slider, finger);
+      await fireEvent.change(slider);
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(slider.value).toBe('20');
+      expect(oninput).not.toHaveBeenCalled();
+      expect(onchange).not.toHaveBeenCalled();
+    });
+
+    it('follows a finger that moves sideways, and a tap', async () => {
+      const oninput = vi.fn();
+      const { slider, onchange, input, rerender } = show();
+      await rerender({ oninput });
+      const finger = { pointerType: 'touch', pointerId: 5, clientX: 90, clientY: 100 };
+      await fireEvent.pointerDown(slider, finger);
+      await input(40);
+      await fireEvent.pointerMove(slider, { ...finger, clientX: 110 });
+      expect(oninput).toHaveBeenCalledExactlyOnceWith(40);
+      await input(45);
+      expect(oninput).toHaveBeenLastCalledWith(45);
+      await fireEvent.pointerUp(slider, finger);
+      await fireEvent.change(slider);
+      await fireEvent.pointerDown(slider, finger);
+      await input(60);
+      expect(oninput).toHaveBeenCalledTimes(2);
+      await fireEvent.pointerUp(slider, finger);
+      await vi.advanceTimersByTimeAsync(100);
+      expect(onchange).toHaveBeenLastCalledWith(60);
+    });
 
     it('lets go when the drag ends outside of it', async () => {
       const { slider, onchange, input, rerender } = show();

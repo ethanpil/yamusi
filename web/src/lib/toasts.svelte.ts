@@ -17,6 +17,8 @@ const maxToasts = 3;
 /** Short messages above the player bar. */
 export class Toasts {
   items = $state<ToastItem[]>([]);
+  /** The lists that could show them, in the order they opened. See ToastList. */
+  places = $state.raw<object[]>([]);
   #next = 1;
 
   /** Shows a message and returns its ID. The oldest one makes room if there are too many. */
@@ -29,6 +31,16 @@ export class Toasts {
   /** Shows why something failed. Errors from the API client are written for people. */
   error(cause: unknown): number {
     return this.show(cause instanceof Error ? cause.message : String(cause), { tone: 'error' });
+  }
+
+  /** Adds a list. Returns a function to remove it. */
+  place(list: object): () => void {
+    this.places = [...this.places, list];
+    return () => (this.places = this.places.filter((other) => other !== list));
+  }
+
+  clear(): void {
+    this.items = [];
   }
 
   dismiss(id: number): void {

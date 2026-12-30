@@ -214,6 +214,7 @@ type Track struct {
 	AlbumArtist string    `json:"albumArtist,omitempty"`
 	Album       string    `json:"album"`
 	AlbumID     string    `json:"albumId,omitempty"`
+	FolderID    string    `json:"folderId,omitempty" doc:"The folder with its file"`
 	Genre       string    `json:"genre,omitempty"`
 	Year        int       `json:"year,omitempty"`
 	Disc        int       `json:"disc,omitempty"`
@@ -250,6 +251,12 @@ type Artist struct {
 	AlbumCount int    `json:"albumCount"`
 	TrackCount int    `json:"trackCount"`
 	ArtURL     string `json:"artUrl,omitempty"`
+}
+
+// Letter is where the names that start with it begin in a sorted list.
+type Letter struct {
+	Letter string `json:"letter" doc:"A to Z, # for numbers and symbols, or … for other scripts and empty names"`
+	Offset int    `json:"offset" doc:"The first item with this letter"`
 }
 
 // Genre is a genre with its size.

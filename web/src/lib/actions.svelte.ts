@@ -1,0 +1,382 @@
+// Everything that people can do with zones and music. Each action asks what it must ask, shows
+// what went wrong, and offers Undo, so pages only call it:
+//
+//   actions.play({ kind: 'album', id: album.id, title: album.title });
+//
+// None of them throws. They return whether it was done.
+import { SvelteMap } from 'svelte/reactivity';
+import { api, call, withConflicts, type Conflict } from './api/client';
+import type {
+  Input,
+  Outcome,
+  PlayItem,
+  PlayMode,
+  QueueItem,
+  Resumable,
+  Stream,
+  Track,
+} from './api/types';
+import { chooser } from './chooser.svelte';
+import { house, titleOf } from './house.svelte';
+import { latest } from './latest';
+import { live } from './live.svelte';
+import { player } from './player.svelte';
+import { questions } from './questions.svelte';
+import { selection } from './selection.svelte';
+import { toasts } from './toasts.svelte';
+
+/** The server can undo for a little longer. */
+const undoMs = 30_000;
+
+/** Something to play, with the name that questions and messages use. */
+export interface Playable extends PlayItem {
+  title: string;
+}
+
+/** What a song belongs to on the page where someone taps it. The rest of it plays afterward. */
+export type Context = Pick<PlayItem, 'kind' | 'id'>;
+
+type Command = 'pause' | 'resume' | 'next' | 'previous' | 'seek' | 'jump';
+
+interface Told {
+  /** What happened, such as "Kitchen stopped". Empty to say nothing. */
+  text: string;
+  /** What Undo selects again. */
+  before?: string[];
+}
+
+class Actions {
+  /** What is about to play and where. Waking and linking receivers can take seconds. */
+  starting = $state.raw<{ title: string; zoneIds: string[] } | null>(null);
+
+  #undo: { toast: number } | null = null;
+  /** The answers to questions about queue changes, by stream. The server says when to ask again. */
+  #agreed = new Map<string, string>();
+  #favorites = new SvelteMap<string, boolean>();
+  #volume = latest();
+
+  constructor() {
+    // The lists that load now have the right marks.
+    live.onChanged(['favorites'], () => this.#favorites.clear());
+  }
+
+  /**
+   * Plays something in the selected zones, or asks where if none is selected. "next" and "end" add
+   * songs to the queue there.
+   */
+  async play({ title, ...item }: Playable, mode: PlayMode = 'replace'): Promise<boolean> {
+    const before = selection.ids;
+    const zoneIds = selection.musicIds.length ? selection.musicIds : await chooser.ask(title);
+    if (!zoneIds?.length) return false;
+    selection.set(zoneIds);
+    const starting = { title, zoneIds };
+    if (mode === 'replace') this.starting = starting;
+    const added = mode === 'next' ? `${title} plays next` : 'Added to queue';
+    try {
+      return await this.#act(
+        (ids, resolve) =>
+          call(api.POST('/api/v1/play', { body: { zoneIds: ids, item, mode, resolve } })),
+        zoneIds,
+        // Adding to a queue where nothing plays starts it, and only that can be undone.
+        (ids, outcome) => ({
+          text: mode === 'replace' || outcome.undoId ? isPlaying(title, ids) : added,
+          before,
+        }),
+      );
+    } finally {
+      if (this.starting === starting) this.starting = null;
+    }
+  }
+
+  /** Plays a song and then the rest of what it belongs to: its album, unless you say otherwise. */
+  playSong(track: Track, context?: Context): Promise<boolean> {
+    const from = context ?? (track.albumId ? { kind: 'album' as const, id: track.albumId } : null);
+    return from
+      ? this.play({ ...from, startTrackId: track.id, title: track.title })
+      : this.play({ kind: 'track', id: track.id, title: track.title });
+  }
+
+  /** Puts a song after the current one, or at the end of the queue. */
+  queueSong(track: Track, mode: 'next' | 'end'): Promise<boolean> {
+    return this.play({ kind: 'track', id: track.id, title: track.title }, mode);
+  }
+
+  /** Plays a stream in more zones. */
+  join(stream: Stream, zoneIds: string[]): Promise<boolean> {
+    const heard = selection.ids.filter((id) => stream.zoneIds.includes(id));
+    return this.#act(
+      (ids, resolve) =>
+        call(
+          api.POST('/api/v1/streams/{id}/zones', {
+            params: { path: { id: stream.id } },
+            body: { zoneIds: ids, resolve },
+          }),
+        ),
+      zoneIds,
+      (ids) => ({ text: isPlaying(titleOf(stream.now), [...heard, ...ids]) }),
+      (ids) => [...heard, ...ids],
+    );
+  }
+
+  /** Ends the music in zones, by default the selected ones. */
+  stop(zoneIds = selection.ids): Promise<boolean> {
+    return this.#act(
+      (ids, resolve) => call(api.POST('/api/v1/zones/stop', { body: { zoneIds: ids, resolve } })),
+      zoneIds,
+      (ids) => ({ text: `${house.title(ids)} stopped` }),
+      null,
+    );
+  }
+
+  /** Pauses if something plays in the selected zones, else resumes. */
+  toggle(): Promise<boolean> {
+    return this.control(player.playing ? 'pause' : 'resume');
+  }
+
+  next = (): Promise<boolean> => this.control('next');
+  previous = (): Promise<boolean> => this.control('previous');
+
+  seek(position: number): Promise<boolean> {
+    return this.control('seek', { position });
+  }
+
+  /** Plays another entry of the queue. */
+  jump(entry: QueueItem): Promise<boolean> {
+    return this.control('jump', { entryId: entry.id });
+  }
+
+  async control(
+    command: Command,
+    extra: { position?: number; entryId?: string } = {},
+  ): Promise<boolean> {
+    if (!selection.ids.length) return false;
+    return this.#act(
+      (ids, resolve) =>
+        call(api.POST('/api/v1/control', { body: { zoneIds: ids, command, ...extra, resolve } })),
+      selection.ids,
+      null,
+      null,
+    );
+  }
+
+  /** Goes on with music that gave way to something else, in the zones it had. */
+  resume(item: Resumable): Promise<boolean> {
+    return this.#act(
+      (ids, resolve) =>
+        call(
+          api.POST('/api/v1/resumable/{id}/resume', {
+            params: { path: { id: item.id } },
+            body: { zoneIds: ids, resolve },
+          }),
+        ),
+      house.sort(item.zoneIds),
+      (ids) => ({ text: isPlaying(titleOf(item.now), ids) }),
+      null,
+    );
+  }
+
+  dismissResumable(id: string): Promise<boolean> {
+    return this.#send(() =>
+      call(api.DELETE('/api/v1/resumable/{id}', { params: { path: { id } } })),
+    );
+  }
+
+  dismissNotice(id: string): Promise<boolean> {
+    return this.#send(() => call(api.DELETE('/api/v1/notices/{id}', { params: { path: { id } } })));
+  }
+
+  power(on: boolean, zoneIds = selection.ids): Promise<boolean> {
+    return this.#act(
+      (ids, resolve) =>
+        call(api.PUT('/api/v1/zones/power', { body: { zoneIds: ids, on, resolve } })),
+      zoneIds,
+      (ids) => ({ text: on ? '' : `${house.title(ids)} turned off` }),
+      null,
+    );
+  }
+
+  allOff(): Promise<boolean> {
+    return this.#act(
+      () => call(api.POST('/api/v1/zones/all-off')),
+      [],
+      () => ({ text: 'Everything turned off' }),
+      null,
+    );
+  }
+
+  /** Plays an input. Name its receiver if the zones belong to several. Asks where if necessary. */
+  async input(input: Input, receiverId?: string): Promise<boolean> {
+    const before = selection.ids;
+    const zoneIds = before.length ? before : await chooser.ask(input.name);
+    if (!zoneIds?.length) return false;
+    selection.set(zoneIds);
+    const own = zoneIds.some((id) => house.zone(id)?.receiverId === receiverId);
+    return this.#act(
+      (ids, resolve) =>
+        call(
+          api.PUT('/api/v1/zones/input', {
+            body: { zoneIds: ids, input: input.id, receiverId: own ? receiverId : undefined, resolve },
+          }),
+        ),
+      zoneIds,
+      (ids) => ({ text: isPlaying(input.name, ids), before }),
+    );
+  }
+
+  /** Call it for every step of a slider. For several zones, it keeps the balance between them. */
+  volume(zoneIds: string[], volume: number): void {
+    this.#volume(zoneIds.join(), () =>
+      this.#send(() => call(api.PUT('/api/v1/zones/volume', { body: { zoneIds, volume } }))),
+    );
+  }
+
+  mute(muted: boolean, zoneIds: string[]): Promise<boolean> {
+    return this.#send(() => call(api.PUT('/api/v1/zones/mute', { body: { zoneIds, muted } })));
+  }
+
+  /** Turns the selected zones off after a while. 0 ends the timer. */
+  sleep(minutes: number, zoneIds = selection.ids): Promise<boolean> {
+    return this.#send(() => call(api.PUT('/api/v1/zones/sleep', { body: { zoneIds, minutes } })));
+  }
+
+  /** Sets shuffle or repeat. */
+  order(stream: Stream, order: { shuffle?: boolean; repeat?: 'off' | 'all' | 'one' }) {
+    return this.#edit(stream, (body, path) =>
+      call(api.PATCH('/api/v1/streams/{id}/queue', { params: { path }, body: { ...body, ...order } })),
+    );
+  }
+
+  /** Moves a queue entry before another one, or to the end. */
+  moveInQueue(stream: Stream, entryId: string, before?: string): Promise<boolean> {
+    return this.#edit(stream, (body, path) =>
+      call(
+        api.POST('/api/v1/streams/{id}/queue/move', {
+          params: { path },
+          body: { ...body, entryId, before },
+        }),
+      ),
+    );
+  }
+
+  removeFromQueue(stream: Stream, entryIds: string[]): Promise<boolean> {
+    return this.#edit(stream, (body, path) =>
+      call(
+        api.POST('/api/v1/streams/{id}/queue/remove', {
+          params: { path },
+          body: { ...body, entryIds },
+        }),
+      ),
+    );
+  }
+
+  /** Removes everything but the current song. */
+  clearQueue(stream: Stream): Promise<boolean> {
+    return this.#edit(stream, (body, path) =>
+      call(api.POST('/api/v1/streams/{id}/queue/clear', { params: { path }, body })),
+    );
+  }
+
+  /** Whether a song is a favorite, also right after a tap while the page still has the old list. */
+  isFavorite(track: Track): boolean {
+    return this.#favorites.get(track.id) ?? track.favorite;
+  }
+
+  async favorite(track: Track, on: boolean): Promise<boolean> {
+    this.#favorites.set(track.id, on);
+    const params = { path: { id: track.id } };
+    const path = '/api/v1/library/tracks/{id}/favorite';
+    const done = await this.#send(() =>
+      call(on ? api.PUT(path, { params }) : api.DELETE(path, { params })),
+    );
+    if (!done) this.#favorites.delete(track.id);
+    return done;
+  }
+
+  /** Sends a change of the queue for the selected zones that hear it. */
+  async #edit(
+    stream: Stream,
+    send: (body: { zoneIds: string[]; resolve?: string }, path: { id: string }) => Promise<unknown>,
+  ): Promise<boolean> {
+    const zoneIds = selection.ids.filter((id) => stream.zoneIds.includes(id));
+    if (!zoneIds.length) return false;
+    const { id } = stream;
+    return this.#send(async () => {
+      const { done } = await withConflicts((resolve) => {
+        if (resolve) this.#agreed.set(id, resolve);
+        return send({ zoneIds, resolve: this.#agreed.get(id) }, { id });
+      }, questions.ask);
+      return done;
+    });
+  }
+
+  /** Sends something that changes what zones hear, then tells how it went. */
+  async #act(
+    send: (zoneIds: string[], resolve?: string) => Promise<Outcome>,
+    zoneIds: string[],
+    tell: ((zoneIds: string[], outcome: Outcome) => Told) | null,
+    /** The selection afterward. If a question adds or leaves out zones, it follows. */
+    select: ((zoneIds: string[]) => string[]) | null = (ids) => ids,
+  ): Promise<boolean> {
+    let zones = zoneIds;
+    const ask = async (conflict: Conflict) => {
+      const choice = await questions.ask(conflict);
+      zones = conflict.options.find((option) => option.id === choice)?.zoneIds ?? zones;
+      return choice;
+    };
+    const selected = selection.ids;
+    return this.#send(async () => {
+      const result = await withConflicts((resolve) => send(zoneIds, resolve), ask);
+      if (!result.done || result.value.superseded) return false;
+      const outcome = result.value;
+      const failed = new Set(outcome.failed.map((zone) => zone.zoneId));
+      const done = house.sort(zones).filter((id) => !failed.has(id));
+      // Unless the person has gone on to other zones meanwhile.
+      if (select && selection.is(selected)) selection.set(select(house.sort(zones)));
+      if (outcome.failed.length) {
+        toasts.error(outcome.failed.map((zone) => zone.text).join(' '));
+      }
+      if (outcome.late.length) toasts.show(`Still connecting: ${house.names(outcome.late)}`);
+      const told = tell?.(done, outcome);
+      if (told?.text && (done.length || !zoneIds.length)) this.#tell(told, outcome.undoId);
+      return true;
+    });
+  }
+
+  #tell({ text, before }: Told, undoId?: string): void {
+    // The server undoes one thing after another only as long as nobody changed the zones since.
+    if (this.#undo) toasts.dismiss(this.#undo.toast);
+    this.#undo = null;
+    if (!undoId) {
+      toasts.show(text);
+      return;
+    }
+    const after = selection.ids;
+    const run = () => {
+      void this.#act(
+        () => call(api.POST('/api/v1/undo/{id}', { params: { path: { id: undoId } } })),
+        [],
+        null,
+        null,
+      ).then((done) => {
+        if (done && before && selection.is(after)) selection.set(before);
+      });
+    };
+    this.#undo = { toast: toasts.show(text, { action: { label: 'Undo', run }, ms: undoMs }) };
+  }
+
+  /** Runs a request and shows why it failed. A request that returns false wasn't done. */
+  async #send(request: () => Promise<unknown>): Promise<boolean> {
+    try {
+      return (await request()) !== false;
+    } catch (error) {
+      toasts.error(error);
+      return false;
+    }
+  }
+}
+
+function isPlaying(title: string, zoneIds: string[]): string {
+  return `${title} is playing in ${house.title(zoneIds)}`;
+}
+
+export const actions = new Actions();

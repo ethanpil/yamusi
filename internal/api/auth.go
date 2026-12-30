@@ -158,7 +158,9 @@ func (a *auth) protect(next http.Handler) http.Handler {
 		var err error
 		c.access, login, err = a.check(r.Context(), c.credentials)
 		if err != nil {
-			logFrom(r.Context()).Error("can't check the login", "error", err)
+			if r.Context().Err() == nil { // Otherwise, the client left, which is no problem.
+				logFrom(r.Context()).Error("can't check the login", "error", err)
+			}
 			writeProblem(w, http.StatusInternalServerError, internalProblem)
 			return
 		}

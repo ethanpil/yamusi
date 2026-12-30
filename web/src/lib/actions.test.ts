@@ -1,0 +1,177 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { fakeServer, json } from '../test/fakes';
+import { household, stream } from '../test/house';
+import { actions } from './actions.svelte';
+import { chooser } from './chooser.svelte';
+import { house } from './house.svelte';
+import { questions } from './questions.svelte';
+import { selection } from './selection.svelte';
+import { toasts } from './toasts.svelte';
+
+const album = { kind: 'album', id: '5', title: 'Paper Moons' } as const;
+const done = (more = {}) => json(200, { failed: [], late: [], ...more });
+const conflict = json.bind(null, 409, {
+  kind: 'shared',
+  title: 'Change more zones?',
+  body: 'This also affects Living room.',
+  options: [
+    { id: 'add:a.main', label: 'Play there too', zoneIds: ['a.main', 'a.zone2'] },
+    { id: 'stop:a.main', label: 'Stop that zone', zoneIds: ['a.zone2'] },
+  ],
+});
+const texts = () => toasts.items.map((toast) => toast.text);
+
+beforeEach(() => {
+  house.update(household());
+  selection.clear();
+  toasts.items = [];
+});
+
+describe('play', () => {
+  it('plays in the selected zones, and undoes it', async () => {
+    const undo = vi.fn(() => done());
+    const play = vi.fn((_body: unknown) => done({ undoId: 'u1' }));
+    fakeServer({ 'POST /api/v1/play': play, 'POST /api/v1/undo/u1': undo });
+    selection.pick(['a.main', 'a.zone2']);
+    expect(await actions.play(album)).toBe(true);
+    expect(play.mock.calls[0]?.[0]).toEqual({
+      zoneIds: ['a.main', 'a.zone2'],
+      item: { kind: 'album', id: '5' },
+      mode: 'replace',
+    });
+    expect(texts()).toEqual(['Paper Moons is playing in Cooking']);
+    toasts.items[0]?.action?.run();
+    await vi.waitFor(() => expect(undo).toHaveBeenCalled());
+  });
+
+  it('asks where to play if nothing is selected, and Undo clears the selection again', async () => {
+    fakeServer({
+      'POST /api/v1/play': () => done({ undoId: 'u1' }),
+      'POST /api/v1/undo/u1': () => done(),
+    });
+    const played = actions.play(album);
+    expect(chooser.title).toBe('Paper Moons');
+    chooser.answer(['b.main']);
+    expect(await played).toBe(true);
+    expect(selection.ids).toEqual(['b.main']);
+    toasts.items[0]?.action?.run();
+    await vi.waitFor(() => expect(selection.ids).toEqual([]));
+  });
+
+  it('does nothing if the person cancels', async () => {
+    const fetch = fakeServer({});
+    const played = actions.play(album);
+    chooser.answer(null);
+    expect(await played).toBe(false);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(texts()).toEqual([]);
+  });
+
+  it('asks where when only a zone without music is selected', () => {
+    selection.pick(['a.zone4']);
+    void actions.play(album);
+    expect(chooser.title).toBe('Paper Moons');
+    chooser.answer(null);
+  });
+
+  it('asks about other zones, and selects what was chosen', async () => {
+    const play = vi.fn((body: unknown) => ((body as { resolve?: string }).resolve ? done() : conflict()));
+    fakeServer({ 'POST /api/v1/play': play });
+    selection.pick(['a.zone2']);
+    const played = actions.play(album);
+    await vi.waitFor(() => expect(questions.current?.title).toBe('Change more zones?'));
+    expect(actions.starting?.title).toBe('Paper Moons');
+    questions.answer('add:a.main');
+    expect(await played).toBe(true);
+    expect(play.mock.lastCall?.[0]).toMatchObject({ zoneIds: ['a.zone2'], resolve: 'add:a.main' });
+    expect(selection.title).toBe('Cooking');
+    expect(texts()).toEqual(['Paper Moons is playing in Cooking']);
+    expect(actions.starting).toBeNull();
+  });
+
+  it('leaves the selection alone if the person went on to another zone', async () => {
+    let answer: ((response: Response) => void) | undefined;
+    fakeServer({ 'POST /api/v1/play': () => new Promise((r) => (answer = r)) as never });
+    selection.pick(['a.zone2']);
+    const played = actions.play(album);
+    selection.pick(['b.main']);
+    await vi.waitFor(() => expect(answer).toBeDefined());
+    answer?.(done());
+    await played;
+    expect(selection.ids).toEqual(['b.main']);
+  });
+
+  it('says which zones failed or are late, and names the others', async () => {
+    fakeServer({
+      'POST /api/v1/play': () =>
+        done({ failed: [{ zoneId: 'b.main', text: "Den doesn't answer." }], late: ['a.main'] }),
+    });
+    selection.set(['a.main', 'b.main']);
+    await actions.play(album);
+    expect(texts()).toEqual([
+      "Den doesn't answer.",
+      'Still connecting: Living room',
+      'Paper Moons is playing in Living room',
+    ]);
+  });
+
+  it('says nothing if a newer request took over', async () => {
+    fakeServer({ 'POST /api/v1/play': () => done({ superseded: true }) });
+    selection.pick(['a.main']);
+    expect(await actions.play(album)).toBe(false);
+    expect(texts()).toEqual([]);
+  });
+
+  it('shows why it failed', async () => {
+    fakeServer({ 'POST /api/v1/play': () => json(422, { detail: 'There are no songs here.' }) });
+    selection.pick(['a.main']);
+    expect(await actions.play(album)).toBe(false);
+    expect(texts()).toEqual(['There are no songs here.']);
+  });
+
+  it('tells adding to a queue from starting an empty one', async () => {
+    let undoId: string | undefined;
+    fakeServer({ 'POST /api/v1/play': () => done({ undoId }) });
+    selection.pick(['a.main']);
+    await actions.play(album, 'next');
+    undoId = 'u';
+    await actions.play(album, 'end');
+    expect(texts()).toEqual(['Paper Moons plays next', 'Paper Moons is playing in Living room']);
+  });
+});
+
+describe('queue changes', () => {
+  it('asks once, then sends the answer along', async () => {
+    const patch = vi.fn((body: unknown) =>
+      (body as { resolve?: string }).resolve ? new Response(null, { status: 204 }) : conflict(),
+    );
+    fakeServer({ 'PATCH /api/v1/streams/s9/queue': patch });
+    selection.pick(['a.main']);
+    const music = stream('s9', ['a.main', 'a.zone2']);
+    const first = actions.order(music, { shuffle: true });
+    await vi.waitFor(() => expect(questions.current).not.toBeNull());
+    questions.answer('add:a.main');
+    expect(await first).toBe(true);
+    expect(await actions.order(music, { repeat: 'all' })).toBe(true);
+    expect(patch).toHaveBeenCalledTimes(3);
+    expect(patch.mock.lastCall?.[0]).toEqual({
+      zoneIds: ['a.main'],
+      repeat: 'all',
+      resolve: 'add:a.main',
+    });
+  });
+});
+
+describe('volume', () => {
+  it('sends the newest value, and skips those in between', async () => {
+    const seen: number[] = [];
+    fakeServer({
+      'PUT /api/v1/zones/volume': (body) => {
+        seen.push((body as { volume: number }).volume);
+        return new Response(null, { status: 204 });
+      },
+    });
+    for (let volume = 1; volume <= 20; volume++) actions.volume(['a.main'], volume);
+    await vi.waitFor(() => expect(seen).toEqual([1, 20]));
+  });
+});

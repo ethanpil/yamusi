@@ -10,6 +10,7 @@ Self-hosted MusicCast server and controller. Go server with an embedded Svelte a
 ## Working on the code
 
 - `make web build test lint` must pass before a commit. `make web` first: `build` embeds it.
+- `make e2e` after changes to the web app or to actions. It uses the built `bin/yamusi`.
 - `make openapi` after changing routes. A test fails when `api/openapi.json` is stale.
 - Never commit real device IDs, serial numbers, or UUIDs. The repository is public.
 - Changelog entries are short, in keepachangelog format.
@@ -66,3 +67,21 @@ Self-hosted MusicCast server and controller. Go server with an embedded Svelte a
 - **Mark missing files before saving found ones** in a scan, or moved songs get new IDs.
 - **A sleep timer stays saved until its zone is off**, and yamusi tries again for half an hour. So whatever wakes
   a zone for a person must end a timer whose time was up (`stayAwake`), or the zone goes off again.
+- **Tokens must be declared again where `color-scheme` changes.** The build turns `light-dark()` into
+  variables that are worked out where they are declared, so `color-scheme: light` alone does nothing.
+  Use the `.light` class. `npm run dev` doesn't show the problem.
+- **`position: fixed` fails inside long lists**, because `VirtualList` moves its rows with `transform`.
+  Use the top layer (`popover` or `dialog`), as `Menu` does.
+- **The playlists `favorites` and `songs` are built into `store.TrackIDs`.** A resolver for people's own
+  playlists must pass these two on.
+- **Messages need a `ToastList` in every modal that stays open**, because a modal makes the rest of the
+  page unreachable.
+- **A new state arrives for every change in the house.** An `$effect` that reads `stream.queue.version` directly
+  runs each time. Put the value in a `$derived` first, or a volume change ends someone's drag.
+- **Zone rows keep their height when the song changes**, because the list must never move under a finger. So
+  what a zone plays is always one line.
+- **Volume sliders wait for a sideways movement on touch screens.** They jump to the finger at once, so
+  scrolling the zones would change the volume. See `Slider`.
+- **Selecting a zone moves the rows below**, because of its volume slider. `steady` and `.arriving` drop the
+  second tap of a double tap, or it would hit another zone, a volume, or an answer in a dialog.
+- **Playwright isn't an npm dependency**, because it downloads browsers. `make e2e` uses an installed one.

@@ -52,6 +52,26 @@ describe('Shell', () => {
     expect(screen.getByRole('link', { name: 'Radio' })).not.toHaveAttribute('aria-current');
   });
 
+  it('keeps some pages in a menu on a phone', async () => {
+    viewport.width = 390;
+    const nav = [
+      { label: 'Library', href: '/library' },
+      { label: 'Settings', href: '/settings', more: true },
+    ];
+    const { unmount } = render(Shell, {
+      nav,
+      path: '/library',
+      connection: 'open',
+      toasts: new Toasts(),
+      children: html('<h1>Page</h1>'),
+    });
+    expect(screen.queryByText('Settings')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'More pages' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Settings' }));
+    expect(location.pathname).toBe('/settings');
+    unmount();
+  });
+
   it('moves to the top of a new page', async () => {
     const { rerender } = show();
     const main = screen.getByRole('main');

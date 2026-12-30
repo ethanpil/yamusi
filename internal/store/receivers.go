@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"fmt"
@@ -11,7 +12,7 @@ import (
 // Receiver is what yamusi remembers about a receiver. The live state is in model.Receiver.
 type Receiver struct {
 	ID string
-	// Name is the name people chose. When it is empty, show the model.
+	// Name is the name people chose, or one with a number. When it is empty, show the model.
 	Name     string
 	Icon     string
 	Model    string
@@ -82,17 +83,24 @@ type ZoneReport struct {
 // SaveReport remembers a receiver, or updates what is known about it. It never touches what
 // people chose. A zone that is missing from the report is kept, so that one odd answer can't
 // erase its settings and group memberships. An empty Features keeps the previous report.
+//
+// A new receiver of a model that is there already gets a number, such as "RX-S602 2". Otherwise nobody
+// could tell them or their zones apart.
 func (s *Store) SaveReport(ctx context.Context, r ReceiverReport) error {
 	if r.ID == "" || r.Host == "" {
 		return fmt.Errorf("%w: the receiver's answer was incomplete. Try again", ErrInvalid)
 	}
 	err := s.write(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `
-			INSERT INTO receivers (id, model, host, firmware, features, added_at) VALUES (?, ?, ?, ?, ?, ?)
+		name, err := freeName(ctx, tx, r.ID, r.Model)
+		if err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `
+			INSERT INTO receivers (id, name, model, host, firmware, features, added_at) VALUES (?, ?, ?, ?, ?, ?, ?)
 			ON CONFLICT (id) DO UPDATE SET
 				model = excluded.model, host = excluded.host, firmware = excluded.firmware,
 				features = CASE excluded.features WHEN '' THEN features ELSE excluded.features END`,
-			r.ID, r.Model, r.Host, r.Firmware, r.Features, s.now().UnixMilli())
+			r.ID, name, r.Model, r.Host, r.Firmware, r.Features, s.now().UnixMilli())
 		if err != nil {
 			return err
 		}
@@ -111,6 +119,22 @@ func (s *Store) SaveReport(ctx context.Context, r ReceiverReport) error {
 		return fmt.Errorf("save receiver %s: %w", r.ID, err)
 	}
 	return nil
+}
+
+// freeName returns a name for a new receiver, or "" if its model name is free.
+func freeName(ctx context.Context, tx *sql.Tx, id, model string) (string, error) {
+	name := ""
+	for number := 2; ; number++ {
+		var taken bool
+		err := tx.QueryRowContext(ctx, `
+			SELECT EXISTS (SELECT 1 FROM receivers
+				WHERE id <> ? AND CASE name WHEN '' THEN model ELSE name END = ? COLLATE NOCASE)`,
+			id, cmp.Or(name, model)).Scan(&taken)
+		if err != nil || !taken {
+			return name, err
+		}
+		name = fmt.Sprintf("%s %d", model, number)
+	}
 }
 
 // ZoneID returns the ID of a receiver's zone.

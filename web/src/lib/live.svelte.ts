@@ -28,6 +28,8 @@ export class Live {
   /** Not reactive like status, so an effect can call start without depending on it. */
   #running = false;
   #hiddenAt = 0;
+  #openedBefore = false;
+  #missed = new Set<() => void>();
 
   /** onFailure runs after each failed connection. EventSource can't tell why, such as a 401. */
   constructor(url: string, onFailure: () => void) {
@@ -45,6 +47,23 @@ export class Live {
     }
     handlers.add(handler as Handler);
     return () => handlers.delete(handler as Handler);
+  }
+
+  /**
+   * Runs the handler when the server says that one of these topics changed. It also runs after the
+   * connection was gone for a while, because the server doesn't repeat what happened meanwhile.
+   */
+  onChanged(topics: string[], handler: () => void): () => void {
+    const off = this.on<{ topic: string }>('changed', ({ topic }) => {
+      if (topics.includes(topic)) handler();
+    });
+    // Its own function, so that the same handler can be added twice.
+    const missed = () => handler();
+    this.#missed.add(missed);
+    return () => {
+      off();
+      this.#missed.delete(missed);
+    };
   }
 
   start(): void {
@@ -75,6 +94,8 @@ export class Live {
     source.onopen = () => {
       this.#failures = 0;
       this.status = 'open';
+      if (this.#openedBefore) for (const handler of this.#missed) handler();
+      this.#openedBefore = true;
     };
     source.onerror = () => this.#fail();
     for (const event of this.#handlers.keys()) source.addEventListener(event, this.#dispatch);

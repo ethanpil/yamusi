@@ -637,6 +637,40 @@
         ],
         "type": "object"
       },
+      "Letter": {
+        "additionalProperties": false,
+        "properties": {
+          "letter": {
+            "description": "A to Z, # for numbers and symbols, or … for other scripts and empty names",
+            "type": "string"
+          },
+          "offset": {
+            "description": "The first item with this letter",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "letter",
+          "offset"
+        ],
+        "type": "object"
+      },
+      "LetterList": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Letter"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
       "LoginInput": {
         "additionalProperties": false,
         "properties": {
@@ -1803,6 +1837,10 @@
           },
           "favorite": {
             "type": "boolean"
+          },
+          "folderId": {
+            "description": "The folder with its file",
+            "type": "string"
           },
           "format": {
             "description": "Lowercase codec name, such as flac or mp3",
@@ -3481,6 +3519,69 @@
           }
         },
         "summary": "List a genre's songs in play order",
+        "tags": [
+          "Library"
+        ]
+      }
+    },
+    "/api/v1/library/letters": {
+      "get": {
+        "operationId": "list-letters",
+        "parameters": [
+          {
+            "explode": false,
+            "in": "query",
+            "name": "list",
+            "required": true,
+            "schema": {
+              "enum": [
+                "artists",
+                "albums",
+                "tracks"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "The order of the list. Artists have only title, and albums title and artist",
+            "explode": false,
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "default": "title",
+              "description": "The order of the list. Artists have only title, and albums title and artist",
+              "enum": [
+                "title",
+                "artist",
+                "album"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LetterList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List where each first letter begins in a sorted list",
         "tags": [
           "Library"
         ]

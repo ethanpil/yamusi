@@ -17,6 +17,16 @@ describe('Questions', () => {
     expect(questions.current).toBeNull();
     await expect(Promise.all([first, second])).resolves.toEqual(['yes', null]);
   });
+
+  it('asks the same question once, for the newest request', async () => {
+    const questions = new Questions();
+    const first = questions.ask(question('first'));
+    const again = questions.ask(question('first'));
+    expect(await first).toBeNull();
+    questions.answer('yes');
+    expect(await again).toBe('yes');
+    expect(questions.current).toBeNull();
+  });
 });
 
 describe('Toasts', () => {
