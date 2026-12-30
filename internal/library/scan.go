@@ -133,6 +133,13 @@ func (s *Service) look(ctx context.Context, folder model.MusicFolder, want folde
 	if s.watch != nil {
 		s.watch.follow(folder.ID, folder.Path)
 		w.before = s.watch.add
+		if s.watch.lost(folder.Path, root) {
+			// Without the disk, the directories that changed last would look deleted.
+			want = folderRequest{whole: true}
+		}
+		if want.whole {
+			s.watch.renew(folder.Path, root)
+		}
 	}
 	known, gone, err := s.walkFolder(ctx, w, folder, want)
 	if err != nil {
@@ -147,6 +154,7 @@ func (s *Service) look(ctx context.Context, folder model.MusicFolder, want folde
 	if err := s.markBack(ctx, folder); err != nil {
 		return plan{}, err
 	}
+	folder.Available = true // For markAway, if the folder is lost again while songs are read.
 	s.logUnreadable(folder, w)
 
 	files, returned := s.compare(folder, want, w.files, known)
@@ -243,7 +251,8 @@ func emptied(w *walk, known map[string]store.KnownFile) bool {
 // compare returns the files to read, and the track IDs of missing songs that are back unchanged.
 func (s *Service) compare(folder model.MusicFolder, want folderRequest, found []foundFile, known map[string]store.KnownFile) (files []store.AudioFile, returned []string) {
 	rejects := s.rejects[folder.ID]
-	kept := map[string]stamp{}
+	kept := map[string]reject{}
+	now := s.now()
 	seen := make(map[string]bool, len(found))
 	for _, f := range found {
 		if seen[f.path] {
@@ -252,7 +261,9 @@ func (s *Service) compare(folder model.MusicFolder, want folderRequest, found []
 		seen[f.path] = true
 		if rejected, ok := rejects[f.path]; ok && rejected.equal(f.stamp) {
 			kept[f.path] = rejected
-			continue
+			if rejected.skip(now) {
+				continue
+			}
 		}
 		have, ok := known[f.path]
 		if !ok || !f.equal(stamp{have.Size, have.ModTime}) {
@@ -284,10 +295,12 @@ func (s *Service) readPlan(ctx context.Context, p plan) error {
 		if ctx.Err() != nil {
 			return context.Cause(ctx)
 		}
-		if failed {
+		if len(failed) > 0 {
+			// First, because a share that is gone says nothing about its files.
 			if err := s.stillThere(ctx, p); err != nil {
 				return err
 			}
+			s.judge(p.folder.ID, failed)
 		}
 		if importing {
 			s.dateByFile(songs)
@@ -325,9 +338,14 @@ func batchEnd(files []store.AudioFile) int {
 	return n
 }
 
-// readBatch returns the files that could be read, with their tags. It reports whether one of the
-// others couldn't even be opened.
-func (s *Service) readBatch(ctx context.Context, folder model.MusicFolder, files []store.AudioFile) (songs []store.AudioFile, failed bool) {
+// failure is a file that couldn't be read.
+type failure struct {
+	file store.AudioFile
+	err  error
+}
+
+// readBatch returns the files that could be read, with their tags, and the others.
+func (s *Service) readBatch(ctx context.Context, folder model.MusicFolder, files []store.AudioFile) (songs []store.AudioFile, failed []failure) {
 	errs := make([]error, len(files))
 	next := make(chan int)
 	var readers sync.WaitGroup
@@ -349,22 +367,17 @@ func (s *Service) readBatch(ctx context.Context, folder model.MusicFolder, files
 	readers.Wait()
 
 	for i, err := range errs {
-		switch {
-		case err == nil:
+		if err == nil {
 			songs = append(songs, files[i])
-		case errors.Is(err, tags.ErrUnreadable):
-			s.reject(folder.ID, files[i])
-			s.log.Debug("skipped a damaged song", "error", err)
-		default:
-			failed = true
-			s.log.Debug("couldn't open a song", "error", err)
+		} else {
+			failed = append(failed, failure{files[i], err})
 		}
 	}
 	return songs, failed
 }
 
 func (s *Service) readFile(ctx context.Context, folder model.MusicFolder, f *store.AudioFile) error {
-	info, err := s.reader.Read(ctx, filepath.Join(folder.Path, filepath.FromSlash(f.Path)))
+	info, err := s.readTags(ctx, filepath.Join(folder.Path, filepath.FromSlash(f.Path)))
 	if err != nil {
 		return err
 	}
@@ -377,11 +390,65 @@ func (s *Service) readFile(ctx context.Context, folder model.MusicFolder, f *sto
 	return nil
 }
 
-func (s *Service) reject(folderID string, f store.AudioFile) {
+const (
+	// promptTries is how often a file that takes too long is read in the very next scan. Usually the
+	// disk or share was only busy.
+	promptTries = 3
+	// firstPause is how long the file is left alone after that. It doubles each time up to
+	// maxPause, so that files that never end don't hold up every scan.
+	firstPause = 24 * time.Hour
+	maxPause   = 30 * 24 * time.Hour
+)
+
+// reject is a file that couldn't be read. It is tried again when it changes.
+type reject struct {
+	stamp
+	// timeouts is how often reading took too long. It is 0 for a damaged file.
+	timeouts int
+	// retry is when a file that took too long gets another chance without a change.
+	retry time.Time
+}
+
+func (r reject) skip(now time.Time) bool { return r.timeouts == 0 || now.Before(r.retry) }
+
+// judge decides when to read files again that couldn't be read. What it doesn't remember is read in
+// the next scan.
+func (s *Service) judge(folderID string, failed []failure) {
 	if s.rejects[folderID] == nil {
-		s.rejects[folderID] = map[string]stamp{}
+		s.rejects[folderID] = map[string]reject{}
 	}
-	s.rejects[folderID][f.Path] = stamp{f.Size, f.ModTime}
+	rejects := s.rejects[folderID]
+	for _, f := range failed {
+		is := stamp{f.file.Size, f.file.ModTime}
+		switch {
+		case errors.Is(f.err, tags.ErrUnreadable):
+			rejects[f.file.Path] = reject{stamp: is}
+			s.log.Debug("skipped a damaged song", "error", f.err)
+		case errors.Is(f.err, deadline.ErrExceeded):
+			before := rejects[f.file.Path]
+			if !before.equal(is) {
+				before = reject{}
+			}
+			rejects[f.file.Path] = reject{is, before.timeouts + 1, s.now().Add(pause(before.timeouts + 1))}
+			s.log.Debug("gave up on a song that takes too long", "error", f.err)
+		default:
+			s.log.Debug("couldn't open a song", "error", f.err)
+		}
+	}
+}
+
+// pause returns how long to leave a file alone after reading it took too long so many times.
+func pause(timeouts int) time.Duration {
+	if timeouts < promptTries {
+		return 0
+	}
+	wait := firstPause
+	for range timeouts - promptTries {
+		if wait *= 2; wait >= maxPause {
+			return maxPause
+		}
+	}
+	return wait
 }
 
 // dateByFile makes the first import count the files' own dates as when they were added. Otherwise

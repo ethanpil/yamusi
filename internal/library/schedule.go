@@ -90,7 +90,8 @@ func (s *Service) logUnlessDone(ctx context.Context, msg string, err error) {
 }
 
 // scanWatchable requests a scan of every local folder at the start. It sets up the watches, and
-// finds what changed while yamusi was off.
+// finds what changed while yamusi was off. Folders that can't be reached are scanned too, so that
+// they are marked as away and noticed when they are back.
 func (s *Service) scanWatchable(ctx context.Context) {
 	folders, err := s.presentFolders(ctx)
 	if err != nil {

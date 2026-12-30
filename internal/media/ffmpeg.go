@@ -6,12 +6,13 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"os"
 	"os/exec"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/ethanpil/yamusi/internal/command"
 )
 
 // ffmpeg runs the external program. Every process is killed when its context ends.
@@ -33,8 +34,7 @@ var commonArgs = []string{"-hide_banner", "-nostdin", "-loglevel", "error"}
 
 // command prepares a process. The returned function waits for it and explains a failure.
 func (f *ffmpeg) command(ctx context.Context, args []string) (*exec.Cmd, func() error) {
-	cmd := exec.CommandContext(ctx, f.program, append(commonArgs[:len(commonArgs):len(commonArgs)], args...)...)
-	cmd.Env = cleanEnvironment(os.Environ())
+	cmd := command.New(ctx, f.program, append(commonArgs[:len(commonArgs):len(commonArgs)], args...)...)
 	cmd.WaitDelay = exitDelay
 	messages := &tail{limit: stderrLimit}
 	cmd.Stderr = messages
@@ -70,26 +70,11 @@ func (f *ffmpeg) hlsArgs(ctx context.Context) []string {
 	// protects against playlists that lead to private things, which the proxy does too. Older versions
 	// refuse the option instead.
 	const option = "extension_picky"
-	help, err := exec.CommandContext(ctx, f.program, "-hide_banner", "-h", "demuxer=hls").Output()
+	help, err := command.New(ctx, f.program, "-hide_banner", "-h", "demuxer=hls").Output()
 	if err == nil && strings.Contains(string(help), option) {
 		args = append(args, "-"+option, "0")
 	}
 	return args
-}
-
-// cleanEnvironment removes yamusi's own variables, which can hold the password, and the proxy
-// variables, which would send FFmpeg somewhere else than the rest of the program.
-func cleanEnvironment(all []string) []string {
-	var out []string
-	for _, variable := range all {
-		name, _, _ := strings.Cut(variable, "=")
-		name = strings.ToUpper(name)
-		if strings.HasPrefix(name, "YAMUSI_") || strings.HasSuffix(name, "_PROXY") {
-			continue
-		}
-		out = append(out, variable)
-	}
-	return out
 }
 
 // tail keeps the end of what is written to it.

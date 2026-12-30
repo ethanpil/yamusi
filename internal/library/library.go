@@ -21,7 +21,7 @@ import (
 )
 
 const (
-	// tick is how often the schedule and disconnected folders are checked. The schedule compares
+	// tick is how often the schedule and the music folders are checked. The schedule compares
 	// clock times each time, so it copes with changed settings, a changed clock, and a computer
 	// that slept.
 	tick = time.Minute
@@ -81,7 +81,6 @@ type Options struct {
 // scan, and a folder can't be scanned while it is being removed.
 type Service struct {
 	store      *store.Store
-	reader     *tags.Reader
 	log        *slog.Logger
 	dataDir    string
 	onProgress func(model.ScanProgress)
@@ -90,7 +89,9 @@ type Service struct {
 	now        func() time.Time
 	// listDir reads a directory. Tests replace it, to fail like a broken share.
 	listDir func(path string) ([]item, error)
-	watch   *watcher
+	// readTags reads a song. Tests replace it for the same reason.
+	readTags func(ctx context.Context, path string) (tags.Info, error)
+	watch    *watcher
 
 	tick            time.Duration
 	quiet, maxQuiet time.Duration
@@ -106,16 +107,17 @@ type Service struct {
 	progress model.ScanProgress
 	// away explains which music folders can't be read. It is the only record of the reason.
 	away map[string]awayFolder
-	// checking are the folders that checkAway waits for.
+	// checking are the folders that checkFolders waits for.
 	checking map[string]bool
 
 	// Only Run uses the fields below.
 	// tried is when the last complete scan began, whether it worked or not.
 	tried time.Time
-	// rejects are the files that can't be read, by music folder and path, so that they aren't
-	// opened again until they change.
-	rejects     map[string]map[string]stamp
+	// rejects are the files that can't be read, by music folder and path.
+	rejects     map[string]map[string]reject
 	lastChanged time.Time
+	// removalFailed is true if the last try to finish a removal failed, which is logged once.
+	removalFailed bool
 	// retagged is true if the current scan read songs that the library knew. Their pictures may be
 	// new, which clients are told once at the end, because they then load all pictures again.
 	retagged bool
@@ -130,14 +132,14 @@ type job struct {
 // New returns a service, after adding the configured music folders if this is the first start.
 func New(ctx context.Context, opts Options) (*Service, error) {
 	s := &Service{
-		store: opts.Store, reader: opts.Reader, log: opts.Log, dataDir: opts.DataDir,
+		store: opts.Store, log: opts.Log, dataDir: opts.DataDir,
 		onProgress: opts.OnProgress, onChanged: opts.OnChanged, onPictures: opts.OnPictures, now: opts.Now,
-		listDir: listDir,
-		tick:    tick, quiet: quiet, maxQuiet: maxQuiet,
+		listDir: listDir, readTags: opts.Reader.Read,
+		tick: tick, quiet: quiet, maxQuiet: maxQuiet,
 		wake:     make(chan struct{}, 1),
 		away:     map[string]awayFolder{},
 		checking: map[string]bool{},
-		rejects:  map[string]map[string]stamp{},
+		rejects:  map[string]map[string]reject{},
 	}
 	if s.log == nil {
 		s.log = slog.Default()
@@ -185,8 +187,9 @@ func (s *Service) Run(ctx context.Context) {
 		case <-ctx.Done():
 		case <-s.wake:
 		case <-ticks.C:
+			s.finishRemovals(ctx)
 			s.checkSchedule(ctx)
-			s.checkAway(ctx)
+			s.checkFolders(ctx)
 		}
 	}
 }

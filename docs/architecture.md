@@ -24,6 +24,7 @@ web (Svelte) ── HTTP/JSON + SSE ──► internal/api ──► internal/pl
 | `internal/player` | Streams, queues, advancing, resume, giving way to outside changes |
 | `internal/playlist`, `radio`, `schedule`, `scene`, `announce`, `backup` | One feature each |
 | `internal/api` | Huma v2 routes, auth, SSE. Thin: it validates and calls the packages above |
+| `internal/command` | Starts external programs without yamusi's environment variables. Nothing else may start any |
 | `internal/web` | Embeds `web/dist` |
 | `web` | Svelte 5 + Vite + TypeScript single-page app |
 

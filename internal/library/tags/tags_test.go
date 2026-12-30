@@ -13,6 +13,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -20,6 +22,7 @@ import (
 	"go.senan.xyz/taglib"
 
 	"github.com/ethanpil/yamusi/internal/library/audiotest"
+	"github.com/ethanpil/yamusi/internal/library/deadline"
 )
 
 func newReader() *Reader { return NewReader("ffprobe", slog.New(slog.DiscardHandler)) }
@@ -184,21 +187,88 @@ func TestWorksWithoutFFprobe(t *testing.T) {
 	}
 }
 
+// A file that takes too long may only be on a busy disk, so it must not count as damaged.
+func TestTimeoutIsNotDamage(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "damaged.flac")
+	audiotest.File(t, path, []byte("not music"))
+	hang := func(r *Reader) {
+		opened, err := r.checkOpens(t.Context(), path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		release := make(chan struct{})
+		t.Cleanup(func() { close(release) })
+		r.limit = time.Millisecond
+		if _, err := guarded(t.Context(), r, opened, func() (int, error) { <-release; return 0, nil }); !errors.Is(err, deadline.ErrExceeded) {
+			t.Fatalf("a hanging call gave %v", err)
+		}
+		r.limit = readLimit
+	}
+	t.Run("TagLib still busy", func(t *testing.T) {
+		r := newReader()
+		r.ffprobe = "no-such-program"
+		hang(r)
+		if _, err := r.Read(t.Context(), path); !errors.Is(err, errBusy) || errors.Is(err, ErrUnreadable) {
+			t.Errorf("got %v", err)
+		}
+		// Another content at the same place is another file.
+		audiotest.File(t, path, []byte("still not music"))
+		if _, err := r.Read(t.Context(), path); !errors.Is(err, ErrUnreadable) {
+			t.Errorf("after a change, got %v", err)
+		}
+	})
+	t.Run("TagLib too slow", func(t *testing.T) {
+		big := filepath.Join(t.TempDir(), "big.mp3")
+		audiotest.File(t, big, make([]byte, 20<<20))
+		r := newReader()
+		r.ffprobe, r.limit = "no-such-program", 2*time.Millisecond
+		if _, err := r.Read(t.Context(), big); !errors.Is(err, deadline.ErrExceeded) || errors.Is(err, ErrUnreadable) {
+			t.Errorf("got %v", err)
+		}
+	})
+	t.Run("FFprobe too slow", func(t *testing.T) {
+		if runtime.GOOS == "windows" {
+			t.Skip("needs a shell script")
+		}
+		r := newReader()
+		r.ffprobe = filepath.Join(t.TempDir(), "ffprobe")
+		if err := os.WriteFile(r.ffprobe, []byte("#!/bin/sh\nexec sleep 60\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := readTagLib(path); err == nil { // Also starts TagLib, which takes a moment.
+			t.Fatal("TagLib reads the file")
+		}
+		r.limit = time.Second
+		if _, err := r.Read(t.Context(), path); !errors.Is(err, deadline.ErrExceeded) || errors.Is(err, ErrUnreadable) {
+			t.Errorf("got %v", err)
+		}
+	})
+}
+
 func TestStuckFilesDontPileUp(t *testing.T) {
 	r := newReader()
 	r.limit = time.Millisecond
 	release := make(chan struct{})
 	hang := func() (int, error) { <-release; return 0, nil }
-	for range maxStuck {
-		if _, err := guarded(context.Background(), r, hang); err == nil {
-			t.Fatal("no error from a hanging call")
+	for i := range maxStuck {
+		f := file{path: strconv.Itoa(i)}
+		if _, err := guarded(context.Background(), r, f, hang); !errors.Is(err, deadline.ErrExceeded) {
+			t.Fatalf("a hanging call gave %v", err)
+		}
+		if _, err := guarded(context.Background(), r, f, hang); !errors.Is(err, errBusy) {
+			t.Fatalf("the same file again gave %v", err)
 		}
 	}
-	if _, err := guarded(context.Background(), r, hang); !errors.Is(err, errStuck) {
+	if _, err := guarded(context.Background(), r, file{path: "other"}, hang); !errors.Is(err, errStuck) {
 		t.Errorf("one more gave %v", err)
 	}
 	close(release)
-	for deadline := time.Now().Add(5 * time.Second); r.stuck.Load() != 0; time.Sleep(time.Millisecond) {
+	stuck := func() int {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		return len(r.stuck)
+	}
+	for deadline := time.Now().Add(5 * time.Second); stuck() != 0; time.Sleep(time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatal("ended calls still count as stuck")
 		}

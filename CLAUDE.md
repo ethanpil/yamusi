@@ -29,6 +29,13 @@ Self-hosted MusicCast server and controller. Go server with an embedded Svelte a
   may be. Clients load every cover again after the second, so a scan reports it once, at its end.
 - **A scan request can name a directory and its parent**, in any order. What the walk learned about
   one must not overwrite the other, or a moved album stays twice and loses its favorites.
+- **Slow files aren't damaged files.** One that takes too long is read again in the next scans, then
+  after pauses that double, up to 30 days. TagLib never gets a file on which it is still stuck.
+- **A disk that is unmounted takes its watches along without an event.** So the library compares the
+  device and inode of watched music folders every minute. Shares are left out: some look different
+  each time they are connected.
+- **A link to nowhere counts as deleted**, although it may lead to an unplugged disk. Its songs are
+  only hidden, and are back with their favorites after the next scan.
 - **File dates are compared as nanoseconds**, also when they overflow. Files dated after 2262 would
   otherwise be read again in every scan.
 - **Passwords from the environment** have no flag, because other users can read command lines.

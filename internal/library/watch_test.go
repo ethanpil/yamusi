@@ -103,6 +103,59 @@ func TestRemovedFolderIsntWatched(t *testing.T) {
 	}
 }
 
+// loseWatches does what the system does when a disk is unmounted: the watches end without an event.
+func (b *bench) loseWatches() {
+	b.t.Helper()
+	for _, dir := range b.watch.notify.WatchList() {
+		if err := b.watch.notify.Remove(dir); err != nil {
+			b.t.Fatal(err)
+		}
+	}
+}
+
+func TestLostWatchesAreNoticed(t *testing.T) {
+	t.Run("unmounted and mounted again", func(t *testing.T) {
+		b := watched(t)
+		b.loseWatches()
+		b.song("Album/two.wav", "Two") // Nobody sees this one.
+		b.eventually("One", "Two")
+		waitFor(t, func() bool { return b.watch.watches(b.music) }, func() any { return "not watching" })
+		b.song("Album/three.wav", "Three")
+		b.eventually("One", "Three", "Two")
+	})
+	t.Run("unmounted", func(t *testing.T) {
+		b := watched(t)
+		b.loseWatches()
+		aside := b.music + "-aside"
+		rename(t, b.music, aside)
+		if err := os.Mkdir(b.music, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		b.eventually("One?")
+		if err := os.Remove(b.music); err != nil {
+			t.Fatal(err)
+		}
+		rename(t, aside, b.music)
+		b.eventually("One")
+		b.song("Album/two.wav", "Two")
+		b.eventually("One", "Two")
+	})
+}
+
+// A folder that can't be watched must not be scanned every minute for that.
+func TestFoldersWithoutWatchesAreLeftAlone(t *testing.T) {
+	b := watched(t)
+	b.watch.mu.Lock()
+	delete(b.watch.watched, b.music)
+	b.watch.mu.Unlock()
+	b.loseWatches()
+	before := len(b.reports())
+	time.Sleep(10 * b.tick)
+	if n := len(b.reports()) - before; n != 0 {
+		t.Errorf("%d reports of scans", n)
+	}
+}
+
 func TestWatchLimitIsLoggedOnceWithAHint(t *testing.T) {
 	if hint := limitHint(fmt.Errorf("add: %w", syscall.ENOSPC)); !strings.Contains(hint, "max_user_watches") {
 		t.Errorf("got %q", hint)

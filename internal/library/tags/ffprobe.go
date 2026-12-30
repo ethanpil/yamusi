@@ -11,6 +11,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/ethanpil/yamusi/internal/command"
+	"github.com/ethanpil/yamusi/internal/library/deadline"
 )
 
 // probeResult is the part of FFprobe's JSON that is used. It writes most numbers as text.
@@ -36,9 +39,9 @@ var probeTags = map[string]string{"TRACK": "TRACKNUMBER", "DISC": "DISCNUMBER", 
 
 // probe asks FFprobe about a file.
 func (r *Reader) probe(ctx context.Context, path string) (Info, error) {
-	ctx, cancel := context.WithTimeout(ctx, r.limit)
+	ctx, cancel := context.WithTimeoutCause(ctx, r.limit, deadline.ErrExceeded)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, r.ffprobe, "-v", "error",
+	cmd := command.New(ctx, r.ffprobe, "-v", "error",
 		// The file's name and content must not make FFprobe open anything else.
 		"-protocol_whitelist", "file",
 		"-select_streams", "a:0",
@@ -47,6 +50,10 @@ func (r *Reader) probe(ctx context.Context, path string) (Info, error) {
 		"-of", "json", "file:"+path)
 	cmd.WaitDelay = time.Second
 	out, err := cmd.Output()
+	if err != nil && ctx.Err() != nil {
+		// The error would only say that the process was killed.
+		return Info{}, fmt.Errorf("run ffprobe: %w", context.Cause(ctx))
+	}
 	if err != nil {
 		if exit, ok := errors.AsType[*exec.ExitError](err); ok {
 			err = fmt.Errorf("%w: %s", err, strings.TrimSpace(shorten(string(exit.Stderr))))

@@ -13,7 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync/atomic"
+	"sync"
 	"time"
 
 	"go.senan.xyz/taglib"
@@ -33,7 +33,10 @@ const (
 // understands. Trying again only helps once the file changes.
 var ErrUnreadable = errors.New("not a readable audio file")
 
-var errStuck = errors.New("too many damaged files keep TagLib busy")
+var (
+	errStuck = errors.New("too many files keep TagLib busy")
+	errBusy  = errors.New("TagLib is still busy with this file")
+)
 
 // Info is what a file says about itself. Empty and zero values mean "not known".
 type Info struct {
@@ -70,21 +73,35 @@ type Reader struct {
 	ffprobe string
 	log     *slog.Logger
 	limit   time.Duration
-	stuck   atomic.Int32
+
+	mu sync.Mutex
+	// stuck are the calls of TagLib that were left behind and still run.
+	stuck map[*call]file
 }
+
+// file tells one content of a file from another.
+type file struct {
+	path    string
+	size    int64
+	modTime int64 // In nanoseconds.
+}
+
+// call is one of TagLib. ended is guarded by Reader.mu.
+type call struct{ ended bool }
 
 // NewReader returns a reader. ffprobe is a program name or path.
 func NewReader(ffprobe string, log *slog.Logger) *Reader {
-	return &Reader{ffprobe: ffprobe, log: log, limit: readLimit}
+	return &Reader{ffprobe: ffprobe, log: log, limit: readLimit, stuck: map[*call]file{}}
 }
 
 // Read returns a file's tags and properties. The error is ErrUnreadable if the file is damaged or
-// holds no audio. Other errors are about reaching the file, and may go away.
+// holds no audio. Other errors may go away, such as deadline.ErrExceeded if reading took too long.
 func (r *Reader) Read(ctx context.Context, path string) (Info, error) {
-	if err := r.checkOpens(ctx, path); err != nil {
+	opened, err := r.checkOpens(ctx, path)
+	if err != nil {
 		return Info{}, fmt.Errorf("read %s: %w", path, err)
 	}
-	info, tagErr := guarded(ctx, r, func() (Info, error) { return readTagLib(path) })
+	info, tagErr := guarded(ctx, r, opened, func() (Info, error) { return readTagLib(path) })
 	if ctx.Err() != nil {
 		return Info{}, context.Cause(ctx)
 	}
@@ -99,6 +116,13 @@ func (r *Reader) Read(ctx context.Context, path string) (Info, error) {
 		info = info.filledFrom(probed)
 	}
 	if !info.playable() {
+		if unfinished(tagErr) || unfinished(probeErr) {
+			return Info{}, fmt.Errorf("read %s: %w", path, errors.Join(tagErr, probeErr))
+		}
+		// A share that disconnects meanwhile looks like damage to both programs.
+		if _, err := r.checkOpens(ctx, path); err != nil {
+			return Info{}, fmt.Errorf("read %s: %w", path, err)
+		}
 		// Neither program may have complained: noise can pass for audio without a sample rate.
 		return Info{}, fmt.Errorf("read %s: %w", path, errors.Join(ErrUnreadable, tagErr, probeErr))
 	}
@@ -108,13 +132,20 @@ func (r *Reader) Read(ctx context.Context, path string) (Info, error) {
 	return info, nil
 }
 
+// unfinished reports whether an error means that a program didn't get to judge the file. A missing
+// FFprobe doesn't count, or every damaged file would be read again in each scan.
+func unfinished(err error) bool {
+	return errors.Is(err, deadline.ErrExceeded) || errors.Is(err, errStuck) || errors.Is(err, errBusy)
+}
+
 // Picture returns the picture inside a file, as it was embedded. It prefers the front cover. The
 // result is empty if there is none.
 func (r *Reader) Picture(ctx context.Context, path string) ([]byte, error) {
-	if err := r.checkOpens(ctx, path); err != nil {
+	opened, err := r.checkOpens(ctx, path)
+	if err != nil {
 		return nil, fmt.Errorf("read the picture in %s: %w", path, err)
 	}
-	picture, err := guarded(ctx, r, func() ([]byte, error) {
+	picture, err := guarded(ctx, r, opened, func() ([]byte, error) {
 		props, err := taglib.ReadProperties(path)
 		if err != nil || len(props.Images) == 0 {
 			return nil, err
@@ -137,47 +168,65 @@ func frontCover(images []taglib.ImageDesc) int {
 }
 
 // checkOpens tells files that can't be reached from damaged ones, which TagLib doesn't.
-func (r *Reader) checkOpens(ctx context.Context, path string) error {
-	_, err := deadline.Do(ctx, r.limit, func() (struct{}, error) {
+func (r *Reader) checkOpens(ctx context.Context, path string) (file, error) {
+	return deadline.Do(ctx, r.limit, func() (file, error) {
 		f, err := os.Open(path)
 		if err != nil {
-			return struct{}{}, err
+			return file{}, err
 		}
 		defer f.Close()
+		info, err := f.Stat()
+		if err != nil {
+			return file{}, err
+		}
 		_, err = f.Read(make([]byte, 1))
 		if errors.Is(err, io.EOF) {
 			err = fmt.Errorf("%w: empty file", ErrUnreadable)
 		}
-		return struct{}{}, err
+		return file{path, info.Size(), info.ModTime().UnixNano()}, err
 	})
-	return err
 }
 
-// guarded runs a TagLib call with a time limit, and counts the calls that were left behind.
-func guarded[T any](ctx context.Context, r *Reader, fn func() (T, error)) (T, error) {
-	var none T
-	if r.stuck.Load() >= maxStuck {
-		return none, errStuck
+// guarded runs a TagLib call with a time limit, and remembers the calls that were left behind. It
+// refuses a file that one of them still works on. Otherwise a single file could use up maxStuck, a
+// call in each scan.
+func guarded[T any](ctx context.Context, r *Reader, f file, fn func() (T, error)) (T, error) {
+	if err := r.refuse(f); err != nil {
+		var none T
+		return none, err
 	}
-	// The call and the one waiting for it agree here on whether it was left behind.
-	const running, finished, abandoned = 0, 1, 2
-	var state atomic.Int32
+	c := &call{}
 	value, err := deadline.Do(ctx, r.limit, func() (T, error) {
 		defer func() {
-			if !state.CompareAndSwap(running, finished) {
-				r.stuck.Add(-1)
-			}
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			c.ended = true
+			delete(r.stuck, c)
 		}()
 		return fn()
 	})
 	if errors.Is(err, deadline.ErrExceeded) {
-		// Counted first, so that the call can't take itself off before.
-		r.stuck.Add(1)
-		if !state.CompareAndSwap(running, abandoned) {
-			r.stuck.Add(-1)
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		if !c.ended { // It may have ended just now.
+			r.stuck[c] = f
 		}
 	}
 	return value, err
+}
+
+func (r *Reader) refuse(f file) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, other := range r.stuck {
+		if other == f {
+			return errBusy
+		}
+	}
+	if len(r.stuck) >= maxStuck {
+		return errStuck
+	}
+	return nil
 }
 
 func readTagLib(path string) (Info, error) {

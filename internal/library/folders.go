@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"syscall"
+	"time"
 
 	"github.com/ethanpil/yamusi/internal/library/deadline"
 	"github.com/ethanpil/yamusi/internal/model"
@@ -24,6 +25,9 @@ type Folder struct {
 // awayFolder is a music folder that can't be read now.
 type awayFolder struct {
 	reason string
+	// dir is the directory that couldn't be listed, by its full path. It is empty if there was
+	// another problem, or if it isn't known.
+	dir string
 	// root is what was at the folder's path instead, such as the empty directory under a
 	// disconnected share. It is nil if there was nothing.
 	root fs.FileInfo
@@ -144,52 +148,75 @@ func (s *Service) UpdateFolder(ctx context.Context, id, path, name string) (Fold
 		return Folder{}, err
 	}
 	var updated model.MusicFolder
-	err = s.between(ctx, func(ctx context.Context) (err error) {
+	err = s.between(ctx, func(ctx context.Context) error {
+		old, err := s.folder(ctx, id) // It may have changed while this waited.
+		if err != nil {
+			return err
+		}
 		if updated, err = s.store.UpdateMusicFolder(ctx, id, path, name); err != nil {
 			return err
 		}
 		s.forget(old)
+		// Here, because the caller may be gone by now.
+		s.request(wholeFolder(id))
+		s.changed(true)
 		return nil
 	})
 	if err != nil {
 		return Folder{}, err
 	}
-	s.request(wholeFolder(id))
 	return s.describe(updated), nil
 }
 
 // RemoveFolder takes a music folder and its songs out of the library. It touches no files. If ctx
 // or the program ends first, the removal goes on by itself.
 func (s *Service) RemoveFolder(ctx context.Context, id string) error {
-	folder, err := s.folder(ctx, id)
-	if err != nil {
+	if _, err := s.folder(ctx, id); err != nil {
 		return err
 	}
 	return s.between(ctx, func(ctx context.Context) error {
-		err := s.updateState(ctx, func(state *scanState) { state.Removing = append(state.Removing, id) })
+		folder, err := s.folder(ctx, id) // It may have changed while this waited.
 		if err != nil {
 			return err
 		}
+		err = s.updateState(ctx, func(state *scanState) { state.Removing = append(state.Removing, id) })
+		if err != nil {
+			return err
+		}
+		s.changed(true) // The folder is off the list, even if the rest fails.
 		return s.finishRemoval(ctx, folder)
 	})
 }
 
-// finishRemovals goes on with what an earlier run of the program began.
+// finishRemovals goes on with removals that failed, or that an earlier run of the program began.
 func (s *Service) finishRemovals(ctx context.Context) {
+	err := s.tryRemovals(ctx)
+	if ctx.Err() != nil {
+		return
+	}
+	if err != nil && !s.removalFailed {
+		s.log.Error("couldn't finish removing a music folder, so yamusi keeps trying", "error", err)
+	}
+	s.removalFailed = err != nil
+}
+
+func (s *Service) tryRemovals(ctx context.Context) error {
+	state, err := scanSetting.Get(ctx, s.store)
+	if err != nil || len(state.Removing) == 0 {
+		return err
+	}
 	folders, err := s.store.MusicFolders(ctx)
-	if err == nil {
-		var state scanState
-		if state, err = scanSetting.Get(ctx, s.store); err == nil {
-			for _, folder := range folders {
-				if slices.Contains(state.Removing, folder.ID) {
-					err = errors.Join(err, s.finishRemoval(ctx, folder))
-				}
-			}
+	if err != nil {
+		return err
+	}
+	for _, id := range state.Removing {
+		folder := model.MusicFolder{ID: id} // Only the state is left if it isn't in the list.
+		if i := slices.IndexFunc(folders, func(f model.MusicFolder) bool { return f.ID == id }); i >= 0 {
+			folder = folders[i]
 		}
+		err = errors.Join(err, s.finishRemoval(ctx, folder))
 	}
-	if err != nil && ctx.Err() == nil {
-		s.log.Error("couldn't finish removing a music folder", "error", err)
-	}
+	return err
 }
 
 func (s *Service) finishRemoval(ctx context.Context, folder model.MusicFolder) error {
@@ -319,8 +346,12 @@ func (s *Service) realRoots(ctx context.Context, folders []model.MusicFolder) []
 
 // markAway records that a music folder can't be read. Its songs stay in the library.
 func (s *Service) markAway(ctx context.Context, folder model.MusicFolder, problem *awayError) error {
+	lost := awayFolder{reason: problem.Reason, root: problem.root}
+	if failed, ok := errors.AsType[*listError](problem); ok {
+		lost.dir = failed.dir
+	}
 	s.mu.Lock()
-	s.away[folder.ID] = awayFolder{problem.Reason, problem.root}
+	s.away[folder.ID] = lost
 	s.mu.Unlock()
 	if !folder.Available {
 		return nil
@@ -341,38 +372,68 @@ func (s *Service) markBack(ctx context.Context, folder model.MusicFolder) error 
 	return s.store.SetMusicFolderAvailable(ctx, folder.ID, true)
 }
 
-// checkAway scans folders that are connected again, so that their songs are back soon and not only
-// after the next full scan.
-func (s *Service) checkAway(ctx context.Context) {
+// checkFolders scans folders that are connected again, so that their songs are back soon and not only
+// after the next full scan. It also scans local ones whose watches were lost.
+func (s *Service) checkFolders(ctx context.Context) {
 	folders, err := s.presentFolders(ctx)
 	if err != nil {
-		s.log.Error("couldn't check the music folders", "error", err)
+		s.logUnlessDone(ctx, "couldn't check the music folders", err)
 		return
 	}
 	for _, folder := range folders {
-		if folder.Available {
+		if folder.Available && !s.watch.watches(folder.Path) {
 			continue
 		}
 		s.mu.Lock()
 		busy := s.checking[folder.ID]
 		s.checking[folder.ID] = true
-		then := s.away[folder.ID].root
+		then := s.away[folder.ID]
 		s.mu.Unlock()
 		if !busy {
 			// On its own, because a dead share can block it for hours. There is never more than one
 			// for each folder.
-			go s.checkReturn(folder, then)
+			go s.examineFolder(folder, then)
 		}
 	}
 }
 
-// checkReturn requests a scan if something else is at a folder's path than before.
-func (s *Service) checkReturn(folder model.MusicFolder, then fs.FileInfo) {
-	now, err := os.Stat(folder.Path)
+func (s *Service) examineFolder(folder model.MusicFolder, then awayFolder) {
+	var due bool
+	if folder.Available {
+		now, err := os.Stat(folder.Path)
+		due = err != nil || s.watch.lost(folder.Path, now)
+	} else {
+		due = s.isBack(folder.Path, then)
+	}
 	s.mu.Lock()
 	delete(s.checking, folder.ID)
 	s.mu.Unlock()
-	if err == nil && (then == nil || !os.SameFile(then, now) || !then.ModTime().Equal(now.ModTime())) {
+	if due {
 		s.request(wholeFolder(folder.ID))
 	}
+}
+
+// isBack reports whether a scan of a music folder that couldn't be read may work now. If it only
+// hoped so, the same scan would fail every minute.
+func (s *Service) isBack(root string, then awayFolder) bool {
+	start := time.Now()
+	now, err := os.Stat(root)
+	if err != nil || time.Since(start) > rootLimit {
+		return false
+	}
+	if then.root != nil {
+		return !os.SameFile(then.root, now) || !then.root.ModTime().Equal(now.ModTime())
+	}
+	// These are the steps at which the scan can fail.
+	start = time.Now()
+	if _, err := filepath.EvalSymlinks(root); err != nil {
+		return false
+	}
+	if then.dir != "" && then.dir != root {
+		if _, err := s.listDir(then.dir); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return false
+		}
+	}
+	_, err = s.listDir(root)
+	return err == nil && time.Since(start) < listLimit
 }

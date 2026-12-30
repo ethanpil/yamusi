@@ -64,10 +64,11 @@ type foundFile struct {
 // item is an entry of a directory that matters.
 type item struct {
 	name string
-	dir  bool
+	// dir is also true for an unknown link, which may lead to a directory.
+	dir bool
 	// link is the real path behind a symbolic link, or empty.
 	link string
-	// unknown is true if the file is there but can't be examined.
+	// unknown is true if it is there but can't be examined.
 	unknown bool
 	stamp
 }
@@ -106,11 +107,14 @@ func examine(dir string, entry fs.DirEntry, linked bool) (item, bool) {
 		it.link, err = filepath.EvalSymlinks(full)
 	}
 	if errors.Is(err, fs.ErrNotExist) {
-		return item{}, false // It was just deleted, or it is a link to nowhere.
+		// It was just deleted, or it is a link to nowhere. The link may lead to a disk that is
+		// unplugged, but it looks the same after its target was deleted, and those songs must not stay
+		// in the lists forever. Missing songs keep their favorites, and are back with the disk.
+		return item{}, false
 	}
 	if err != nil {
-		it.unknown = true
-		return it, isAudio(entry.Name())
+		it.dir, it.unknown = linked, true
+		return it, linked || isAudio(entry.Name())
 	}
 	it.dir = info.IsDir()
 	it.stamp = stamp{info.Size(), info.ModTime()}
@@ -159,6 +163,16 @@ func (p place) child(it item) place {
 	return c
 }
 
+// listError tells which directory made a walk fail.
+type listError struct {
+	dir string // The full path.
+	err error
+}
+
+func (e *listError) Error() string { return "list " + e.dir + ": " + e.err.Error() }
+
+func (e *listError) Unwrap() error { return e.err }
+
 // all walks the whole folder. A directory that can't be read doesn't stop it, but the music folder
 // itself must be readable.
 func (w *walk) all(ctx context.Context) error {
@@ -176,7 +190,7 @@ func (w *walk) some(ctx context.Context, dir string, children map[string]bool) e
 	case err == nil:
 		return w.visit(ctx, start, func(name string) bool { return children[name] })
 	case ctx.Err() != nil, errors.Is(err, deadline.ErrExceeded), dir == "":
-		return err
+		return &listError{filepath.Join(w.root, filepath.FromSlash(dir)), err}
 	case errors.Is(err, fs.ErrNotExist):
 		w.dirs[dir] = read // It is gone, so it holds nothing.
 	default:
@@ -196,7 +210,7 @@ func (w *walk) visit(ctx context.Context, at place, enter func(name string) bool
 	switch {
 	case err == nil:
 	case ctx.Err() != nil, errors.Is(err, deadline.ErrExceeded), at.path == "":
-		return err // A share that doesn't answer would take as long for every directory.
+		return &listError{full, err} // A share that doesn't answer would take as long for every directory.
 	case errors.Is(err, fs.ErrNotExist):
 		w.dirs[at.path] = read // Just deleted.
 		return nil
@@ -213,6 +227,9 @@ func (w *walk) visit(ctx context.Context, at place, enter func(name string) bool
 		switch {
 		case it.unknown:
 			w.unknown[child.path] = true
+			if it.dir && w.dirs[child.path] == 0 {
+				w.dirs[child.path] = unreadable
+			}
 		case !it.dir:
 			w.files = append(w.files, foundFile{child.path, it.stamp})
 		case enter == nil || enter(it.name):

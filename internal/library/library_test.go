@@ -86,6 +86,12 @@ func (b *bench) setTime(now time.Time) {
 	b.time = now
 }
 
+func (b *bench) reports() []model.ScanProgress {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return slices.Clone(b.progress)
+}
+
 // start runs the service until the test ends, or the returned function is called.
 func (b *bench) start() (stop func()) {
 	ctx, cancel := context.WithCancel(context.Background())

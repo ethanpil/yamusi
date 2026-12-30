@@ -3,12 +3,14 @@ package library
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"log/slog"
 	"maps"
 	"os"
 	"path"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -38,6 +40,11 @@ type watcher struct {
 	mu sync.Mutex
 	// roots are the music folders' IDs by path.
 	roots map[string]string
+	// known is what was at a music folder's path when its watches were set up.
+	known map[string]fs.FileInfo
+	// listed are the music folders that fsnotify lists. It leaves out a second path to a directory
+	// that it already watches, such as another bind mount of it.
+	listed map[string]bool
 	// remote are directories on network file systems. Nothing below them is watched.
 	remote map[string]bool
 	// watched are the directories with a watch. Some may be deleted since.
@@ -53,7 +60,8 @@ type watcher struct {
 func newWatcher(log *slog.Logger, quiet, maxQuiet time.Duration, request func(request), pictured func()) *watcher {
 	w := &watcher{
 		log: log, quiet: quiet, maxQuiet: maxQuiet, request: request, pictured: pictured,
-		roots: map[string]string{}, remote: map[string]bool{}, watched: map[string]bool{},
+		roots: map[string]string{}, known: map[string]fs.FileInfo{}, listed: map[string]bool{},
+		remote: map[string]bool{}, watched: map[string]bool{},
 	}
 	notify, err := fsnotify.NewWatcher()
 	if err != nil {
@@ -78,13 +86,14 @@ func limitHint(err error) string {
 	return ""
 }
 
-// canWatch reports whether changes in a music folder can be noticed.
+// canWatch reports whether changes in a music folder can be noticed. It also does so if the folder
+// can't be reached now, because the disk may only be connected later.
 func (w *watcher) canWatch(ctx context.Context, root string) bool {
 	if w.notify == nil {
 		return false
 	}
 	remote, err := deadline.Do(ctx, rootLimit, func() (bool, error) { return isRemote(root) })
-	return err == nil && !remote
+	return err != nil || !remote
 }
 
 // follow tells which music folder is at a path.
@@ -99,8 +108,43 @@ func (w *watcher) follow(id, root string) {
 func (w *watcher) unfollow(root string) {
 	w.mu.Lock()
 	delete(w.roots, root)
+	delete(w.known, root)
+	delete(w.listed, root)
 	w.mu.Unlock()
 	w.drop(root)
+}
+
+// renew prepares for a scan of a whole music folder, which sets up its watches. now is what is at
+// its path. If that isn't what was watched, the watches there are of no use anymore.
+func (w *watcher) renew(root string, now fs.FileInfo) {
+	lost := w.lost(root, now)
+	if lost {
+		w.drop(root)
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.known[root] = now
+	if lost {
+		w.full = false // The system may have taken back many watches.
+	}
+}
+
+// lost reports whether a music folder that was watched no longer is. The system drops the watches of
+// a disk that is unmounted, and fsnotify doesn't tell. A disk that is mounted over a watched
+// directory only hides it. Folders without watches never count, so shares don't: some look like
+// another directory each time they are connected.
+func (w *watcher) lost(root string, now fs.FileInfo) bool {
+	w.mu.Lock()
+	then, watched, listed := w.known[root], w.watched[root], w.listed[root]
+	w.mu.Unlock()
+	return watched && then != nil && (!os.SameFile(then, now) || listed && !slices.Contains(w.notify.WatchList(), root))
+}
+
+// watches reports whether a music folder was watched after its last scan.
+func (w *watcher) watches(root string) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.watched[root]
 }
 
 // drop removes the watches of a directory and everything below it.
@@ -138,6 +182,9 @@ func (w *watcher) add(dir string) {
 	err := w.notify.Add(dir)
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	if w.roots[dir] != "" {
+		w.listed[dir] = err == nil && slices.Contains(w.notify.WatchList(), dir)
+	}
 	if err == nil {
 		w.watched[dir] = true
 		if len(w.watched) < maxWatches {
