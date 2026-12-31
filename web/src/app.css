@@ -159,6 +159,7 @@ a {
 @media (max-width: 999px) {
   :root {
     --size-title: 32px;
+    background: var(--panel); /* Installed on a phone, the bar with the clock gets this color. */
   }
 }
 

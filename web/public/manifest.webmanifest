@@ -7,11 +7,50 @@
   "scope": "/",
   "display": "standalone",
   "background_color": "#1d151b",
-  "theme_color": "#1d151b",
+  "theme_color": "#251a22",
   "icons": [
-    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" },
-    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
-    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" },
-    { "src": "/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    },
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "categories": [
+    "music",
+    "entertainment"
+  ],
+  "shortcuts": [
+    {
+      "name": "Library",
+      "url": "/library"
+    },
+    {
+      "name": "Queue",
+      "url": "/queue"
+    },
+    {
+      "name": "Radio",
+      "url": "/radio"
+    },
+    {
+      "name": "Announcements",
+      "url": "/announcements"
+    }
   ]
 }

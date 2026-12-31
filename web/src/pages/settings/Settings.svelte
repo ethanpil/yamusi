@@ -4,12 +4,14 @@
   import type { Settings } from '$lib/api/types';
   import { count } from '$lib/format';
   import { house } from '$lib/house.svelte';
+  import { install } from '$lib/install.svelte';
   import { icons } from '$lib/icons';
   import { resource } from '$lib/resource.svelte';
   import { session } from '$lib/session.svelte';
   import { theme, type ThemeChoice } from '$lib/theme.svelte';
   import { toasts } from '$lib/toasts.svelte';
   import Button from '$lib/ui/Button.svelte';
+  import Dialog from '$lib/ui/Dialog.svelte';
   import PageHeader from '$lib/ui/PageHeader.svelte';
   import { drawings } from './glyphs';
   import Row from './Row.svelte';
@@ -17,6 +19,8 @@
   import Segments from '$lib/ui/Segments.svelte';
   import Switch from '$lib/ui/Switch.svelte';
   import Unloaded from '$lib/ui/Unloaded.svelte';
+
+  let explaining = $state(false);
 
   const themes: { value: ThemeChoice; label: string }[] = [
     { value: 'system', label: 'Automatic' },
@@ -110,6 +114,16 @@
   <Segments label="Appearance" value={theme.choice} options={themes} onchange={(choice) => theme.set(choice)} />
 </Section>
 
+{#if install.possible}
+  <Section>
+    <Row
+      icon={drawings.phone}
+      title="Install app"
+      onclick={() => (install.byHand ? (explaining = true) : void install.ask())}
+    />
+  </Section>
+{/if}
+
 {#if session.passwordSet}
   <Button onclick={logout}>Sign out</Button>
 {/if}
@@ -117,6 +131,13 @@
 <p class="muted">
   Yamusi {session.version} · <a href="https://github.com/ethanpil/yamusi">Source code</a>
 </p>
+
+<Dialog open={explaining} title="Install app" onclose={() => (explaining = false)}>
+  Open your browser's Share menu, and tap <strong>Add to Home Screen</strong>.
+  {#snippet actions()}
+    <Button variant="primary" onclick={() => (explaining = false)}>Close</Button>
+  {/snippet}
+</Dialog>
 
 <style>
   p {

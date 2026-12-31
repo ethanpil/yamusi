@@ -126,6 +126,16 @@ make web build
 
 If this would change zones that you didn't select, yamusi asks first. **Undo** brings back what played before.
 
+### Put yamusi on your home screen
+
+Yamusi then opens like an app, without the browser around it.
+
+- **iPhone and iPad:** In Safari, open the **Share** menu, and tap **Add to Home Screen**. This also works over plain HTTP.
+- **Android and computers:** Open yamusi over [HTTPS](#make-an-announcement), then tap **Settings** > **Install app**. Your
+  device must trust the certificate. Over plain HTTP, the browser only makes a shortcut.
+
+The app still needs your home network. Away from home, it tells you so.
+
 ### Start everything with one tap
 
 1. Play what you want in the zones you want, and set their volumes.

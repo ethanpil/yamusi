@@ -205,3 +205,5 @@ Self-hosted MusicCast server and controller. Go server with an embedded Svelte a
   before**, because people may have used it since. A zone that is off by then stays off.
 - **`house.Saved` can't tell yamusi's live music from finished music.** Ask the player's streams (`hasMusic`), or a link that comes
   back after a receiver test takes the zone away from new music.
+- **The service worker (`web/public/sw.js`) only shows a page when yamusi can't be reached.** It never keeps the app or answers
+  of the API, or people would see an old version after an update. Change `cacheName` when one of its files changes.

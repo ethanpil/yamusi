@@ -3,6 +3,9 @@ export type ThemeChoice = 'system' | 'dark' | 'light';
 /** public/theme.js reads the same key before the first paint. */
 const key = 'yamusi-theme';
 
+/** The color of the bar above the app, as in index.html and public/theme.js. It is --panel in app.css. */
+const bars = { dark: '#251a22', light: '#ffffff' };
+
 /** The theme for this browser. "system" follows the OS. The colors are in app.css. */
 class Theme {
   choice = $state<ThemeChoice>(read());
@@ -12,6 +15,9 @@ class Theme {
     const root = document.documentElement;
     if (choice === 'system') delete root.dataset.theme;
     else root.dataset.theme = choice;
+    for (const bar of document.querySelectorAll<HTMLMetaElement>('meta[name=theme-color]')) {
+      bar.content = bars[choice === 'system' ? (bar.media.includes('dark') ? 'dark' : 'light') : choice];
+    }
     try {
       if (choice === 'system') localStorage.removeItem(key);
       else localStorage.setItem(key, choice);

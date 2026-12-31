@@ -914,6 +914,20 @@ const steps = {
     await page.getByRole('menuitem', { name: 'Settings' }).tap();
     await page.getByRole('heading', { name: 'Settings', level: 1 }).waitFor();
   },
+
+  // The last step, because it stops yamusi.
+  async 'shows its own page when the installed app is away from home'() {
+    await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
+    const manifest = await (await context.request.get(`${yamusi.url}/manifest.webmanifest`)).json();
+    for (const { src, url } of [...manifest.icons, ...manifest.shortcuts]) {
+      assert((await context.request.get(yamusi.url + (src ?? url))).ok(), `the manifest names ${src ?? url}`);
+    }
+    await yamusi.stop(); // Playwright's offline mode doesn't reach service workers.
+    await page.goto(`${yamusi.url}/settings`);
+    await page.getByRole('heading', { name: "Can't reach yamusi" }).waitFor();
+    assert(await page.locator('img').evaluate((image) => image.naturalWidth > 0), 'its picture is missing');
+    errors.length = 0; // The live updates failed, as they should.
+  },
 };
 
 let failed = false;
