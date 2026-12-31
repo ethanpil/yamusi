@@ -10,7 +10,7 @@ import { session } from '$lib/session.svelte';
 import App from '../../App.svelte';
 import { FakeEventSource, json } from '../../test/fakes';
 import { household } from '../../test/house';
-import { announcement, found, foundInput, playlist, song } from '../../test/search';
+import { announcement, folder, found, foundInput, genre, playlist, song } from '../../test/search';
 import { viewport } from '../../test/setup';
 import { Finder, finder } from './finder.svelte';
 
@@ -391,7 +391,7 @@ describe('the search', () => {
     const list = await screen.findByRole('list', { name: 'Songs' });
     expect(within(list).getAllByRole('listitem')).toHaveLength(4);
     answers.s = found({ tracks: songs, counts });
-    await userEvent.click(button('Show more'));
+    await userEvent.click(button('Show more songs'));
     await waitFor(() => expect(within(list).getAllByRole('listitem')).toHaveLength(100));
     expect(asked.at(-1)?.searchParams.get('limit')).toBe('100');
     expect(screen.getByText('First 100 of 1000+')).toBeVisible();
@@ -402,6 +402,52 @@ describe('the search', () => {
     expect(within(await screen.findByRole('list', { name: 'Songs' })).getAllByRole('listitem')).toHaveLength(100);
     await waitFor(() => expect(asked.filter(({ pathname }) => pathname === '/api/v1/search')).toHaveLength(3));
     expect(asked.at(-1)?.searchParams.get('limit')).toBe('100');
+  });
+
+  it('shows genres and folders below the rest, with the folder around those of the same name', async () => {
+    answers.cd = found({
+      tracks: [song('CD')],
+      playlists: [playlist('CDs')],
+      genres: [genre('CD Rock')],
+      folders: [folder('CD 1', 'Quiet Signals'), folder('cd 1', 'מכתב מהים'), folder('CD 2', 'Quiet Signals')],
+    });
+    await open('/');
+    await userEvent.type(field(), 'cd');
+    const list = await screen.findByRole('list', { name: 'Folders' });
+    const rows = within(list).getAllByRole('link');
+    expect(rows.map((row) => row.textContent?.replace(/\s+/g, ' ').trim())).toEqual([
+      'CD 1 Quiet Signals · 2 songs',
+      'cd 1 מכתב מהים · 2 songs',
+      'CD 2 2 songs',
+    ]);
+    expect(rows[0]).toHaveAttribute('href', '/folders/Quiet Signals/CD 1');
+    expect(screen.getByRole('link', { name: /^CD Rock/ })).toHaveAttribute('href', '/genres/CD Rock');
+    const headings = within(screen.getByRole('main')).getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent?.trim());
+    expect(headings).toEqual(['Songs', 'Playlists', 'Genres', 'Folders']);
+    await userEvent.click(button('More for CD 2'));
+    expect(screen.getByRole('menuitem', { name: 'Add to queue' })).toBeVisible();
+  });
+
+  it('opens only the list that people want more of', async () => {
+    const songs = Array.from({ length: 30 }, (_, i) => song(`Song ${i}`));
+    const folders = Array.from({ length: 60 }, (_, i) => folder(`Folder ${i}`, 'Music'));
+    const counts = { folders: { total: 60, more: false }, tracks: { total: 30, more: false } };
+    answers.s = found({ tracks: songs, folders: folders.slice(0, 30), counts });
+    await open('/library/songs');
+    await userEvent.type(field(), 's');
+    const rows = (name: string) => within(screen.getByRole('list', { name })).getAllByRole('listitem');
+    await screen.findByRole('list', { name: 'Folders' });
+    expect([rows('Songs').length, rows('Folders').length]).toEqual([4, 4]);
+    expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull(); // Each list has its own.
+    answers.s = found({ tracks: songs, folders, counts });
+    await userEvent.click(button('Show all folders'));
+    await waitFor(() => expect(rows('Folders')).toHaveLength(60));
+    expect(rows('Songs')).toHaveLength(4);
+    await waitFor(() => expect(screen.getByRole('link', { name: /^Folder 4 / })).toHaveFocus());
+    const searches = asked.length;
+    await userEvent.click(button('Show all songs'));
+    await waitFor(() => expect(rows('Songs')).toHaveLength(30));
+    expect(asked).toHaveLength(searches); // They were here already.
   });
 
   it('names the receivers of inputs that several have, and says why one can’t play', async () => {

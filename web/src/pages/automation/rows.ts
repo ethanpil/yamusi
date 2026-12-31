@@ -5,6 +5,7 @@ import type {
   Announcement,
   Artist,
   Folder,
+  FoundFolder,
   FoundInput,
   Genre,
   PageOf,
@@ -107,7 +108,7 @@ export const stationRow = ({ id, name, artUrl }: Station): Row => ({
   art: artUrl,
 });
 
-const genreRow = ({ id, name, trackCount }: Genre): Row => ({
+export const genreRow = ({ id, name, trackCount }: Genre): Row => ({
   ...thing('genre', id, name),
   detail: count(trackCount, 'song'),
   icon: glyphs.genre,
@@ -119,6 +120,13 @@ const folderRow = (folder: Folder): Row => ({
   detail: count(folder.trackCount, 'song'),
   icon: glyphs.folder,
   open: () => folderPlace(folder),
+});
+
+/** One that a search found. It stands for the folder and doesn't open it. */
+export const foundFolderRow = ({ id, name, parentName, trackCount }: FoundFolder): Row => ({
+  ...thing('folder', id, name),
+  detail: facts(parentName, count(trackCount, 'song')),
+  icon: glyphs.folder,
 });
 
 export const sceneRow = ({ id, name, icon, itemName }: Scene): Row => ({

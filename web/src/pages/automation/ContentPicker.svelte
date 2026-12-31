@@ -16,6 +16,8 @@
     announcementRow,
     artistRow,
     dialRows,
+    foundFolderRow,
+    genreRow,
     inputRow,
     loadInputs,
     places,
@@ -82,6 +84,8 @@
       { title: 'Artists', rows: result?.artists.map(artistRow) ?? [] },
       { title: 'Albums', rows: result?.albums.map(albumRow) ?? [] },
       { title: 'Songs', rows: result?.tracks.map(songRow) ?? [] },
+      { title: 'Genres', rows: result?.genres.map(genreRow) ?? [] },
+      { title: 'Folders', rows: result?.folders.map(foundFolderRow) ?? [] },
     ].filter((section) => section.rows.length);
   });
 

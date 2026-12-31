@@ -484,9 +484,13 @@ func (b *libraryBatch) newDirectory(ctx context.Context, at directoryPath, paren
 	if dir.id, err = b.respelledDirectory(ctx, at, parent, dir.key); err != nil || dir.id != 0 {
 		return dir, err
 	}
-	dir.id, err = b.insert(ctx, "INSERT INTO directories (music_folder_id, parent_id, path, name, tree_key) VALUES (?, ?, ?, ?, ?)",
-		at.musicFolderID, parent.id, at.path, ReadableName(name), dir.key)
-	return dir, err
+	shown := ReadableName(name)
+	dir.id, err = b.insert(ctx, "INSERT INTO directories (music_folder_id, parent_id, path, name, tree_key, sort_key) VALUES (?, ?, ?, ?, ?, ?)",
+		at.musicFolderID, parent.id, at.path, shown, dir.key, sortKey(shown))
+	if err != nil {
+		return dir, err
+	}
+	return dir, b.exec(ctx, "INSERT INTO directories_fts (rowid, name) VALUES (?, ?)", dir.id, searchText(shown))
 }
 
 // respelledDirectory finds the row of a new directory under the same name with its accents apart or in one
@@ -589,6 +593,9 @@ func (b *libraryBatch) genre(ctx context.Context, name string) (int64, error) {
 	found, err := b.get(ctx, []any{&id}, "SELECT id FROM genres WHERE key = ?", key)
 	if err == nil && !found {
 		id, err = b.insert(ctx, "INSERT INTO genres (key, name, sort_key) VALUES (?, ?, ?)", key, name, sortKey(name))
+		if err == nil {
+			err = b.exec(ctx, "INSERT INTO genres_fts (rowid, name) VALUES (?, ?)", id, searchText(name))
+		}
 	}
 	if err != nil {
 		return 0, err

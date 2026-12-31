@@ -11,7 +11,7 @@ import { selection } from '$lib/selection.svelte';
 import { toasts } from '$lib/toasts.svelte';
 import { fakeServer, json } from '../../test/fakes';
 import { household } from '../../test/house';
-import { announcement, found, foundInput } from '../../test/search';
+import { announcement, folder, found, foundInput, genre } from '../../test/search';
 import SceneTile from '../scenes/SceneTile.svelte';
 import Schedules from '../schedules/Schedules.svelte';
 import ContentPicker from './ContentPicker.svelte';
@@ -389,6 +389,8 @@ describe('the search of the picker', () => {
           scenes: scenes.slice(0, limit),
           announcements: [announcement('Olá')],
           schedules: [radio],
+          genres: [genre('Olá Jazz')],
+          folders: [folder('Olá', 'Rio')],
           counts: { scenes: { total: scenes.length, more: false } },
         }));
       }
@@ -409,8 +411,12 @@ describe('the search of the picker', () => {
     const { rerender } = render(ContentPicker, { all: true, onpick, onclose: () => {} });
     await userEvent.type(screen.getByRole('textbox', { name: 'Search' }), 'ola');
     await screen.findByRole('list', { name: 'Scenes' });
-    expect(titles()).toEqual(['Scenes', 'Announcements', 'Inputs and presets']);
-    await press(/^Olá/);
+    expect(titles()).toEqual(['Scenes', 'Announcements', 'Inputs and presets', 'Genres', 'Folders']);
+    await press(/^Olá Rio/);
+    expect(onpick).toHaveBeenLastCalledWith({ item: { kind: 'folder', id: 'Rio/Olá' }, title: 'Olá' });
+    await press(/^Olá Jazz/);
+    expect(onpick).toHaveBeenLastCalledWith({ item: { kind: 'genre', id: 'Olá Jazz' }, title: 'Olá Jazz' });
+    await press(/^Olá 0:04/);
     expect(onpick).toHaveBeenLastCalledWith({ item: { kind: 'announcement', id: 'Olá' }, title: 'Olá' });
     await press(/^Rádio Olá/);
     expect(onpick.mock.lastCall?.[0].item).toEqual({ kind: 'preset', id: 'a:1' });
@@ -429,7 +435,7 @@ describe('the search of the picker', () => {
     expect(await screen.findByRole('button', { name: /^גלי צה״ל/ })).toBeVisible();
 
     await rerender({ all: false }); // A scene can't start scenes or announcements.
-    expect(titles()).toEqual(['Inputs and presets']);
+    expect(titles()).toEqual(['Inputs and presets', 'Genres', 'Folders']);
   });
 });
 

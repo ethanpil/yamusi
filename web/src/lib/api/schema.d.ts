@@ -2106,6 +2106,18 @@ export interface components {
             /** @description IP address or host name, with a port if it isn't 80 */
             host: string;
         };
+        AddSongsInput: {
+            /** @description Songs, albums, artists, genres, folders, or playlists. Their startTrackId and shuffle don't count */
+            items?: components["schemas"]["PlayItem"][];
+            /**
+             * @description What to do with songs that the playlist has already: add them again, skip them, or ask. With ask, nothing is added if there are any, and the answer is a conflict of kind repeated. Its options are values for this field
+             * @default add
+             * @enum {string}
+             */
+            repeats: "add" | "skip" | "ask";
+            /** @description Takes the queue of this stream, played songs included */
+            streamId?: string;
+        };
         Album: {
             artUrl?: string;
             artist: string;
@@ -2205,7 +2217,7 @@ export interface components {
         };
         Conflict: {
             body: string;
-            /** @description shared, needs_main, follows, unreachable, paused, together, or silent. More can follow */
+            /** @description shared, needs_main, follows, unreachable, paused, together, silent, or repeated. More can follow */
             kind: string;
             options: components["schemas"]["ConflictOption"][];
             title: string;
@@ -2332,6 +2344,19 @@ export interface components {
             folder: components["schemas"]["Folder"];
             /** @description The folders that contain it, from the top */
             parents: components["schemas"]["Folder"][];
+        };
+        FoundFolder: {
+            artUrl?: string;
+            id: string;
+            name: string;
+            parentId?: string;
+            /** @description The folder that contains it. Missing for a music folder */
+            parentName?: string;
+            /**
+             * Format: int64
+             * @description Including subfolders
+             */
+            trackCount: number;
         };
         FoundInput: {
             id: string;
@@ -2587,6 +2612,39 @@ export interface components {
             startTrackId?: string;
         };
         Playlist: {
+            /** @description Up to 4 covers of different albums */
+            artUrls: string[];
+            automatic: boolean;
+            /**
+             * Format: double
+             * @description Seconds, without missing songs
+             */
+            duration: number;
+            /** @description A number, or favorites, recently-added, recently-played, or most-played */
+            id: string;
+            /**
+             * Format: int64
+             * @description Songs whose files are gone, or that aren't in the library anymore
+             */
+            missingCount: number;
+            name: string;
+            /**
+             * Format: int64
+             * @description Including missing songs
+             */
+            trackCount: number;
+            /**
+             * Format: date-time
+             * @description Not for automatic ones
+             */
+            updatedAt?: string;
+        };
+        PlaylistAddition: {
+            /**
+             * Format: int64
+             * @description How many songs were added
+             */
+            addedCount: number;
             /** @description Up to 4 covers of different albums */
             artUrls: string[];
             automatic: boolean;
@@ -2941,6 +2999,8 @@ export interface components {
             albums: components["schemas"]["Count"];
             announcements: components["schemas"]["Count"];
             artists: components["schemas"]["Count"];
+            folders: components["schemas"]["Count"];
+            genres: components["schemas"]["Count"];
             inputs: components["schemas"]["Count"];
             playlists: components["schemas"]["Count"];
             scenes: components["schemas"]["Count"];
@@ -2961,6 +3021,8 @@ export interface components {
             artists: components["schemas"]["Artist"][];
             /** @description How many there are of each kind, also beyond the lists */
             counts: components["schemas"]["SearchCounts"];
+            folders: components["schemas"]["FoundFolder"][];
+            genres: components["schemas"]["Genre"][];
             /** @description Inputs of all receivers that can be reached now, once per receiver */
             inputs: components["schemas"]["FoundInput"][];
             /**
@@ -3005,12 +3067,6 @@ export interface components {
              * @description 0 ends the timer
              */
             minutes: number;
-        };
-        SongsInput: {
-            /** @description Songs, albums, artists, genres, folders, or playlists. Their startTrackId and shuffle don't count */
-            items?: components["schemas"]["PlayItem"][];
-            /** @description Takes the queue of this stream, played songs included */
-            streamId?: string;
         };
         SoundControl: {
             /** @description The receiver takes no change now, such as while the zone is off */
@@ -5745,7 +5801,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["SongsInput"];
+                "application/json": components["schemas"]["AddSongsInput"];
             };
         };
         responses: {
@@ -5755,7 +5811,16 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Playlist"];
+                    "application/json": components["schemas"]["PlaylistAddition"];
+                };
+            };
+            /** @description The playlist has some of these songs already. Repeat the request with a choice in repeats */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Conflict"];
                 };
             };
             /** @description Error */

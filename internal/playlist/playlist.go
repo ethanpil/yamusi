@@ -161,16 +161,55 @@ func (s *Service) Delete(ctx context.Context, id string) error {
 	return s.tell(s.Store.DeletePlaylist(ctx, id))
 }
 
-// Add puts songs at the end.
-func (s *Service) Add(ctx context.Context, id string, songs Songs) (model.Playlist, error) {
+// What to do with songs that a playlist has already.
+const (
+	RepeatsAdd  = "add"  // adds them again
+	RepeatsSkip = "skip" // adds only the others
+	RepeatsAsk  = "ask"  // adds nothing and gives a model.Conflict, whose options are the other two
+)
+
+// Add puts songs at the end. Without a word about repeats, it adds them again.
+func (s *Service) Add(ctx context.Context, id string, songs Songs, repeats string) (model.PlaylistAddition, error) {
 	tracks, err := s.tracks(ctx, songs)
 	if err != nil {
-		return model.Playlist{}, err
+		return model.PlaylistAddition{}, err
 	}
 	if len(tracks) == 0 {
-		return model.Playlist{}, fmt.Errorf("add to playlist: %w: there are no songs here", store.ErrInvalid)
+		return model.PlaylistAddition{}, fmt.Errorf("add to playlist: %w: there are no songs here", store.ErrInvalid)
 	}
-	return s.changed(ctx, id, s.Store.AddToPlaylist(ctx, id, tracks))
+	var decide func(store.Repeated) (bool, error)
+	switch repeats {
+	case RepeatsSkip:
+		decide = func(store.Repeated) (bool, error) { return true, nil }
+	case RepeatsAsk:
+		decide = func(found store.Repeated) (bool, error) { return false, askAboutRepeats(found) }
+	}
+	added, err := s.Store.AddToPlaylist(ctx, id, tracks, decide)
+	playlist, err := s.changed(ctx, id, err)
+	return model.PlaylistAddition{Playlist: playlist, AddedCount: added}, err
+}
+
+func askAboutRepeats(found store.Repeated) error {
+	name := model.Isolated(found.Playlist)
+	option := func(id, label string) model.ConflictOption {
+		return model.ConflictOption{ID: id, Label: label, ZoneIDs: []string{}}
+	}
+	question := &model.Conflict{Kind: model.ConflictRepeated, Options: []model.ConflictOption{option(RepeatsAdd, "Add all")}}
+	switch {
+	case found.Songs == 1:
+		question.Title = "Already in " + name
+		question.Options[0].Label = "Add again"
+	case found.Count == found.Songs:
+		question.Title = fmt.Sprintf("All %s songs are already in %s", model.Number(found.Songs), name)
+	default:
+		are := "are"
+		if found.Count == 1 {
+			are = "is"
+		}
+		question.Title = fmt.Sprintf("%s of %s songs %s already in %s", model.Number(found.Count), model.Number(found.Songs), are, name)
+		question.Options = slices.Insert(question.Options, 0, option(RepeatsSkip, "Add new songs"))
+	}
+	return question
 }
 
 // Remove takes entries off a playlist.

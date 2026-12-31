@@ -24,6 +24,8 @@ export class Finder {
   problem = $state('');
   /** The words for which people asked to see more than the first matches. Back shows as many again. */
   expanded = $state('');
+  /** The long lists that show everything that is in the answer, and not only the first rows. */
+  open = $state.raw<string[]>([]);
 
   /** Null after leave, so that find asks again. */
   #text: string | null = '';
@@ -48,7 +50,10 @@ export class Finder {
     // The answer from an earlier visit says nothing about other words.
     if (this.#text === null && wanted !== this.words) this.result = null;
     this.#text = wanted;
-    if (wanted !== this.expanded) this.expanded = '';
+    if (wanted !== this.expanded) {
+      this.expanded = '';
+      this.open = [];
+    }
     this.#limit = this.expanded ? most : few;
     clearTimeout(this.#timer);
     this.#request?.abort();
@@ -66,12 +71,17 @@ export class Finder {
     this.#text = null;
   }
 
-  /** Loads as much as the server allows for the same words. */
-  async more(): Promise<void> {
+  /** Loads as much as the server allows for the same words, and opens a list. */
+  async more(list = ''): Promise<void> {
     const words = this.#text;
-    this.#limit = most;
-    await this.load();
-    if (words && words === this.#text) this.expanded = words;
+    if (!words) return;
+    if (this.expanded !== words) {
+      this.#limit = most;
+      await this.load();
+      if (words !== this.#text) return;
+      this.expanded = words;
+    }
+    this.open = [...this.open, list];
   }
 
   /** Searches again, such as after the library changed. */

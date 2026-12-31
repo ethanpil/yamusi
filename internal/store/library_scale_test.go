@@ -206,7 +206,7 @@ func TestLibraryPlans(t *testing.T) {
 	for key := range letterKeys {
 		plans["letters of "+key[0]+" by "+key[1]], _ = lettersQuery(key[0], key[1])
 	}
-	for _, table := range []searchTable{searchTracks, searchAlbums, searchArtists} {
+	for _, table := range []searchTable{searchTracks, searchAlbums, searchArtists, searchGenres, searchFolders} {
 		plans["names of "+table.table] = table.stages(newSearch("love"))[0]
 	}
 	for name, q := range plans {
@@ -268,6 +268,9 @@ func checkLibrary(t *testing.T, s *Store) {
 		"track index":  `SELECT (SELECT count(*) FROM tracks) - (SELECT count(*) FROM tracks_fts)`,
 		"album index":  `SELECT (SELECT count(*) FROM albums) - (SELECT count(*) FROM albums_fts)`,
 		"artist index": `SELECT (SELECT count(*) FROM artists) - (SELECT count(*) FROM artists_fts)`,
+		"genre index":  `SELECT (SELECT count(*) FROM genres) - (SELECT count(*) FROM genres_fts)`,
+		"folder index": `SELECT (SELECT count(*) FROM directories) - (SELECT count(*) FROM directories_fts)`,
+		"folder names": `SELECT count(*) FROM directories WHERE sort_key <> sort_key(name)`,
 	}
 	for name, sql := range checks {
 		var wrong int

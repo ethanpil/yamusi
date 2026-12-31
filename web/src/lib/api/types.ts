@@ -12,6 +12,7 @@ export type ArtistDetail = Schemas['ArtistDetail'];
 export type BackupCopy = Schemas['BackupCopy'];
 export type FoundStation = Schemas['FoundStation'];
 export type Folder = Schemas['Folder'];
+export type FoundFolder = Schemas['FoundFolder'];
 export type FolderDetail = Schemas['FolderDetail'];
 export type Genre = Schemas['Genre'];
 export type Group = Schemas['Group'];

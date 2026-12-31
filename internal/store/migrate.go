@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"embed"
 	"errors"
 	"fmt"
@@ -10,10 +11,25 @@ import (
 	"path"
 	"strconv"
 	"strings"
+
+	"modernc.org/sqlite"
 )
 
 //go:embed migrations/*.sql
 var migrationFiles embed.FS
+
+// Migrations can use these functions to fill columns and indexes that Go fills otherwise.
+func init() {
+	for name, fn := range map[string]func(string) string{"sort_key": sortKey, "search_text": searchText} {
+		sqlite.MustRegisterDeterministicScalarFunction(name, 1, func(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
+			text, ok := args[0].(string)
+			if !ok {
+				return nil, fmt.Errorf("%s needs a text", name)
+			}
+			return fn(text), nil
+		})
+	}
+}
 
 // ErrNewerSchema means the database was written by a newer yamusi. Using it could lose data.
 var ErrNewerSchema = errors.New("the database was created by a newer version of yamusi: update yamusi, or restore a backup")

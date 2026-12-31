@@ -41,45 +41,81 @@ var (
 	searchArtists = searchTable{
 		table: "artists", name: "name", live: "track_count > 0", weight: "track_count",
 	}
+	searchGenres = searchTable{
+		table: "genres", name: "name", live: "track_count > 0", weight: "track_count",
+	}
+	searchFolders = searchTable{
+		table: "directories", name: "name", live: "track_count > 0", weight: "track_count",
+	}
 )
 
-// SearchLibrary returns the best matches among artists, albums, and tracks, up to limit of each, and how many there are.
-// Every word must match, the last one also as the beginning of a word. Words can come from the
+const foundFolderColumns = `
+	SELECT id, parent_id, name, track_count, coalesce((SELECT p.name FROM directories p WHERE p.id = d.parent_id), '')
+	FROM directories d `
+
+func scanFoundFolder(row scanner) (model.FoundFolder, error) {
+	var (
+		f      model.FoundFolder
+		id     int64
+		parent sql.NullInt64
+	)
+	err := row.Scan(&id, &parent, &f.Name, &f.TrackCount, &f.ParentName)
+	f.ID, f.ParentID = formatID(id), optionalID(parent)
+	return f, err
+}
+
+// SearchLibrary returns the best matches among artists, albums, tracks, genres, and folders, up to limit of each, and
+// how many there are. Every word must match, the last one also as the beginning of a word. Words can come from the
 // title, the artist, and a track's album together.
 func (s *Store) SearchLibrary(ctx context.Context, text string, limit int) (model.SearchResult, error) {
-	result := model.SearchResult{Artists: []model.Artist{}, Albums: []model.Album{}, Tracks: []model.Track{}}
+	result := model.SearchResult{
+		Artists: []model.Artist{}, Albums: []model.Album{}, Tracks: []model.Track{},
+		Genres: []model.Genre{}, Folders: []model.FoundFolder{},
+	}
 	wanted := newSearch(text)
 	if wanted.prefix == last {
 		return result, nil
 	}
 	err := s.readTx(ctx, func(tx *sql.Tx) error {
-		counts := &result.Counts
-		for t, count := range map[*searchTable]*model.Count{
-			&searchArtists: &counts.Artists, &searchAlbums: &counts.Albums, &searchTracks: &counts.Tracks,
+		for _, kind := range []struct {
+			table searchTable
+			count *model.Count
+			load  func(ids []int64) error
+		}{
+			{searchArtists, &result.Counts.Artists, func(ids []int64) (err error) {
+				result.Artists, err = loadInOrder(ctx, tx, scanArtist, artistColumns, ids)
+				return err
+			}},
+			{searchAlbums, &result.Counts.Albums, func(ids []int64) (err error) {
+				result.Albums, err = loadInOrder(ctx, tx, scanAlbum, albumColumns, ids)
+				return err
+			}},
+			{searchTracks, &result.Counts.Tracks, func(ids []int64) (err error) {
+				result.Tracks, err = loadTracks(ctx, tx, ids)
+				return err
+			}},
+			{searchGenres, &result.Counts.Genres, func(ids []int64) (err error) {
+				result.Genres, err = loadInOrder(ctx, tx, scanGenre, genreColumns, ids)
+				return err
+			}},
+			{searchFolders, &result.Counts.Folders, func(ids []int64) (err error) {
+				result.Folders, err = loadInOrder(ctx, tx, scanFoundFolder, foundFolderColumns, ids)
+				return err
+			}},
 		} {
 			var err error
-			if *count, err = t.count(ctx, tx, wanted); err != nil {
+			if *kind.count, err = kind.table.count(ctx, tx, wanted); err != nil {
+				return err
+			}
+			ids, err := search(ctx, tx, kind.table, wanted, limit)
+			if err != nil {
+				return err
+			}
+			if err := kind.load(ids); err != nil {
 				return err
 			}
 		}
-		ids, err := search(ctx, tx, searchArtists, wanted, limit)
-		if err != nil {
-			return err
-		}
-		if result.Artists, err = loadInOrder(ctx, tx, scanArtist, artistColumns, ids); err != nil {
-			return err
-		}
-		if ids, err = search(ctx, tx, searchAlbums, wanted, limit); err != nil {
-			return err
-		}
-		if result.Albums, err = loadInOrder(ctx, tx, scanAlbum, albumColumns, ids); err != nil {
-			return err
-		}
-		if ids, err = search(ctx, tx, searchTracks, wanted, limit); err != nil {
-			return err
-		}
-		result.Tracks, err = loadTracks(ctx, tx, ids)
-		return err
+		return nil
 	})
 	if err != nil {
 		return model.SearchResult{}, fmt.Errorf("search the library: %w", err)

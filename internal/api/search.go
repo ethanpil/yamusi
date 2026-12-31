@@ -56,6 +56,9 @@ func (s SearchServices) search(ctx context.Context, in *SearchInput) (model.Sear
 	s.Artwork.LinkArtists(found.Artists)
 	s.Artwork.LinkAlbums(found.Albums)
 	s.Artwork.LinkTracks(found.Tracks)
+	for i := range found.Folders {
+		found.Folders[i].ArtURL = s.Artwork.URL(artwork.Folder, found.Folders[i].ID)
+	}
 	for _, add := range []func() error{
 		func() error { return s.Playlists.add(ctx, in, &found.Playlists, &found.Counts.Playlists) },
 		func() error { return s.Stations.add(ctx, in, &found.Stations, &found.Counts.Stations) },

@@ -29,7 +29,7 @@ type Kind = keyof SearchResult['counts'];
 /** What the server finds for each scope. For everything, it's the sum of the others. */
 const kinds: Record<Scope, Kind[]> = {
   everything: [],
-  library: ['tracks', 'artists', 'albums'],
+  library: ['tracks', 'artists', 'albums', 'genres', 'folders'],
   playlists: ['playlists'],
   radio: ['stations'],
   inputs: ['inputs'],

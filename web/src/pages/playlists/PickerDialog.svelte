@@ -35,10 +35,11 @@
     chosen = '';
   });
 
-  function choose(playlist: Playlist) {
+  async function choose(playlist: Playlist) {
     if (chosen) return;
     chosen = playlist.id;
-    void playlists.choose(playlist);
+    await playlists.choose(playlist);
+    if (chosen === playlist.id) chosen = ''; // After Cancel, the list is still there.
   }
 </script>
 

@@ -44,6 +44,12 @@ type SongsInput struct {
 	StreamID string           `json:"streamId,omitempty" doc:"Takes the queue of this stream, played songs included"`
 }
 
+// AddSongsInput names songs for a playlist that may have some of them.
+type AddSongsInput struct {
+	SongsInput
+	Repeats string `json:"repeats,omitempty" enum:"add,skip,ask" default:"add" doc:"What to do with songs that the playlist has already: add them again, skip them, or ask. With ask, nothing is added if there are any, and the answer is a conflict of kind repeated. Its options are values for this field"`
+}
+
 func (in SongsInput) songs() playlist.Songs {
 	return playlist.Songs{Items: in.Items, StreamID: in.StreamID}
 }
@@ -127,8 +133,10 @@ func (p playlistRoutes) songRoutes(api huma.API) {
 	})
 	add := playlistOp(http.MethodPost, path, "add-to-playlist", "Add songs at the end of a playlist")
 	add.Description = "A playlist can have 50,000 songs. If there are too many, none is added."
-	huma.Register(api, add, func(ctx context.Context, in *playlistInput[SongsInput]) (*body[model.Playlist], error) {
-		return answer(p.Add(ctx, in.ID, in.Body.songs()))
+	add = WithConflict(api, add)
+	add.Responses["409"].Description = "The playlist has some of these songs already. Repeat the request with a choice in repeats"
+	huma.Register(api, add, func(ctx context.Context, in *playlistInput[AddSongsInput]) (*body[model.PlaylistAddition], error) {
+		return answer(p.Add(ctx, in.ID, in.Body.songs(), in.Body.Repeats))
 	})
 
 	move := playlistOp(http.MethodPost, "/{id}/move", "move-in-playlist", "Move songs in a playlist")

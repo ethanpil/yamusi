@@ -2,10 +2,10 @@
   // What a search found, in the scopes that are on the screen.
   import type { Snippet } from 'svelte';
   import { actions } from '$lib/actions.svelte';
-  import type { FoundInput, SearchResult } from '$lib/api/types';
+  import type { FoundFolder, FoundInput, Genre, SearchResult, Track } from '$lib/api/types';
   import { automation } from '$lib/automation.svelte';
   import { clock } from '$lib/clock.svelte';
-  import { facts } from '$lib/format';
+  import { count, facts } from '$lib/format';
   import { house } from '$lib/house.svelte';
   import { inputIcon, isOn } from '$lib/player/inputs';
   import Tile from '$lib/player/Tile.svelte';
@@ -21,6 +21,8 @@
   import { contentOf } from '../automation/plan';
   import AlbumCard from '../library/AlbumCard.svelte';
   import ArtistCard from '../library/ArtistCard.svelte';
+  import CollectionRow from '../library/CollectionRow.svelte';
+  import FolderRow from '../library/FolderRow.svelte';
   import Shelf from '../library/Shelf.svelte';
   import PlaylistCard from '../playlists/PlaylistCard.svelte';
   import StationCard from '../radio/StationCard.svelte';
@@ -34,18 +36,21 @@
     shown: Scope[];
     /** They aren't what the field says, so each needs its name. */
     elsewhere: boolean;
-    /** Shows everything that is in the result, and not only the first songs. */
+    /** The result has as much as the server allows. */
     all: boolean;
-    /** More is on its way. */
-    loading: boolean;
-    onexpand: () => void;
+    /** The lists of rows that show everything that is in the result, and not only the first ones. */
+    open: string[];
+    /** The list of which more is on its way. */
+    loading: string | undefined;
+    onexpand: (list?: string) => void;
   }
 
-  let { result, shown, elsewhere, all, loading, onexpand }: Props = $props();
+  let { result, shown, elsewhere, all, open, loading, onexpand }: Props = $props();
 
   /** Few songs come first, so that artists and albums are on the screen of a phone, too. */
   const few = 4;
-  const { artists, albums, tracks, playlists, stations, inputs, scenes, schedules, announcements } = $derived(result);
+  const lists = ['tracks', 'genres', 'folders'] as const;
+  const { artists, albums, tracks, genres, folders, playlists, stations, inputs, scenes, schedules, announcements } = $derived(result);
   /** The only scope. */
   const alone = $derived(shown.length === 1 ? shown[0] : undefined);
   const now = $derived(clockAt(clock.now, offsetOf(result.now)));
@@ -60,6 +65,10 @@
       ? receiverName
       : undefined;
 
+  /** The folder around it, if others have the same name, such as "CD 1". */
+  const parentOf = ({ id, name, parentName }: FoundFolder) =>
+    folders.some((other) => other.id !== id && plain(other.name) === plain(name)) ? parentName : undefined;
+
   function isPlaying({ id, receiverId }: FoundInput): boolean {
     const receiver = house.receiver(receiverId);
     return !!receiver && isOn(receiver, { id });
@@ -67,24 +76,7 @@
 </script>
 
 {#if elsewhere && alone && alone !== 'library'}<header><h2>{scopeNames[alone]}</h2></header>{/if}
-{#if shown.includes('library') && tracks.length}
-  <section>
-    <header>
-      <h2>Songs</h2>
-      {#if !all && result.counts.tracks.total > few}
-        <Button busy={loading} onclick={onexpand}>{result.counts.tracks.total > most ? 'Show more' : 'Show all'}</Button>
-      {/if}
-    </header>
-    <ul aria-label="Songs">
-      {#each all ? tracks : tracks.slice(0, few) as track (track.id)}
-        <li><SongRow {track} detail={facts(track.artist, track.album)} /></li>
-      {/each}
-    </ul>
-    {#if all && result.counts.tracks.total > tracks.length}
-      {@render rest(tracks.length, countText(result, 'tracks'))}
-    {/if}
-  </section>
-{/if}
+{#if shown.includes('library')}{@render rows('Songs', 'tracks', tracks, songRow)}{/if}
 <div class="shelves">
   {#if shown.includes('library')}
     {@render shelf('Artists', artists.length, artistCards)}
@@ -97,6 +89,10 @@
   <section><CardGrid label="Playlists">{@render playlistCards()}</CardGrid></section>
 {:else if alone === 'radio'}
   <section><CardGrid label="Radio">{@render stationCards()}</CardGrid></section>
+{/if}
+{#if shown.includes('library')}
+  {@render rows('Genres', 'genres', genres, genreRow)}
+  {@render rows('Folders', 'folders', folders, folderRow)}
 {/if}
 {#each shown.filter((one) => small.includes(one)) as one (one)}
   <section>
@@ -143,7 +139,7 @@
 {/each}
 {#if alone && isCut(result, alone)}
   {#if alone === 'library'}
-    {#if !all && result.counts.tracks.total <= few}{@render more()}{/if}
+    {#if !all && lists.every((list) => result.counts[list].total <= few)}{@render more()}{/if}
   {:else if all}
     {@render rest(most, countIn(result, alone))}
   {:else}
@@ -151,8 +147,39 @@
   {/if}
 {/if}
 
+{#snippet rows<T extends { id: string }>(title: string, list: (typeof lists)[number], items: T[], row: Snippet<[T]>)}
+  {const { total } = $derived(result.counts[list])}
+  {const whole = $derived(open.includes(list))}
+  {#if items.length}
+    <section>
+      <header>
+        <h2>{title}</h2>
+        {#if !whole && total > few}
+          <Button
+            aria-label={`${total > most ? 'Show more' : 'Show all'} ${title.toLowerCase()}`}
+            busy={loading === list}
+            onclick={() => onexpand(list)}>{total > most ? 'Show more' : 'Show all'}</Button
+          >
+        {/if}
+      </header>
+      <ul aria-label={title} data-list={list}>
+        {#each whole ? items : items.slice(0, few) as item (item.id)}<li>{@render row(item)}</li>{/each}
+      </ul>
+      {#if whole && total > items.length}{@render rest(items.length, countText(result, list))}{/if}
+    </section>
+  {/if}
+{/snippet}
+
+{#snippet songRow(track: Track)}<SongRow {track} detail={facts(track.artist, track.album)} />{/snippet}
+
+{#snippet genreRow({ id, name, trackCount }: Genre)}
+  <CollectionRow item={{ kind: 'genre', id, title: name }} href={`/genres/${id}`} detail={count(trackCount, 'song')} />
+{/snippet}
+
+{#snippet folderRow(folder: FoundFolder)}<FolderRow {folder} within={parentOf(folder)} />{/snippet}
+
 {#snippet more()}
-  <p class="end"><Button busy={loading} onclick={onexpand}>Show more</Button></p>
+  <p class="end"><Button busy={loading === ''} onclick={() => onexpand()}>Show more</Button></p>
 {/snippet}
 
 {#snippet rest(here: number, count: string)}

@@ -6,7 +6,8 @@
     open: boolean;
     title: string;
     onclose: () => void;
-    children: Snippet;
+    /** What it says below the title, if that isn't all. */
+    children?: Snippet;
     /** Buttons below the content. They stay in view while the content scrolls. */
     actions?: Snippet;
   }
@@ -16,9 +17,12 @@
 
 {#if open}
   <Modal label={title} {onclose} class="dialog light">
-    <h2>{title}</h2>
-    <!-- svelte-ignore a11y_no_noninteractive_tabindex (keyboards must reach it to scroll) -->
-    <div class="body" tabindex="0" role="group" aria-label={title}>{@render children()}</div>
+    <!-- svelte-ignore a11y_autofocus (the first button would have the focus, and a second Enter would press it) -->
+    <h2 class={{ alone: !children }} tabindex="-1" autofocus={!children}>{title}</h2>
+    {#if children}
+      <!-- svelte-ignore a11y_no_noninteractive_tabindex (keyboards must reach it to scroll) -->
+      <div class="body" tabindex="0" role="group" aria-label={title}>{@render children()}</div>
+    {/if}
     {#if actions}<div class="actions">{@render actions()}</div>{/if}
   </Modal>
 {/if}
@@ -37,6 +41,14 @@
   h2 {
     padding: 22px 22px 0;
     overflow-wrap: anywhere; /* Names can be one long word. */
+  }
+
+  h2.alone {
+    padding-bottom: 18px;
+  }
+
+  h2:focus {
+    outline: none;
   }
 
   .body {

@@ -99,6 +99,9 @@ func (s *Store) AddMusicFolder(ctx context.Context, path, name string) (model.Mu
 		if err != nil {
 			return err
 		}
+		if err := nameTop(ctx, tx, id, name); err != nil {
+			return err
+		}
 		folder, err = scanMusicFolder(tx.QueryRowContext(ctx, musicFolderQuery+" WHERE m.id = ?", id))
 		return err
 	})
@@ -124,7 +127,7 @@ func (s *Store) UpdateMusicFolder(ctx context.Context, id, path, name string) (m
 		if err := execOne(ctx, tx, "UPDATE music_folders SET path = ?, name = ? WHERE id = ?", path, name, folderID); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, "UPDATE directories SET name = ? WHERE music_folder_id = ? AND path = ''", name, folderID); err != nil {
+		if err := nameTop(ctx, tx, folderID, name); err != nil {
 			return err
 		}
 		folder, err = scanMusicFolder(tx.QueryRowContext(ctx, musicFolderQuery+" WHERE m.id = ?", folderID))
@@ -134,6 +137,21 @@ func (s *Store) UpdateMusicFolder(ctx context.Context, id, path, name string) (m
 		return model.MusicFolder{}, fmt.Errorf("change a music folder: %w", err)
 	}
 	return folder, nil
+}
+
+// nameTop gives the directory of a music folder the same name, also in the search index.
+func nameTop(ctx context.Context, tx *sql.Tx, musicFolderID int64, name string) error {
+	var id int64
+	err := tx.QueryRowContext(ctx, "UPDATE directories SET name = ?, sort_key = ? WHERE music_folder_id = ? AND path = '' RETURNING id",
+		name, sortKey(name), musicFolderID).Scan(&id)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, "DELETE FROM directories_fts WHERE rowid = ?", id); err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, "INSERT INTO directories_fts (rowid, name) VALUES (?, ?)", id, searchText(name))
+	return err
 }
 
 // checkMusicFolder tidies the path and name, and refuses a folder that overlaps another one,
@@ -216,6 +234,10 @@ func (s *Store) removeMusicFolder(ctx context.Context, id string) error {
 		}
 	}
 	return s.write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, "DELETE FROM directories_fts WHERE rowid IN (SELECT id FROM directories WHERE music_folder_id = ?)", folderID)
+		if err != nil {
+			return err
+		}
 		return execOne(ctx, tx, "DELETE FROM music_folders WHERE id = ?", folderID)
 	})
 }

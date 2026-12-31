@@ -311,7 +311,28 @@ const steps = {
     await page.getByRole('menuitem', { name: 'Add to playlist' }).click();
     await page.waitForTimeout(400); // Dialogs ignore taps right after they open.
     await dialog('Add to playlist').getByRole('button', { name: /^Evening/ }).dblclick();
+    await button('Add again').click();
     await dialog('Add to playlist').waitFor({ state: 'detached' });
+
+    // Of an album, people can add only what is new.
+    const evening = (await request('GET', '/playlists')).items.find(({ name }) => name === 'Evening');
+    const { items: kept } = await request('GET', `/playlists/${evening.id}/tracks`);
+    await request('POST', `/playlists/${evening.id}/remove`, { entryIds: [kept[4].id] });
+    await button(`More for ${album.title}`).click();
+    await page.getByRole('menuitem', { name: 'Add to playlist' }).click();
+    await page.waitForTimeout(400);
+    await dialog('Add to playlist').getByRole('button', { name: /^Evening/ }).click();
+    const repeated = dialog('4 of 5 songs are already in Evening');
+    // Enter must not answer a question that nobody has read yet.
+    await repeated.waitFor();
+    await page.keyboard.press('Enter');
+    await repeated.getByRole('button', { name: 'Add new songs' }).click();
+    await page.getByText('1 song added to Evening').waitFor();
+    await dialog('Add to playlist').waitFor({ state: 'detached' });
+    const { items: grown } = await request('GET', `/playlists/${evening.id}/tracks`);
+    assert.deepEqual(grown.map((entry) => entry.track.title), [...songs.slice(0, 4), songs[1], songs[4]]);
+    // The next steps need the songs in another order.
+    await request('POST', `/playlists/${evening.id}/move`, { entryIds: [grown[4].id] });
 
     await page.getByRole('link', { name: 'Playlists' }).click();
     await page.getByRole('link', { name: 'Evening' }).click();
@@ -480,10 +501,21 @@ const steps = {
     await page.keyboard.press('/');
     await page.keyboard.type(album.title, { delay: 20 });
     await page.getByText('No matches in Playlists.').waitFor();
-    await page.getByRole('link', { name: album.title }).waitFor();
+    await page.getByRole('link', { name: album.title, exact: true }).waitFor();
     assert.equal(await page.locator('nav [aria-current]').count(), 0);
     assert.equal(await field.evaluate((node) => node === document.activeElement), true);
     await page.keyboard.press('Escape');
+    await page.getByRole('heading', { name: 'Playlists', level: 1 }).waitFor();
+
+    // Genres and folders come below the rest.
+    await field.fill('test');
+    await page.getByRole('list', { name: 'Genres' }).getByRole('link', { name: /^Test/ }).waitFor();
+    await field.fill(hebrew.title.slice(0, 4)); // The folder has it in another spelling.
+    const folders = page.getByRole('list', { name: 'Folders' });
+    await folders.getByRole('link', { name: new RegExp(`^${hebrew.title}`) }).click();
+    await page.getByRole('heading', { name: hebrew.title, level: 1 }).waitFor();
+    assert.match(page.url(), /\/folders\/\d+$/);
+    await page.getByRole('link', { name: 'Playlists' }).first().click();
     await page.getByRole('heading', { name: 'Playlists', level: 1 }).waitFor();
 
     await field.fill('evening');
@@ -924,10 +956,10 @@ const steps = {
     const field = page.getByRole('textbox', { name: 'Search' });
     await field.fill(album.title);
     await button('Search in: Library').waitFor();
-    await page.getByRole('link', { name: album.title }).tap();
+    await page.getByRole('link', { name: album.title, exact: true }).tap();
     await page.getByRole('heading', { name: album.title }).waitFor();
     await page.goBack();
-    await page.getByRole('link', { name: album.title }).waitFor();
+    await page.getByRole('link', { name: album.title, exact: true }).waitFor();
     await magnifier.tap();
     assert.equal(await field.inputValue(), album.title);
     await button('More pages').tap();

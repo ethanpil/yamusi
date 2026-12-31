@@ -361,7 +361,8 @@ func (s *Store) CreatePlaylist(ctx context.Context, name string, trackIDs []stri
 		if id, err = res.LastInsertId(); err != nil {
 			return err
 		}
-		return appendSongs(ctx, tx, id, trackIDs)
+		_, err = appendSongs(ctx, tx, id, trackIDs)
+		return err
 	})
 	if err != nil {
 		return "", fmt.Errorf("create playlist: %w", err)
@@ -424,46 +425,111 @@ func (s *Store) DeletePlaylist(ctx context.Context, id string) error {
 }
 
 // AddToPlaylist adds songs at the end. Unknown ones are left out, and if that is all, it returns ErrNotFound.
-func (s *Store) AddToPlaylist(ctx context.Context, id string, trackIDs []string) error {
-	err := s.changePlaylist(ctx, id, func(tx *sql.Tx, id int64) error { return appendSongs(ctx, tx, id, trackIDs) })
+//
+// If the playlist has some of them already, missing ones included, it asks repeats what to do, unless that is nil. An error
+// from there means that nothing is added. It returns how many entries are new.
+func (s *Store) AddToPlaylist(ctx context.Context, id string, trackIDs []string, repeats func(Repeated) (onlyNew bool, err error)) (added int, err error) {
+	err = s.changePlaylist(ctx, id, func(tx *sql.Tx, id int64) error {
+		if repeats == nil {
+			added, err = appendSongs(ctx, tx, id, trackIDs)
+			return err
+		}
+		found, fresh, err := findRepeated(ctx, tx, id, trackIDs)
+		if err != nil {
+			return err
+		}
+		if found.Count > 0 {
+			onlyNew, err := repeats(found)
+			if err != nil {
+				return err
+			}
+			if onlyNew {
+				trackIDs = fresh
+			}
+		}
+		added, err = appendSongs(ctx, tx, id, trackIDs)
+		return err
+	})
 	if err != nil {
-		return fmt.Errorf("add to playlist: %w", err)
+		return 0, fmt.Errorf("add to playlist: %w", err)
 	}
-	return nil
+	return added, nil
 }
 
-func appendSongs(ctx context.Context, tx *sql.Tx, playlistID int64, trackIDs []string) error {
+// Repeated tells how many of the songs that are to be added a playlist has already. A song that is there or among the
+// added ones more than once counts once.
+type Repeated struct {
+	Playlist string // its name
+	Count    int
+	Songs    int // all that are to be added
+}
+
+// findRepeated also returns the songs that the playlist doesn't have, each once.
+func findRepeated(ctx context.Context, tx *sql.Tx, playlistID int64, trackIDs []string) (found Repeated, fresh []string, err error) {
+	list, err := parseIDs(trackIDs)
+	if err != nil {
+		return found, nil, err
+	}
+	if err := tx.QueryRowContext(ctx, "SELECT name FROM playlists WHERE id = ?", playlistID).Scan(&found.Playlist); err != nil {
+		return found, nil, err
+	}
+	ids, err := queryAll(ctx, tx, scanInt, "SELECT j.value FROM json_each(?) AS j WHERE "+knownSong+" GROUP BY j.value ORDER BY min(j.key)", list)
+	if err != nil {
+		return found, nil, err
+	}
+	here, err := queryAll(ctx, tx, scanInt, "SELECT DISTINCT track_id FROM playlist_entries WHERE playlist_id = ?", playlistID)
+	if err != nil {
+		return found, nil, err
+	}
+	has := make(map[int64]bool, len(here))
+	for _, id := range here {
+		has[id] = true
+	}
+	found.Songs = len(ids)
+	for _, id := range ids {
+		if has[id] {
+			found.Count++
+		} else {
+			fresh = append(fresh, formatID(id))
+		}
+	}
+	return found, fresh, nil
+}
+
+// knownSong is SQL that leaves out IDs from json_each, called j, which no song has.
+const knownSong = "(EXISTS (SELECT 1 FROM tracks WHERE id = j.value) OR EXISTS (SELECT 1 FROM lost_tracks WHERE id = j.value))"
+
+func appendSongs(ctx context.Context, tx *sql.Tx, playlistID int64, trackIDs []string) (added int, err error) {
 	if len(trackIDs) == 0 {
-		return nil
+		return 0, nil
 	}
 	list, err := parseIDs(trackIDs)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	var count, end int64
 	err = tx.QueryRowContext(ctx, "SELECT count(*), coalesce(max(position), 0) FROM playlist_entries WHERE playlist_id = ?", playlistID).
 		Scan(&count, &end)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	res, err := tx.ExecContext(ctx, `
 		INSERT INTO playlist_entries (playlist_id, position, track_id)
-		SELECT ?, ? + (j.key + 1) * ?, j.value FROM json_each(?) AS j
-		WHERE EXISTS (SELECT 1 FROM tracks WHERE id = j.value) OR EXISTS (SELECT 1 FROM lost_tracks WHERE id = j.value)
-		ORDER BY j.key`, playlistID, end, int64(positionGap), list)
+		SELECT ?, ? + (j.key + 1) * ?, j.value FROM json_each(?) AS j WHERE `+knownSong+` ORDER BY j.key`,
+		playlistID, end, int64(positionGap), list)
 	if err != nil {
-		return err
+		return 0, err
 	}
-	added, err := res.RowsAffected()
+	n, err := res.RowsAffected()
 	switch {
 	case err != nil:
-		return err
-	case added == 0:
-		return ErrNotFound
-	case count+added > MaxPlaylistSongs:
-		return fmt.Errorf("%w: a playlist can have 50,000 songs. Choose fewer songs", ErrInvalid)
+		return 0, err
+	case n == 0:
+		return 0, ErrNotFound
+	case count+n > MaxPlaylistSongs:
+		return 0, fmt.Errorf("%w: a playlist can have 50,000 songs. Choose fewer songs", ErrInvalid)
 	}
-	return nil
+	return int(n), nil
 }
 
 // parseIDs returns the IDs for json_each, without those that can't exist.

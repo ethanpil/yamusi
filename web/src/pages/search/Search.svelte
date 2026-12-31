@@ -36,7 +36,8 @@
   /** For screen readers, which don't see that the page changed. */
   const matches = $derived(result && filled.length ? countIn(result, ...shown) : '');
   const all = $derived(!!finder.expanded && finder.expanded === text.trim());
-  let loading = $state(false);
+  /** The list that people asked to see more of, or empty for the rest. */
+  let loading = $state<string>();
   let results = $state<HTMLElement>();
   let status = $state<HTMLElement>();
 
@@ -91,21 +92,22 @@
     };
   });
 
-  /** Shows more, and goes on with the first new one. */
-  async function expand() {
-    const old = new Set(hits());
+  /** Shows more, and goes on with the first new one in the list. */
+  async function expand(list = '') {
+    const inList = () => hits(list ? `[data-list="${list}"] li` : 'li');
+    const old = new Set(inList());
     const wanted = text;
-    loading = true;
-    await finder.more();
-    loading = false;
+    loading = list;
+    await finder.more(list);
+    loading = undefined;
     if (wanted !== text) return;
     await tick();
-    hits().find((hit) => !old.has(hit))?.focus();
+    inList().find((hit) => !old.has(hit))?.focus();
   }
 
   /** The main button or link of each result. */
-  function hits(): HTMLElement[] {
-    const items = results?.querySelectorAll<HTMLElement>('li') ?? [];
+  function hits(rows = 'li'): HTMLElement[] {
+    const items = results?.querySelectorAll<HTMLElement>(rows) ?? [];
     return [...items].flatMap((li) => li.querySelector<HTMLElement>('a, button:enabled') ?? []);
   }
 
@@ -157,7 +159,7 @@
 {#if result && filled.length}
   <!-- svelte-ignore a11y_no_static_element_interactions (only moves between the links in it) -->
   <div id="found" bind:this={results} onkeydown={resultKey}>
-    <Results {result} {shown} {elsewhere} {all} {loading} onexpand={expand} />
+    <Results {result} {shown} {elsewhere} {all} open={all ? finder.open : []} {loading} onexpand={expand} />
     {#if scope === 'radio' && online && !elsewhere}<p class="online">{@render findOnline()}</p>{/if}
     {#if others.length}
       <h2 id="more">More results</h2>

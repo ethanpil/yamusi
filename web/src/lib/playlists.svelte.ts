@@ -1,9 +1,11 @@
 // Puts songs into playlists. Every menu with "Add to playlist" only calls add, and the dialog that App
 // shows asks for the rest.
 import { cut, isolated } from './bidi';
+import { count } from './format';
 import type { Playable } from './actions.svelte';
-import { api, call } from './api/client';
+import { api, call, withConflicts } from './api/client';
 import type { Playlist, PlayItem, Stream } from './api/types';
+import { questions } from './questions.svelte';
 import { router } from './router.svelte';
 import { toasts } from './toasts.svelte';
 
@@ -52,16 +54,31 @@ export class Playlists {
     }
   }
 
-  /** Puts the songs into a playlist. */
+  /** Puts the songs into a playlist. Asks first if some are there already, and Cancel leads back to the choice. */
   async choose({ id, name }: Playlist): Promise<void> {
     const asking = this.asking;
     if (!asking) return;
     try {
       const params = { path: { id } };
-      const added = call(api.POST('/api/v1/playlists/{id}/tracks', { params, body: asking.songs }));
-      // The second tap of a double tap must not reach a song behind the dialog.
-      await Promise.all([added, new Promise((done) => setTimeout(done, settleMs))]);
-      toasts.show(`Added to ${isolated(name)}`);
+      let some = false;
+      const outcome = await withConflicts(
+        async (choice) => {
+          const repeats = (choice ?? 'ask') as 'ask' | 'add' | 'skip';
+          some = repeats === 'skip';
+          const added = call(
+            api.POST('/api/v1/playlists/{id}/tracks', { params, body: { ...asking.songs, repeats } }),
+          );
+          // The second tap of a double tap must not reach a song behind the dialog.
+          await Promise.all([added, settled()]);
+          return added;
+        },
+        // Someone can have closed the dialog meanwhile.
+        async (conflict) => (this.asking === asking ? questions.ask(conflict) : null),
+      );
+      // Nor may that of Cancel reach another playlist in the list.
+      if (!outcome.done) return void (await settled());
+      const to = isolated(name);
+      toasts.show(some ? `${count(outcome.value.addedCount, 'song')} added to ${to}` : `Added to ${to}`);
     } catch (error) {
       toasts.error(error);
     }
@@ -89,7 +106,7 @@ export class Playlists {
 
 /** As long as the server allows. */
 export const maxName = 100;
-const settleMs = 300;
+const settled = () => new Promise((done) => setTimeout(done, 300));
 
 /** The one that changed last comes first, because people often add several songs to the same one. */
 export function newest(a: Playlist, b: Playlist): number {

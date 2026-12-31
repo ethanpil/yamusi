@@ -25,6 +25,12 @@ type Playlist struct {
 	UpdatedAt *time.Time `json:"updatedAt,omitempty" doc:"Not for automatic ones"`
 }
 
+// PlaylistAddition is a playlist after songs were added.
+type PlaylistAddition struct {
+	Playlist
+	AddedCount int `json:"addedCount" doc:"How many songs were added"`
+}
+
 // PlaylistEntry is one song of a playlist. The same song can be there twice, so the ID is the entry's.
 type PlaylistEntry struct {
 	ID    string `json:"id"`

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"mime"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
@@ -154,6 +155,9 @@ func TestPlaylists(t *testing.T) {
 	}
 
 	found := decode[model.SearchResult](t, h.want(200, h.do("GET", "/api/v1/search?q=night", "")))
+	if found.Genres == nil || found.Folders == nil {
+		t.Error("lists must be [] and not null")
+	}
 	if len(found.Playlists) != 3 || found.Playlists[0].ID != made.ID || len(found.Playlists[0].ArtURLs) != 2 || found.Stations == nil {
 		t.Errorf("found = %+v", found)
 	}
@@ -163,6 +167,70 @@ func TestPlaylists(t *testing.T) {
 	if got := names(list.Items, func(p model.Playlist) string { return p.Name }); got !=
 		"Favorites, Recently added, Recently played, Most played, New, Night 2, Night 3, Queue" {
 		t.Errorf("playlists = %s", got)
+	}
+}
+
+func TestAddRepeatedSongs(t *testing.T) {
+	h := newPlaylistHarness(t)
+	embers, err := h.store.Track(t.Context(), h.songs[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	const name = "\u05e2\u05e8\u05d1" // ערב
+	made := h.send(201, "POST", "", map[string]any{"name": name, "items": []model.PlayItem{{Kind: "track", ID: h.songs[0]}}})
+	path := playlistsPath + "/" + made.ID + "/tracks"
+	add := func(status int, repeats string, items ...model.PlayItem) *httptest.ResponseRecorder {
+		t.Helper()
+		body, err := json.Marshal(map[string]any{"items": items, "repeats": repeats})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return h.want(status, h.do("POST", path, string(body)))
+	}
+	album := model.PlayItem{Kind: "album", ID: embers.AlbumID}
+	song := func(i int) model.PlayItem { return model.PlayItem{Kind: "track", ID: h.songs[i]} }
+	ask := func(want string, items ...model.PlayItem) {
+		t.Helper()
+		question := decode[model.Conflict](t, add(409, "ask", items...))
+		got := question.Title
+		for _, o := range question.Options {
+			got += " | " + o.ID + ": " + o.Label
+		}
+		if got != want || question.Kind != model.ConflictRepeated || question.Body != "" {
+			t.Errorf("got %q, want %q", got, want)
+		}
+	}
+	const shown = "\u2068" + name + "\u2069"
+	ask("Already in "+shown+" | add: Add again", song(0))
+	ask("1 of 2 songs is already in "+shown+" | skip: Add new songs | add: Add all", album)
+	ask("1 of 3 songs is already in "+shown+" | skip: Add new songs | add: Add all", album, song(2), song(0))
+	if got := h.titles(made.ID); got != "Ember" {
+		t.Errorf("a question added songs: %s", got)
+	}
+
+	added := decode[model.PlaylistAddition](t, add(200, "skip", album))
+	if added.AddedCount != 1 || added.TrackCount != 2 || added.ID != made.ID || h.titles(made.ID) != "Ember, Glow" {
+		t.Errorf("added %+v", added)
+	}
+	ask("2 of 3 songs are already in "+shown+" | skip: Add new songs | add: Add all", album, song(2))
+	ask("All 2 songs are already in "+shown+" | add: Add all", album)
+	if added := decode[model.PlaylistAddition](t, add(200, "skip", album)); added.AddedCount != 0 || added.TrackCount != 2 {
+		t.Errorf("added %+v", added)
+	}
+	if added := decode[model.PlaylistAddition](t, add(200, "add", album)); added.AddedCount != 2 || added.TrackCount != 4 {
+		t.Errorf("added %+v", added)
+	}
+	if added := decode[model.PlaylistAddition](t, add(200, "ask", song(2))); added.AddedCount != 1 {
+		t.Errorf("added %+v", added)
+	}
+	// Clients from before the question add everything, also a queue.
+	h.queue = h.songs[:2]
+	if p := h.send(200, "POST", "/"+made.ID+"/tracks", map[string]any{"streamId": "stream"}); p.TrackCount != 7 {
+		t.Errorf("playlist = %+v", p)
+	}
+	w := h.want(409, h.do("POST", path, `{"streamId":"stream","repeats":"ask"}`))
+	if got := decode[model.Conflict](t, w).Title; got != "All 2 songs are already in "+shown {
+		t.Errorf("got %q for a queue", got)
 	}
 }
 

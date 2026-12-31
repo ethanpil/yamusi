@@ -1,6 +1,7 @@
 package model
 
 import (
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -30,6 +31,15 @@ func Sentence(text string) string {
 		return ""
 	}
 	return Capitalized(text) + "."
+}
+
+// Number writes a count for people, such as "12,345".
+func Number(n int) string {
+	text := strconv.Itoa(n)
+	for at := len(text) - 3; at > 0; at -= 3 {
+		text = text[:at] + "," + text[at:]
+	}
+	return text
 }
 
 // isRightToLeft knows the blocks of Unicode for Hebrew, Arabic, and their relatives.

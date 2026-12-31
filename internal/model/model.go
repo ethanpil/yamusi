@@ -208,11 +208,13 @@ const (
 	ConflictTogether = "together"
 	// ConflictSilent: a station that is to be saved doesn't answer. No zone changes.
 	ConflictSilent = "silent"
+	// ConflictRepeated: a playlist has some of the songs that are to be added. No zone changes.
+	ConflictRepeated = "repeated"
 )
 
 // Conflict says that a request would change zones that weren't asked for.
 type Conflict struct {
-	Kind    string           `json:"kind" doc:"shared, needs_main, follows, unreachable, paused, together, or silent. More can follow"`
+	Kind    string           `json:"kind" doc:"shared, needs_main, follows, unreachable, paused, together, silent, or repeated. More can follow"`
 	Title   string           `json:"title"`
 	Body    string           `json:"body"`
 	Options []ConflictOption `json:"options"`
@@ -346,6 +348,8 @@ type SearchResult struct {
 	Artists       []Artist       `json:"artists"`
 	Albums        []Album        `json:"albums"`
 	Tracks        []Track        `json:"tracks"`
+	Genres        []Genre        `json:"genres"`
+	Folders       []FoundFolder  `json:"folders"`
 	Playlists     []Playlist     `json:"playlists"`
 	Stations      []Station      `json:"stations" doc:"Saved stations"`
 	Inputs        []FoundInput   `json:"inputs" doc:"Inputs of all receivers that can be reached now, once per receiver"`
@@ -361,6 +365,8 @@ type SearchCounts struct {
 	Artists       Count `json:"artists"`
 	Albums        Count `json:"albums"`
 	Tracks        Count `json:"tracks"`
+	Genres        Count `json:"genres"`
+	Folders       Count `json:"folders"`
 	Playlists     Count `json:"playlists"`
 	Stations      Count `json:"stations"`
 	Inputs        Count `json:"inputs"`
@@ -373,6 +379,12 @@ type SearchCounts struct {
 type Count struct {
 	Total int  `json:"total"`
 	More  bool `json:"more" doc:"True if there are more than total, so show it as 1000+"`
+}
+
+// FoundFolder is a folder that a search found. Many are called "CD 1", so it has the name of the folder around it.
+type FoundFolder struct {
+	Folder
+	ParentName string `json:"parentName,omitempty" doc:"The folder that contains it. Missing for a music folder"`
 }
 
 // FoundInput is an input that a search found, with its receiver.

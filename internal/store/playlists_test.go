@@ -1,6 +1,7 @@
 package store
 
 import (
+	"errors"
 	"fmt"
 	"math/rand/v2"
 	"slices"
@@ -62,7 +63,7 @@ func TestPlaylistOfPeople(t *testing.T) {
 
 	l.clock.t = l.clock.t.Add(time.Hour)
 	must(t, l.RenamePlaylist(ctx, id, "Zebra"))
-	must(t, l.AddToPlaylist(ctx, id, []string{b, "9999"}))
+	must(t, second(l.AddToPlaylist(ctx, id, []string{b, "9999"}, nil)))
 	must(t, l.RemoveFromPlaylist(ctx, id, []string{entries[0].ID, "9999"}))
 	if got := entryTitles(l.entries(id)); got != "Bbb, Aa, Cccc, Bbb" {
 		t.Errorf("songs = %s", got)
@@ -88,6 +89,63 @@ func TestPlaylistOfPeople(t *testing.T) {
 	}
 }
 
+func TestRepeatedSongs(t *testing.T) {
+	l := openLibrary(t)
+	ctx := t.Context()
+	a, b, c := l.threeSongs()
+	id := l.playlist("Evening", a, a, b)
+	l.setMissing(true, b)
+	stop := errors.New("stop")
+	for _, tt := range []struct {
+		what  string
+		songs []string
+		want  Repeated // Without a count, nobody is asked.
+		added int      // if only new ones are wanted
+	}{
+		{"new ones", []string{c, c}, Repeated{}, 2},
+		{"one that is there twice", []string{a}, Repeated{"Evening", 1, 1}, 0},
+		{"one twice", []string{a, a, c, c}, Repeated{"Evening", 1, 2}, 1},
+		{"a missing one", []string{b, c}, Repeated{"Evening", 1, 2}, 1},
+		{"with unknown ones", []string{"9999", "x", a, b}, Repeated{"Evening", 2, 2}, 0},
+	} {
+		var asked Repeated
+		answer := func(onlyNew bool, err error) func(Repeated) (bool, error) {
+			return func(found Repeated) (bool, error) { asked = found; return onlyNew, err }
+		}
+		before := len(l.entries(id))
+		if tt.want.Count > 0 {
+			_, err := l.AddToPlaylist(ctx, id, tt.songs, answer(false, stop))
+			wantErr(t, err, stop)
+			equal(t, tt.what, asked, tt.want)
+			equal(t, tt.what+": songs after the question", len(l.entries(id)), before)
+		}
+		added, err := l.AddToPlaylist(ctx, id, tt.songs, answer(true, nil))
+		must(t, err)
+		entries := l.entries(id)
+		equal(t, tt.what, asked, tt.want)
+		equal(t, tt.what+": added", [2]int{added, len(entries) - before}, [2]int{tt.added, tt.added})
+		var ids []string
+		for _, e := range entries[before:] {
+			ids = append(ids, e.ID)
+		}
+		must(t, l.RemoveFromPlaylist(ctx, id, ids))
+	}
+	added, err := l.AddToPlaylist(ctx, id, []string{a, c, a}, func(Repeated) (bool, error) { return false, nil })
+	must(t, err)
+	equal(t, "all of them", added, 3)
+	equal(t, "songs", entryTitles(l.entries(id)), "Aa, Aa, Bbb, Aa, Cccc, Aa")
+
+	// A song whose music folder was removed is still the same song.
+	other := l.playlist("Other", a)
+	must(t, l.RemoveMusicFolder(ctx, l.folder))
+	_, err = l.AddToPlaylist(ctx, other, []string{a, c}, func(found Repeated) (bool, error) {
+		equal(t, "lost ones", found, Repeated{"Other", 1, 2})
+		return true, nil
+	})
+	must(t, err)
+	equal(t, "songs of the other", entryTitles(l.entries(other)), "Aa, Cccc")
+}
+
 func TestPlaylistRefusals(t *testing.T) {
 	l := openLibrary(t)
 	ctx := t.Context()
@@ -103,8 +161,8 @@ func TestPlaylistRefusals(t *testing.T) {
 		"rename unknown":       {l.RenamePlaylist(ctx, "99", "x"), ErrNotFound},
 		"rename favorites":     {l.RenamePlaylist(ctx, model.PlaylistFavorites, "x"), ErrInvalid},
 		"delete favorites":     {l.DeletePlaylist(ctx, model.PlaylistFavorites), ErrInvalid},
-		"add to unknown":       {l.AddToPlaylist(ctx, "x", []string{a}), ErrNotFound},
-		"add to most played":   {l.AddToPlaylist(ctx, model.PlaylistMostPlayed, []string{a}), ErrInvalid},
+		"add to unknown":       {second(l.AddToPlaylist(ctx, "x", []string{a}, nil)), ErrNotFound},
+		"add to most played":   {second(l.AddToPlaylist(ctx, model.PlaylistMostPlayed, []string{a}, nil)), ErrInvalid},
 		"move of another list": {l.MoveInPlaylist(ctx, id, []string{l.entries(other)[0].ID}, ""), ErrInvalid},
 		"before another list":  {l.MoveInPlaylist(ctx, id, []string{l.entries(id)[0].ID}, l.entries(other)[0].ID), ErrInvalid},
 	} {
@@ -128,7 +186,7 @@ func TestPlaylistLimit(t *testing.T) {
 	l := openLibrary(t)
 	a, _, _ := l.threeSongs()
 	id := l.playlist("Full", slices.Repeat([]string{a}, MaxPlaylistSongs)...)
-	wantErr(t, l.AddToPlaylist(t.Context(), id, []string{a}), ErrInvalid)
+	wantErr(t, second(l.AddToPlaylist(t.Context(), id, []string{a}, nil)), ErrInvalid)
 	if p, err := l.Playlist(t.Context(), id); err != nil || p.TrackCount != MaxPlaylistSongs {
 		t.Errorf("playlist = %+v, %v", p, err)
 	}
@@ -354,6 +412,11 @@ func TestPlaylistScale(t *testing.T) {
 	}
 	var id string
 	timed("create", 3*time.Second, func() { id = l.playlist("Big", songs...) })
+	timed("find repeated songs", time.Second, func() {
+		stop := errors.New("stop")
+		_, err := l.AddToPlaylist(ctx, id, songs, func(Repeated) (bool, error) { return false, stop })
+		wantErr(t, err, stop)
+	})
 	entries := l.entries(id)
 	middle, end := entries[len(entries)/2].ID, entries[len(entries)-1].ID
 	timed("move one", 50*time.Millisecond, func() { must(t, l.MoveInPlaylist(ctx, id, []string{end}, middle)) })
