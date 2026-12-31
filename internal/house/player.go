@@ -37,9 +37,8 @@ const maxStarts = 3
 // receiver ignores it, which happens after standby. The zones must be ready: see House.Connect. If caller ends, it stops
 // between two requests. A request that is canceled halfway would overlap with the next one.
 func (p *Player) Start(caller context.Context, m upnp.Media) error {
-	ctx, cancel := context.WithCancel(context.WithoutCancel(caller))
-	defer cancel()
-	defer context.AfterFunc(p.h.base, cancel)() //nolint:contextcheck // Only the end of Run ends a request.
+	ctx, end := p.h.whole(caller)
+	defer end()
 	p.h.mu.Lock()
 	p.d.live.playError = ""
 	p.h.mu.Unlock()

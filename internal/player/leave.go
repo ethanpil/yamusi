@@ -248,6 +248,9 @@ func (p *Player) connectMore(ctx context.Context, s *stream, zones []string) err
 	}
 	result, err := p.house.Connect(a.ctx, house.ConnectRequest{ZoneIDs: zones, Keep: keep, Unasked: true}) //nolint:contextcheck // a.ctx comes from ctx.
 	a.settle(result, s, nil)
+	if !errors.Is(err, ErrSuperseded) {
+		p.noteDropped(ctx, s, zones)
+	}
 	return err
 }
 

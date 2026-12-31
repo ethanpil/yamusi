@@ -294,6 +294,9 @@ type token chan struct{}
 func newToken() token { return make(token, 1) }
 
 func (t token) take(ctx context.Context) error {
+	if ctx.Err() != nil {
+		return context.Cause(ctx)
+	}
 	select {
 	case t <- struct{}{}:
 		return nil

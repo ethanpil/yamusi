@@ -31,6 +31,8 @@ type action struct {
 	claimed []*device
 	// silent are the claimed receivers that gave no answer in time. The action goes on without them.
 	silent []string
+	// ours says that the music is yamusi's. Otherwise, it only lets more zones hear what another app plays.
+	ours bool
 	// exact lets it look at the receivers again even if they answered a moment ago.
 	exact bool
 	*watch
@@ -85,10 +87,8 @@ func (h *House) Hurry(zoneIDs []string) {
 // steady makes sure that an action completes once it has begun to change receivers so that zones that nobody selected
 // go on. Halfway, those can be silent or off.
 func (a *action) steady() (stop func()) {
-	ctx, cancel := context.WithCancel(context.WithoutCancel(a.ctx))
-	a.ctx = ctx
-	undo := context.AfterFunc(a.h.base, cancel)
-	return func() { undo(); cancel() }
+	a.ctx, stop = a.h.whole(a.ctx)
+	return stop
 }
 
 func (a *action) finish() {
@@ -270,7 +270,7 @@ func (h *House) LookAgain(ctx context.Context, zoneIDs []string) {
 }
 
 // refresh reads receivers whose state is older than the given age. It doesn't wait longer than limit for one that is
-// slow: what is known about it has to do then. It returns the ones that gave no answer at all.
+// slow: what is known about it has to do then, and its answer comes later. It returns the ones that gave no answer at all.
 func (h *House) refresh(ctx context.Context, devices []*device, age, limit time.Duration) (silent []string) {
 	limited, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
@@ -291,13 +291,21 @@ func (h *House) refresh(ctx context.Context, devices []*device, age, limit time.
 				// Once more, because a second failure tells whether it is gone.
 				err = h.read(limited, d)
 			}
-			if err != nil && ctx.Err() == nil {
+			if err != nil && ctx.Err() == nil && h.base.Err() == nil {
 				h.log.Debug("couldn't read a receiver around a change", "receiver", d.id, "error", err)
 				signal(d.kick)
 			}
 		})
 	}
-	reads.Wait()
+	done := make(chan struct{})
+	go func() {
+		reads.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-limited.Done():
+	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	for _, d := range asked {

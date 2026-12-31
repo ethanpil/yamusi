@@ -24,6 +24,7 @@ import (
 
 	"github.com/ethanpil/yamusi/internal/library/audiotest"
 	"github.com/ethanpil/yamusi/internal/library/tags"
+	"github.com/ethanpil/yamusi/internal/media"
 	"github.com/ethanpil/yamusi/internal/model"
 	"github.com/ethanpil/yamusi/internal/store"
 )
@@ -324,7 +325,7 @@ func TestCacheStaysSmall(t *testing.T) {
 	if err != nil || total > 10_000 || total != c.total {
 		t.Errorf("the cache has %d bytes and counted %d, %v", total, c.total, err)
 	}
-	if c.has(key(0), 160) || !c.has(key(19), 160) {
+	if c.use(key(0), 160) || !c.use(key(19), 160) {
 		t.Error("the wrong pictures were deleted")
 	}
 }
@@ -420,6 +421,7 @@ func (b *bench) allowOnline(allow bool) {
 
 func (b *bench) goOnline(w *fakeWeb) {
 	b.online.musicBrainz, b.online.coverArt = w.URL, w.URL
+	b.online.client = media.PublicClient(true)
 	b.online.pause, b.online.trouble = 100*time.Millisecond, 100*time.Millisecond
 	runCtx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
@@ -495,6 +497,47 @@ func TestOnlineTroubleIsntRemembered(t *testing.T) {
 		_, err := b.Get(t.Context(), Album, track.AlbumID, 320)
 		return err == nil
 	})
+}
+
+func TestOnlineStaysOnTheInternet(t *testing.T) {
+	w := newFakeWeb(t)
+	if _, err := newBench(t, nil).online.get(t.Context(), w.URL, 1); !errors.Is(err, media.ErrStationAddress) {
+		t.Errorf("got %v", err)
+	}
+}
+
+// Smaller pictures are made from the large copy, so it must not look unused while people see those.
+func TestLargeCopyStaysInUse(t *testing.T) {
+	b := newBench(t, nil)
+	b.allowOnline(true)
+	track := b.song("K/1.wav", "Band", "Known Album", nil)
+	album, err := b.db.Album(t.Context(), track.AlbumID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l, _ := lookupFor(album.Album)
+	picture := audiotest.JPEG(t, 50, 50, blue)
+	if err := errors.Join(b.cache.put(l.key, onlineSize, picture), b.Keep(t.Context(), "station", picture)); err != nil {
+		t.Fatal(err)
+	}
+	for name, show := range map[string]struct {
+		key string
+		get func() error
+	}{
+		"album":   {l.key, func() error { _, err := b.Get(t.Context(), Album, track.AlbumID, 160); return err }},
+		"station": {keptKey("station"), func() error { _, err := b.Kept(t.Context(), "station", 160); return err }},
+	} {
+		if err := show.get(); err != nil { // Makes the small copy.
+			t.Fatal(err)
+		}
+		large, old := b.cache.path(show.key, sizeSuffix(onlineSize)), time.Now().Add(-10*touchAge)
+		if err := errors.Join(os.Chtimes(large, old, old), show.get()); err != nil {
+			t.Fatal(err)
+		}
+		if info, err := os.Stat(large); err != nil || time.Since(info.ModTime()) > touchAge {
+			t.Errorf("the large picture of the %s looks unused: %v", name, err)
+		}
+	}
 }
 
 func TestLetters(t *testing.T) {

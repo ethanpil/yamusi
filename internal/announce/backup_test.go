@@ -1,6 +1,7 @@
 package announce
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"errors"
@@ -10,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"syscall"
 	"testing"
 
@@ -132,5 +134,31 @@ func TestFullDisk(t *testing.T) {
 	}
 	if left := l.files(); len(left) != 1 {
 		t.Errorf("files %v", left)
+	}
+}
+
+// JSON can't have the year 10000, so such a time would make every later backup fail.
+func TestBackupWithATimeTooLate(t *testing.T) {
+	t.Parallel()
+	l := newLab(t)
+	file, err := os.Create(filepath.Join(l.t.TempDir(), "late.zip"))
+	must(t, err)
+	defer file.Close()
+	w := zip.NewWriter(file)
+	for name, content := range map[string]string{
+		"manifest.json":      `{"format":"yamusi-backup","version":1,"createdAt":"2026-01-02T03:04:05Z","parts":["announcements"]}`,
+		"announcements.json": `[{"id":"a","name":"Dinner","file":"a.flac","createdAt":"9999-12-31T23:59:59-23:00"}]`,
+	} {
+		out, err := w.Create(name)
+		must(t, err)
+		_, err = io.WriteString(out, content)
+		must(t, err)
+	}
+	must(t, w.Close())
+	log := &strings.Builder{}
+	s := l.backups()
+	s.Log = slog.New(slog.NewTextHandler(log, nil))
+	if _, err := s.Restore(t.Context(), file); !errors.Is(err, store.ErrInvalid) || !strings.Contains(log.String(), "wrong time") {
+		t.Errorf("got %v and %s", err, log)
 	}
 }

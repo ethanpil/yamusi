@@ -13,13 +13,13 @@ services:
     # and set YAMUSI_MEDIA_URL and YAMUSI_RECEIVERS below.
     network_mode: host
     # The user and group that yamusi runs as. They must be able to read the music and write to
-    # /data.
+    # /data. Change them before the first start. The README says how to do it later.
     user: "1000:1000"
     environment:
       # Schedules run in this time zone, such as Europe/Berlin.
       TZ: Etc/UTC
       # Optional. Used on first start only, and changed in yamusi afterward. Set it in a file named
-      # .env beside this one. To use a file of its own, see "secrets" below.
+      # .env beside this one, in single quotes. To use a file of its own, see "secrets" below.
       YAMUSI_ADMIN_PASSWORD: ${YAMUSI_ADMIN_PASSWORD:-}
       # YAMUSI_ADMIN_PASSWORD_FILE: /run/secrets/admin_password
       # Only without host networking: this server's address, and those of your receivers.
@@ -36,8 +36,10 @@ services:
       # Your music. Yamusi never writes to it.
       - ./music:/music:ro
       # - ./certs:/certs:ro
-    # Yamusi writes only to /data, and needs no special rights.
+    # Yamusi writes only to /data, and needs no special rights. In /tmp, it puts links to songs whose
+    # names are in old encodings.
     read_only: true
+    tmpfs: [/tmp]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     # Yamusi stops within a few seconds, unless the disk is slow.

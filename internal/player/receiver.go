@@ -2,6 +2,8 @@ package player
 
 import (
 	"context"
+	"errors"
+	"strings"
 
 	"github.com/ethanpil/yamusi/internal/house"
 	"github.com/ethanpil/yamusi/internal/model"
@@ -61,11 +63,18 @@ func (p *Player) Tune(ctx context.Context, req TuneRequest) (*Outcome, error) {
 		return nil, err
 	}
 	// An answer can be older than the choice of the tuner in these zones. Zones that it leaves out would hear the change now.
-	if req.ZoneIDs = without(req.ZoneIDs, house.Skipped(req.Resolve)); len(req.ZoneIDs) == 0 {
+	skipped := house.Skipped(req.Resolve)
+	if req.ZoneIDs = without(req.ZoneIDs, skipped); len(req.ZoneIDs) == 0 {
 		return nil, invalid("choose a zone")
 	}
 	p.house.Refresh(ctx, req.ReceiverID)
 	hear, err := p.tuned(ctx, req)
+	if conflict, ok := errors.AsType[*model.Conflict](err); ok && len(skipped) > 0 {
+		// The next answer keeps this one, or both questions would come again and again.
+		for i := range conflict.Options {
+			conflict.Options[i].ID += ";skip:" + strings.Join(skipped, ",")
+		}
+	}
 	if err != nil {
 		return nil, err
 	}

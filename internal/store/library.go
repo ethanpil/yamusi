@@ -151,7 +151,7 @@ func checkMusicFolder(ctx context.Context, tx *sql.Tx, id int64, path, name stri
 	}
 	for _, other := range others {
 		if inside(other, path) || inside(path, other) {
-			return "", "", fmt.Errorf("%w: this folder overlaps %s. Choose another folder", ErrInvalid, ReadablePath(other))
+			return "", "", fmt.Errorf("%w: this folder overlaps %s. Choose another folder", ErrInvalid, model.Isolated(ReadablePath(other)))
 		}
 	}
 	return path, name, nil

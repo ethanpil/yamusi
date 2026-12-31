@@ -194,6 +194,9 @@ func openArchive(file *os.File) (*archive, error) {
 	case a.manifest.Version < 1:
 		return nil, Damaged("it has no version")
 	}
+	if err := CheckTimes(a.manifest.CreatedAt); err != nil {
+		return nil, err
+	}
 	for _, part := range a.manifest.Parts {
 		if !partName.MatchString(part) || a.files[part+".json"] == nil {
 			return nil, Damaged(fmt.Sprintf("part %.40q is missing", part))

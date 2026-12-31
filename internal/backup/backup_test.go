@@ -381,7 +381,7 @@ func TestRestoreIsAllOrNothing(t *testing.T) {
 
 type entry struct{ name, content string }
 
-const goodManifest = `{"format":"yamusi-backup","version":1,"parts":["library"]}`
+const goodManifest = `{"format":"yamusi-backup","version":1,"createdAt":"2026-01-02T03:04:05Z","parts":["library"]}`
 
 func (h *home) zip(entries ...entry) *os.File {
 	h.t.Helper()
@@ -414,6 +414,10 @@ func TestHostileBackups(t *testing.T) {
 		newer   = "this backup is from a newer yamusi. Update yamusi first"
 		large   = "this backup is too large. Choose another file"
 	)
+	const (
+		at   = "2026-01-02T03:04:05Z"
+		late = "9999-12-31T23:59:59-23:00" // The year 10000 in UTC, which JSON doesn't have.
+	)
 	h := newHome(t)
 	h.add("/music", song("One.flac", "One"))
 	list, err := h.Store.CreatePlaylist(t.Context(), "Evening", nil)
@@ -429,8 +433,11 @@ func TestHostileBackups(t *testing.T) {
 	flipped := bytes.Clone(good)
 	i := bytes.Index(flipped, []byte("library.json")) + len("library.json") + 20
 	flipped[i] ^= 0xff
+	withSong := func(library string) *os.File {
+		return h.zip(manifest, entry{"library.json", library}, entry{"songs.json", "[" + song + "]"})
+	}
 	receiver := func(host, zone string) *os.File {
-		return with("receivers", `[{"id":"00a0de0000aa","host":"`+host+`","zones":[{"key":"`+zone+`","maxVolume":50,"announceVolume":50}]}]`)
+		return with("receivers", `[{"id":"00a0de0000aa","host":"`+host+`","addedAt":"`+at+`","zones":[{"key":"`+zone+`","maxVolume":50,"announceVolume":50}]}]`)
 	}
 	for name, tt := range map[string]struct {
 		file *os.File
@@ -455,16 +462,22 @@ func TestHostileBackups(t *testing.T) {
 		"not JSON":         {with("library", "{"), damaged},
 		"more JSON":        {with("library", "{} {}"), damaged},
 		"unknown song":     {with("library", `{"favorites":[{"song":0}]}`), damaged},
-		"negative song":    {h.zip(manifest, entry{"library.json", `{"favorites":[{"song":-1}]}`}, entry{"songs.json", "[" + song + "]"}), damaged},
+		"negative song":    {withSong(`{"favorites":[{"song":-1}]}`), damaged},
 		"incomplete song":  {h.zip(manifest, library, entry{"songs.json", "[{}]"}), damaged},
 		"ID of a playlist": {with("library", `{"playlists":[{"id":"favorites","name":"x"}]}`), damaged},
-		"same playlists":   {with("library", `{"playlists":[{"id":"5","name":"x"},{"id":"5","name":"y"}]}`), damaged},
+		"same playlists":   {with("library", `{"playlists":[{"id":"5","name":"x","createdAt":"`+at+`","updatedAt":"`+at+`"},{"id":"5","name":"y"}]}`), damaged},
 		"scan interval":    {with("settings", `{"scanEvery":"always"}`), damaged},
 		"group ID":         {with("groups", `[{"id":"../x","name":"x"}]`), damaged},
 		"icon":             {with("groups", `[{"id":"x","name":"x","icon":"<svg>"}]`), damaged},
 		"host with a path": {receiver("192.0.2.1/x?", "main"), damaged},
 		"host name":        {receiver("router.example", "main"), damaged},
 		"zone":             {receiver("192.0.2.1", "attic"), damaged},
+		"late backup":      {h.zip(entry{"manifest.json", strings.Replace(goodManifest, at, late, 1)}, library), damaged},
+		"late playlist":    {with("library", `{"playlists":[{"id":"5","name":"x","createdAt":"`+at+`","updatedAt":"`+late+`"}]}`), damaged},
+		"late favorite":    {withSong(`{"favorites":[{"song":0,"addedAt":"` + late + `"}]}`), damaged},
+		"late play":        {withSong(`{"plays":[{"song":0,"count":1,"lastPlayedAt":"` + late + `"}]}`), damaged},
+		"late receiver":    {with("receivers", `[{"id":"00a0de0000aa","host":"192.0.2.1","addedAt":"`+late+`"}]`), damaged},
+		"no time":          {withSong(`{"favorites":[{"song":0}]}`), damaged},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := h.Restore(t.Context(), tt.file)
@@ -599,5 +612,35 @@ func TestHold(t *testing.T) {
 	h.restore(file.File)
 	if held != 0 {
 		t.Error("it wasn't released")
+	}
+}
+
+// The path of the data directory can have characters that mean something in patterns.
+func TestTidy(t *testing.T) {
+	h := newHome(t)
+	h.Dir = filepath.Join(t.TempDir(), "[music]")
+	h.Tidy() // There is no directory yet.
+	must(t, os.Mkdir(h.Dir, 0o700))
+	for _, name := range []string{draftPrefix + "123", copyPrefix + "20260102-030405.zip"} {
+		must(t, os.WriteFile(filepath.Join(h.Dir, name), nil, 0o600))
+	}
+	h.Tidy()
+	entries, err := os.ReadDir(h.Dir)
+	if err != nil || len(entries) != 1 || entries[0].Name() != copyPrefix+"20260102-030405.zip" {
+		t.Errorf("left %v, %v", entries, err)
+	}
+}
+
+func TestWarningsKeepHebrewNamesTogether(t *testing.T) {
+	const name = "\u05e1\u05dc\u05d5\u05df 2" // Salon 2.
+	i := &in{}
+	var got []string
+	i.warn = func(text string) { got = append(got, text) }
+	WarnZones(i, []string{name})
+	WarnMusic(i, name)
+	for _, text := range got {
+		if !strings.Contains(text, "\u2068"+name+"\u2069") {
+			t.Errorf("got %q", text)
+		}
 	}
 }

@@ -2,6 +2,7 @@ package library
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"image/color"
@@ -179,6 +180,56 @@ func TestWatchLimitIsLoggedOnceWithAHint(t *testing.T) {
 	}
 	if n := strings.Count(log.String(), "only scans will find changes"); n != 1 {
 		t.Errorf("logged %d times: %s", n, log.String())
+	}
+}
+
+// Someone can raise the limit while yamusi runs.
+func TestWatchLimitIsTriedAgain(t *testing.T) {
+	b := watched(t)
+	b.watch.mu.Lock()
+	b.watch.full = true
+	b.watch.mu.Unlock()
+	b.song("New/two.wav", "Two")
+	b.eventually("One", "Two")
+	dir := filepath.Join(b.music, "New")
+	if b.watch.watches(dir) {
+		t.Fatal("watched a directory beyond the limit")
+	}
+	b.Scan()
+	waitFor(t, func() bool { return b.watch.watches(dir) }, func() any { return b.watch.notify.WatchList() })
+}
+
+func TestRenamedDirectoryThatLooksLikeASong(t *testing.T) {
+	b := newBench(t)
+	b.add()
+	b.song("Album.flac/CD1/one.wav", "One")
+	b.start()
+	b.eventually("One")
+	rename(t, filepath.Join(b.music, "Album.flac"), filepath.Join(b.music, "Album"))
+	waitFor(t, func() bool { return b.watch.watches(filepath.Join(b.music, "Album/CD1")) }, func() any { return b.watch.notify.WatchList() })
+	b.song("Album/CD1/two.wav", "Two")
+	b.eventually("One", "Two")
+}
+
+// The system can take forever to answer about a share whose server is gone.
+func TestScanStopsWhileWatchingHangs(t *testing.T) {
+	b := newBench(t)
+	ctx, stop := context.WithCancel(t.Context())
+	release := make(chan struct{})
+	defer close(release)
+	w := &walk{
+		root: b.music, listDir: listDir, unknown: map[string]bool{}, dirs: map[string]dirState{},
+		before: func(string) { stop(); <-release },
+	}
+	done := make(chan error, 1)
+	go func() { done <- w.all(ctx) }()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Errorf("got %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the scan can't be stopped")
 	}
 }
 

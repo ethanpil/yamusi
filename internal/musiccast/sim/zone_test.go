@@ -469,6 +469,23 @@ func TestMaxParallelShowsOverlappingRequests(t *testing.T) {
 	}
 }
 
+// Receivers go on with what somebody asked for, also if nobody waits for the answer.
+func TestMaxParallelCountsRequestsThatWereCutOff(t *testing.T) {
+	r, c := start(t, Options{Fixture: RXS602, Quirks: Quirks{Delay: 500 * time.Millisecond}})
+	hasty := yxc.New(r.Addr(), yxc.WithTimeout(100*time.Millisecond))
+	if err := hasty.SetVolume(t.Context(), yxc.ZoneMain, 40); !errors.Is(err, yxc.ErrUnreachable) {
+		t.Errorf("got %v", err)
+	}
+	_, err := c.GetStatus(t.Context(), yxc.ZoneMain)
+	must(t, err)
+	if got := r.State().MaxParallel; got != 2 {
+		t.Errorf("MaxParallel is %d", got)
+	}
+	if got := r.State().Zone(yxc.ZoneMain).Volume; got != 40 {
+		t.Errorf("the volume is %d", got)
+	}
+}
+
 func TestCallLogStaysBounded(t *testing.T) {
 	r, _ := start(t, Options{Fixture: RXS602})
 	r.do(func() {

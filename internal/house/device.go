@@ -160,7 +160,14 @@ func (h *House) newClient(host string) *yxc.Client {
 	return yxc.New(host, options...)
 }
 
-// request sends one request, after the ones before it.
+// whole is for what a receiver still works on after somebody gave up: it ends only with the house.
+func (h *House) whole(ctx context.Context) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	stop := context.AfterFunc(h.base, cancel)
+	return ctx, func() { stop(); cancel() }
+}
+
+// request sends one request, after the ones before it. If ctx ends, it isn't sent anymore, but what was sent gets its answer.
 func (h *House) request(ctx context.Context, d *device, send func(context.Context, *yxc.Client) error) error {
 	if err := d.turn.take(ctx); err != nil {
 		return err
@@ -174,6 +181,8 @@ func (h *House) request(ctx context.Context, d *device, send func(context.Contex
 	h.mu.Lock()
 	client := d.client
 	h.mu.Unlock()
+	ctx, end := h.whole(ctx)
+	defer end()
 	err = send(ctx, client)
 	h.note(ctx, d, client, err)
 	return err
@@ -206,13 +215,15 @@ func (h *House) push(ctx context.Context, d *device, send func(context.Context, 
 	if transport == nil {
 		return upnp.ErrNoTransport
 	}
+	ctx, end := h.whole(ctx)
+	defer end()
 	return send(ctx, transport)
 }
 
 // note keeps track of whether the receiver answers.
 func (h *House) note(ctx context.Context, d *device, client *yxc.Client, err error) {
 	if err != nil && ctx.Err() != nil {
-		return // The caller gave up.
+		return // The program ends.
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()

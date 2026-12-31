@@ -531,13 +531,17 @@ func (h *House) RestoreVolumes(ctx context.Context, zones []SavedZone) {
 	for _, z := range zones {
 		h.mu.Lock()
 		d, state := h.zoneState(z.ID)
+		percent := 0.0
+		if d != nil && z.Volume != nil {
+			_, key, _ := strings.Cut(z.ID, ".")
+			percent = d.percent(key, *z.Volume)
+		}
 		h.mu.Unlock()
 		if d == nil || state.status == nil || !state.status.IsOn() {
 			continue
 		}
-		_, key, _ := strings.Cut(z.ID, ".")
 		if z.Volume != nil && state.status.Volume != nil && *state.status.Volume != *z.Volume {
-			if err := h.setVolume(ctx, z.ID, d.percent(key, *z.Volume)); err != nil {
+			if err := h.setVolume(ctx, z.ID, percent); err != nil {
 				h.log.Warn("couldn't restore a volume", "zone", z.ID, "error", err)
 			}
 		}
@@ -588,7 +592,7 @@ func (h *House) RestoreVolume(ctx context.Context, was, set SavedZone) (done boo
 	return true, nil
 }
 
-// percent converts a raw volume of a zone exactly.
+// percent converts a raw volume of a zone exactly. House.mu is held.
 func (d *device) percent(key string, raw int) float64 {
 	features, _ := d.features.Zone(key)
 	s := volumeRange(features)

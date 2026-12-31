@@ -79,11 +79,11 @@ func (h *House) interval(d *device) time.Duration {
 // readDue reads what an event named, or everything.
 func (h *House) readDue(ctx context.Context, d *device) error {
 	h.mu.Lock()
-	next, polled := d.due, d.polled
+	next, polled, online := d.due, d.polled, d.online
 	d.due = due{}
 	withMedia := d.transport != nil
 	h.mu.Unlock()
-	if next.all || polled.IsZero() {
+	if next.all || polled.IsZero() || !online { // Only a full look shows that it is back.
 		return h.read(ctx, d)
 	}
 	for _, key := range next.zones {

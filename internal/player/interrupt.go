@@ -240,16 +240,22 @@ func (p *Player) goBack(ctx context.Context, i *interruption, paused bool) {
 	p.mu.Lock()
 	m, since, said := *i.before, i.since, i.said
 	p.mu.Unlock()
-	a, err := p.begin(ctx, m.zones(), claim{polite: true})
-	if err != nil {
-		return // The program ends.
+	var a *action
+	for { // What people ask for meanwhile can end the wait, but volumes still have to go back.
+		var err error
+		if a, err = p.begin(ctx, m.zones(), claim{polite: true}); err == nil {
+			break
+		}
+		if sleep(ctx, p.pace.loading) != nil {
+			return // The program ends.
+		}
 	}
 	defer a.end()
 	p.house.LookAgain(a.ctx, m.zones()) //nolint:contextcheck // a.ctx comes from ctx.
 	if since != nil && said != nil {
 		since = p.followed(said, since)
 	}
-	left := p.levelsBack(a.ctx, m.saved.Zones, since) //nolint:contextcheck // As above.
+	left := p.levelsBack(ctx, m.saved.Zones, since) // Also if somebody ends the action now.
 
 	p.mu.Lock()
 	// Music that someone started meanwhile stays.
@@ -331,6 +337,35 @@ func (p *Player) followed(said *stream, since *house.Saved) *house.Saved {
 		}
 	}
 	return &all
+}
+
+// noteDropped looks for zones that couldn't come along when an announcement had to go on from another receiver. Nobody chose
+// that for them. So it notes what they do now as the work of the announcement, or they wouldn't go back.
+func (p *Player) noteDropped(ctx context.Context, s *stream, zones []string) {
+	p.mu.Lock()
+	at := slices.IndexFunc(p.interruptions, func(i *interruption) bool { return i.said == s && i.since != nil })
+	if at < 0 {
+		p.mu.Unlock()
+		return
+	}
+	i, dropped := p.interruptions[at], []string(nil)
+	since := *i.since
+	since.Zones = slices.Clone(since.Zones)
+	for _, now := range p.house.Save(zones).Zones {
+		n := slices.IndexFunc(since.Zones, func(z house.SavedZone) bool { return z.ID == now.ID })
+		hears := now.Source == yxc.InputServer && now.ReceiverID == s.route.ReceiverID
+		// Yamusi leaves such zones silent. Whatever else they do is a person's choice, or how it was before.
+		if n < 0 || hears || !now.On || now.Theirs || now.Source != "" && now.Source != yxc.InputServer {
+			continue
+		}
+		now.Volume, now.Muted = since.Zones[n].Volume, since.Zones[n].Muted
+		since.Zones[n], dropped = now, append(dropped, now.ID)
+	}
+	i.since, i.heard = &since, without(i.heard, dropped)
+	p.mu.Unlock()
+	if len(dropped) > 0 {
+		p.saveInterruption(ctx, i)
+	}
 }
 
 // levelsBack restores volume and mute where nobody changed them since. It returns the zones that take none now, because

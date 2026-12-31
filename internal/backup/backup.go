@@ -332,9 +332,15 @@ func (s *Service) Copy(name string) (*os.File, error) {
 
 // Tidy deletes what a crash left behind. Call it before anything else.
 func (s *Service) Tidy() {
-	drafts, _ := filepath.Glob(filepath.Join(s.Dir, draftPrefix+"*")) // The pattern is right.
-	for _, draft := range drafts {
-		if err := os.Remove(draft); err != nil {
+	entries, err := os.ReadDir(s.Dir)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		s.Log.Warn("couldn't look for unfinished backups", "error", err)
+	}
+	for _, entry := range entries {
+		if !strings.HasPrefix(entry.Name(), draftPrefix) {
+			continue
+		}
+		if err := os.Remove(filepath.Join(s.Dir, entry.Name())); err != nil {
 			s.Log.Warn("couldn't delete an unfinished backup", "error", err)
 		}
 	}

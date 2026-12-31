@@ -191,9 +191,10 @@ func (b *browser) countries(ctx context.Context) ([]model.StationCountry, error)
 		if err := b.get(ctx, path, &answer); err != nil {
 			return nil, err
 		}
-		list := []model.StationCountry{}
+		list, seen := []model.StationCountry{}, map[string]bool{}
 		for _, c := range answer {
-			if name := store.CleanStationName(c.Name); len(c.Code) == 2 && name != "" {
+			if name := store.CleanStationName(c.Name); len(c.Code) == 2 && name != "" && !seen[c.Code] {
+				seen[c.Code] = true
 				list = append(list, model.StationCountry{Code: c.Code, Name: name, StationCount: c.Count})
 			}
 		}
@@ -215,9 +216,10 @@ func (b *browser) tags(ctx context.Context, text string, limit int) ([]model.Sta
 		if err := b.get(ctx, path, &answer); err != nil {
 			return nil, err
 		}
-		list := []model.StationTag{}
+		list, seen := []model.StationTag{}, map[string]bool{"": true}
 		for _, t := range answer {
-			if name := store.CleanStationName(t.Name); name != "" {
+			if name := store.CleanStationName(t.Name); !seen[name] { // Cleaning can make two the same.
+				seen[name] = true
 				list = append(list, model.StationTag{Name: name, StationCount: t.Count})
 			}
 		}

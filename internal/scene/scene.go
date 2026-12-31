@@ -189,7 +189,7 @@ func (s *Service) Capture(ctx context.Context, zoneIDs []string) (model.SceneDra
 			return draft, err
 		}
 		if !receiver.Online {
-			return draft, fmt.Errorf("save zones as a scene: %w: %s doesn't answer. Check its power and network", store.ErrInvalid, receiver.Name)
+			return draft, fmt.Errorf("save zones as a scene: %w: %s doesn't answer. Check its power and network", store.ErrInvalid, model.Isolated(receiver.Name))
 		}
 		one := model.SceneZone{ZoneID: id, Off: !zone.Power}
 		if zone.Power {
@@ -210,7 +210,7 @@ func (s *Service) Capture(ctx context.Context, zoneIDs []string) (model.SceneDra
 	case len(playing) > 1:
 		draft.Problem = "These zones play different things. Choose what to play."
 	case playing[0].Item == nil:
-		draft.Problem = "Scenes can't start " + playing[0].Name + ". Choose something else."
+		draft.Problem = "Scenes can't start " + model.Isolated(playing[0].Name) + ". Choose something else."
 	default:
 		draft.Item, draft.ItemName = playing[0].Item, playing[0].Name
 	}

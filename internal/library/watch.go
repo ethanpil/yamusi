@@ -49,7 +49,8 @@ type watcher struct {
 	remote map[string]bool
 	// watched are the directories with a watch. Some may be deleted since.
 	watched map[string]bool
-	full    bool // The system allows no more watches.
+	// full is set once the system allows no more watches, until the next scan of a whole folder.
+	full bool
 
 	// Only run uses these.
 	dirty       request
@@ -117,16 +118,13 @@ func (w *watcher) unfollow(root string) {
 // renew prepares for a scan of a whole music folder, which sets up its watches. now is what is at
 // its path. If that isn't what was watched, the watches there are of no use anymore.
 func (w *watcher) renew(root string, now fs.FileInfo) {
-	lost := w.lost(root, now)
-	if lost {
+	if w.lost(root, now) {
 		w.drop(root)
 	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.known[root] = now
-	if lost {
-		w.full = false // The system may have taken back many watches.
-	}
+	w.full = false // Someone may have raised the limit, or removed a music folder.
 }
 
 // lost reports whether a music folder that was watched no longer is. The system drops the watches of
@@ -168,7 +166,8 @@ func (w *watcher) drop(dir string) {
 	}
 }
 
-// add watches one directory, if it is on a local disk. The scan calls it for every directory.
+// add watches one directory, if it is on a local disk. The scan calls it for every directory. It can
+// hang if the directory is on a share whose server is gone.
 func (w *watcher) add(dir string) {
 	if w.notify == nil || !w.wants(dir) {
 		return
@@ -311,6 +310,11 @@ func (w *watcher) handle(event fsnotify.Event) bool {
 	if ignored(name) {
 		return false
 	}
+	if event.Has(fsnotify.Rename) {
+		// It may have been a directory, whatever its name. The watches below still have the old names,
+		// and would report changes at places that no longer exist.
+		w.drop(event.Name)
+	}
 	if pictures[strings.ToLower(path.Ext(name))] {
 		w.artwork = true
 		return true
@@ -322,16 +326,8 @@ func (w *watcher) handle(event fsnotify.Event) bool {
 		}
 	}
 	left := event.Has(fsnotify.Remove) || event.Has(fsnotify.Rename)
-	if !isAudio(name) {
-		if left {
-			// It may have been a directory. The watches below a renamed one still have the old
-			// names, and would report changes at places that no longer exist.
-			if event.Has(fsnotify.Rename) {
-				w.drop(event.Name)
-			}
-		} else if len(children) == 0 {
-			return false
-		}
+	if !isAudio(name) && !left && len(children) == 0 {
+		return false
 	}
 	dir := path.Dir(rel)
 	if dir == "." {

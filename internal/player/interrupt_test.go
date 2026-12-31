@@ -327,6 +327,33 @@ func TestInterruptedLeaderStopsBeforeItIsOff(t *testing.T) {
 	}
 }
 
+// Somebody takes Main of the leader, and Zone3 of two receivers can't get the announcement from anywhere else. One of them is
+// left without it. That is nobody's choice, so it goes back, too.
+func TestInterruptedZoneLosesItsLeader(t *testing.T) {
+	for _, ends := range []bool{false, true} { // Whether the group ends when the leader changes its input.
+		for _, tt := range []struct{ before, others string }{{"", "a.zone3"}, {"one", "a.zone3"}, {"", ""}, {"one", ""}} {
+			t.Run(fmt.Sprintf("group ends %t, before %q, others %q", ends, tt.before, tt.others), func(t *testing.T) {
+				l := newLab(t, labOptions{songs: []float64{4000, 60}}, sim.RXA6A, sim.RXA6A)
+				l.sims["a"].ChangeQuirks(func(q *sim.Quirks) { q.UnlinkOnInputChange = ends })
+				if tt.before != "" {
+					l.play(tt.before, "b.zone3")
+				}
+				zones := []string{"a.main", "b.zone3"}
+				if tt.others != "" {
+					zones = append(zones, tt.others)
+				}
+				s := l.interrupt(l.interruption(60*time.Second, zones...))
+				l.wantHears("two", zones...)
+				l.sims["a"].SetInputByRemote("main", "hdmi1")
+				<-s.done // Without a zone that hears it, it ends early.
+				l.eventually("the zones are as before", func() bool { return !l.zone("a.zone3").On && l.zone("b.zone3").On == (tt.before != "") })
+				l.wantHears(tt.before, "b.zone3")
+				l.wantHears("input:hdmi1", "a.main")
+			})
+		}
+	}
+}
+
 func TestPausedInterruption(t *testing.T) {
 	l := newLab(t, labOptions{songs: []float64{4000, 4000}}, sim.RXS602)
 	first := l.play("one", "a.main")
@@ -1049,4 +1076,54 @@ func TestRemoteDuringAnUndo(t *testing.T) {
 	must(t, err)
 	l.wantHears("one", "a.main", "c.main")
 	l.wantHears("input:hdmi1", "b.main")
+}
+
+// TestVolumesComeBackBehindANewerRequest: somebody starts something slow during an announcement, and then something else. That
+// ends everything that waits for the first one, but the volume must still go back.
+func TestVolumesComeBackBehindANewerRequest(t *testing.T) {
+	begun, goOn := make(chan struct{}), make(chan struct{})
+	slow := ResolverFunc(func(context.Context, model.PlayItem) (*Program, error) {
+		return &Program{Input: "net_radio", Then: func(context.Context, house.Route) error {
+			close(begun)
+			<-goOn
+			return nil
+		}}, nil
+	})
+	l := newLab(t, labOptions{songs: []float64{4000, 4000}, resolvers: map[string]Resolver{"slow": slow}}, sim.RXA6A)
+	l.play("one", "a.main")
+	before := l.volume("a.main")
+	announcement := l.interrupt(l.interruption(4000*time.Second, "a.main"))
+	if l.volume("a.main") == before {
+		t.Fatal("the announcement is as loud as the music")
+	}
+	results := make(chan error, 2)
+	play := func(item model.PlayItem) {
+		_, err := l.Play(t.Context(), PlayRequest{ZoneIDs: l.ids("a.main"), Item: item})
+		results <- err
+	}
+	waiting := func(what string, ok func() bool) {
+		l.eventually(what, func() bool {
+			l.mu.Lock()
+			defer l.mu.Unlock()
+			return ok()
+		})
+	}
+	go play(model.PlayItem{Kind: "slow", ID: "1"})
+	<-begun
+	var back *action
+	waiting("the zones wait to go back", func() bool {
+		if len(l.actions) == 2 {
+			back = l.actions[1]
+		}
+		return back != nil
+	})
+	go play(l.album("one"))
+	waiting("the song ends that wait", func() bool { return !slices.Contains(l.actions, back) })
+	close(goOn)
+	<-results
+	<-results
+	l.wantDone(announcement, false)
+	l.wantLevel(before, "a.main")
+	l.wantHears("one", "a.main")
+	waiting("nothing is left of it", func() bool { return len(l.interruptions) == 0 })
 }

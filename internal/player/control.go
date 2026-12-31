@@ -177,6 +177,7 @@ const allZones = "all:"
 func (p *Player) together(command string, zones []string, resolve string, hear []string) *model.Conflict {
 	more := without(hear, zones)
 	if agreed, ok := strings.CutPrefix(resolve, allZones); ok {
+		agreed, _, _ = strings.Cut(agreed, ";")
 		more = without(more, strings.Split(agreed, ","))
 	}
 	if len(more) == 0 || resolve == house.ResolveAuto {

@@ -127,9 +127,9 @@ func (l *lab) serve(w http.ResponseWriter, r *http.Request) {
 	case path == "/json/stations/byuuid":
 		_, _ = fmt.Fprintf(w, "[%s]", l.entries[r.FormValue("uuids")])
 	case path == "/json/countries":
-		_, _ = fmt.Fprint(w, `[{"name":"Germany","iso_3166_1":"DE","stationcount":5},{"name":"","iso_3166_1":"","stationcount":1}]`)
+		_, _ = fmt.Fprint(w, `[{"name":"Germany","iso_3166_1":"DE","stationcount":5},{"name":"Germany ","iso_3166_1":"DE","stationcount":2},{"name":"","iso_3166_1":"","stationcount":1}]`)
 	case strings.HasPrefix(path, "/json/tags"):
-		_, _ = fmt.Fprint(w, `[{"name":"jazz","stationcount":7}]`)
+		_, _ = fmt.Fprint(w, `[{"name":"jazz","stationcount":7},{"name":" jazz ","stationcount":1},{"name":"","stationcount":1}]`)
 	case strings.HasPrefix(path, "/json/url/"):
 		_, _ = fmt.Fprint(w, `{"ok":true}`)
 	default:
@@ -495,5 +495,25 @@ func TestArt(t *testing.T) {
 	l.must(err)
 	if _, err := l.Art(ctx, saved.ID, 160); !errors.Is(err, artwork.ErrNone) {
 		t.Errorf("got %v", err)
+	}
+}
+
+// A restore checks saved addresses again, so none may be longer than what it accepts.
+func TestLongAddresses(t *testing.T) {
+	for _, text := range []string{
+		"a.example/" + strings.Repeat("x", maxAddress-10),
+		"http://a.example/" + strings.Repeat("\u05d0", maxAddress/4),
+	} {
+		if len(text) > maxAddress {
+			t.Fatalf("%d characters are too long already", len(text))
+		}
+		if address, err := cleanAddress(text); !errors.Is(err, store.ErrInvalid) {
+			t.Errorf("accepted %d characters, %v", len(address), err)
+		}
+	}
+	longest := "a.example/" + strings.Repeat("x", maxAddress-len("http://a.example/"))
+	address, err := cleanAddress(longest)
+	if again, errAgain := cleanAddress(address); err != nil || errAgain != nil || again != address || len(address) != maxAddress {
+		t.Errorf("%d characters, %v, and then %v", len(address), err, errAgain)
 	}
 }

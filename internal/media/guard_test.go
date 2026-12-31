@@ -33,3 +33,16 @@ func TestPublicClientStaysAwayFromThisMachine(t *testing.T) {
 	}
 	_ = response.Body.Close()
 }
+
+// A server on the internet must not redirect to devices at home. Here, this computer counts as the internet.
+func TestClientForStaysOutOfTheHome(t *testing.T) {
+	const home = "http://192.168.1.50/setPower"
+	server := httptest.NewServer(http.RedirectHandler(home, http.StatusFound))
+	defer server.Close()
+	if _, err := ClientFor(false, true).Get(server.URL); !errors.Is(err, ErrStationAddress) {
+		t.Errorf("after a redirect, got %v", err)
+	}
+	if _, err := ClientFor(true, true).Get(home); !errors.Is(err, ErrStationAddress) {
+		t.Errorf("with an address from strangers, got %v", err)
+	}
+}

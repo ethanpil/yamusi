@@ -76,9 +76,8 @@ type Reader struct {
 	log     *slog.Logger
 	limit   time.Duration
 
-	mu sync.Mutex
-	// stuck are the calls of TagLib that were left behind and still run.
-	stuck map[*call]file
+	mu      sync.Mutex
+	running map[*call]bool
 }
 
 // file tells one content of a file from another.
@@ -88,12 +87,17 @@ type file struct {
 	modTime int64 // In nanoseconds.
 }
 
-// call is one of TagLib. ended is guarded by Reader.mu.
-type call struct{ ended bool }
+// call is one of TagLib.
+type call struct {
+	file  file
+	start time.Time
+	// left means that nobody waits for it anymore. Reader.mu guards it.
+	left bool
+}
 
 // NewReader returns a reader. ffprobe is a program name or path.
 func NewReader(ffprobe string, log *slog.Logger) *Reader {
-	return &Reader{ffprobe: ffprobe, log: log, limit: readLimit, stuck: map[*call]file{}}
+	return &Reader{ffprobe: ffprobe, log: log, limit: readLimit, running: map[*call]bool{}}
 }
 
 // Read returns a file's tags and properties. The error is ErrUnreadable if the file is damaged or
@@ -202,35 +206,37 @@ func guarded[T any](ctx context.Context, r *Reader, f file, fn func() (T, error)
 		var none T
 		return none, err
 	}
-	c := &call{}
+	c := &call{file: f, start: time.Now()}
 	value, err := deadline.Do(ctx, r.limit, func() (T, error) {
+		r.mu.Lock()
+		r.running[c] = true
+		r.mu.Unlock()
 		defer func() {
 			r.mu.Lock()
 			defer r.mu.Unlock()
-			c.ended = true
-			delete(r.stuck, c)
+			delete(r.running, c)
 		}()
 		return fn()
 	})
-	if errors.Is(err, deadline.ErrExceeded) {
-		r.mu.Lock()
-		defer r.mu.Unlock()
-		if !c.ended { // It may have ended just now.
-			r.stuck[c] = f
-		}
-	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	c.left = true // It still runs if it took too long, or if ctx ended because someone stopped the scan.
 	return value, err
 }
 
 func (r *Reader) refuse(f file) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	for _, other := range r.stuck {
-		if other == f {
+	stuck := 0
+	for c := range r.running {
+		if c.left && c.file == f {
 			return errBusy
 		}
+		if c.left && time.Since(c.start) >= r.limit { // The others may only need a moment.
+			stuck++
+		}
 	}
-	if len(r.stuck) >= maxStuck {
+	if stuck >= maxStuck {
 		return errStuck
 	}
 	return nil

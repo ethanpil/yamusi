@@ -31,7 +31,7 @@ func (s *Service) Keep(ctx context.Context, name string, data []byte) error {
 // Kept returns a picture like Get. It returns ErrNone if nobody kept one, or if it was deleted to make room.
 func (s *Service) Kept(ctx context.Context, name string, size int) (Image, error) {
 	key := keptKey(name)
-	if !s.cache.has(key, onlineSize) {
+	if !s.cache.use(key, onlineSize) {
 		return Image{}, ErrNone
 	}
 	size = fitSize(size)

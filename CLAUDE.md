@@ -47,7 +47,7 @@ Self-hosted MusicCast server and controller. Go server with an embedded Svelte a
 - **`house.Connect` adds zones and never removes them.** Only `Release` removes zones. Only `player` may
   call them, or queues lose track of their zones.
 - **Every request to a receiver takes its `turn`**, and isn't canceled halfway, because the receiver still
-  works on it. The simulator's `MaxParallel` shows violations.
+  works on it. The simulator's `MaxParallel` shows violations. `House.whole` gives a context for that, also when a browser leaves.
 - **After a pause, the player starts the song again at the position** instead of sending "play". Receivers
   often begin anew or forget the song.
 - **A stop can be the first sign of a zone that leaves.** So `player` lets the music go on in the other
@@ -117,6 +117,10 @@ Self-hosted MusicCast server and controller. Go server with an embedded Svelte a
 - **Zones that go back are watched, too**, although a person asked for an undo. A `house.Return` lasts for all requests of a restore,
   and a zone that somebody took in between stays out (`taken`). The watch of any other action ends when it lets go of receivers,
   because another action can change them then.
+- **Zones that yamusi drops when an announcement goes on from another receiver are noted** (`noteDropped`). Otherwise, it looks as if
+  somebody had stopped it there, and they don't go back.
+- **Every answer to a question carries the earlier ones** (`choices.String`, and `Tune` for the zones that were skipped). Otherwise, two
+  questions take turns forever.
 - **An answer that was on its way when the music failed says nothing about the error** (`live.keepError`). Otherwise, the error
   gets lost, and the stop looks as if somebody had paused.
 - **`player.Reserve` keeps new announcements out of the zones** until the schedule has started. Otherwise, the next announcement in the
@@ -133,6 +137,9 @@ Self-hosted MusicCast server and controller. Go server with an embedded Svelte a
 - **Tokens must be declared again where `color-scheme` changes.** The build turns `light-dark()` into
   variables that are worked out where they are declared, so `color-scheme: light` alone does nothing.
   Use the `.light` class. `npm run dev` doesn't show the problem.
+- **Chrome closes a modal without asking** after several Back presses on Android. So `Modal` opens it again before `onclose`, or
+  the app thinks that a form is open that nobody sees.
+- **A heart counts until the song loads again** (`Actions.isFavorite`), and not until the news about it, which comes first.
 - **`position: fixed` fails inside long lists**, because `VirtualList` moves its rows with `transform`.
   Use the top layer (`popover` or `dialog`), as `Menu` does.
 - **The playlists `favorites` and `songs` are built into `store.TrackIDs`.** A resolver for people's own
@@ -156,9 +163,10 @@ Self-hosted MusicCast server and controller. Go server with an embedded Svelte a
   "Find stations".
 - **"No matches" shows only if it's true for the words on the screen.** The last answer stays until the next one is here, so that
   nothing flickers, and it can belong to longer words.
-- **Addresses that strangers choose must be public.** That covers station pictures, stations from Radio
-  Browser, and whatever a server on the internet redirects or links to. Many devices at home, receivers
-  included, take commands as plain requests. Only people may enter an address at home (`media/guard.go`).
+- **Addresses that strangers choose must be public.** That covers station pictures, covers that services and stations
+  give a receiver, stations from Radio Browser, and whatever a server on the internet redirects or links to. Many devices
+  at home, receivers included, take commands as plain requests. Only people and media servers at home (the input
+  "server") may name an address at home (`media/guard.go`).
   Each run of FFmpeg has one `trail` for all its requests, or an HLS station could lead back home.
 - **`fold` is stored** in sort keys and the search index. After a change to it, old databases need a new scan.
 - **Delete databases from before raw tags and Hebrew prefixes were stored** (`raw_tags` in `0002_library.sql`), and scan
@@ -177,6 +185,8 @@ Self-hosted MusicCast server and controller. Go server with an embedded Svelte a
 - **A backup part must never call a writing store method in `Apply`**, or it waits forever for its own transaction.
 - **Track IDs for songs that a backup knows but the library doesn't are reserved** (`ReserveTrackIDs`), so that no new song gets
   them. `lost_tracks` may hold songs that no playlist has, if they were favorites or played.
+- **Every time in a backup goes through `backup.CheckTimes`.** One after the year 9999 can't be JSON again, and then all
+  backups and restores fail.
 - **Receivers in a backup have IP addresses only.** Yamusi connects to them, and a backup can come from a stranger.
 - **Answers to questions can be old**, or belong to another question. So `house` drops zones with do not disturb from them
   (`choices.avoiding`), and nothing may trust an answer to name only zones that the question had.

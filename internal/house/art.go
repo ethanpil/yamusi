@@ -2,19 +2,19 @@ package house
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"hash/crc32"
 	"io"
 	"net"
 	"net/http"
-	"net/netip"
 	"net/url"
 	"slices"
 	"strconv"
-	"syscall"
+	"strings"
 	"time"
 
+	"github.com/ethanpil/yamusi/internal/media"
+	"github.com/ethanpil/yamusi/internal/musiccast/yxc"
 	"github.com/ethanpil/yamusi/internal/store"
 )
 
@@ -43,7 +43,8 @@ func (h *House) Art(ctx context.Context, receiverID string) (Picture, error) {
 	if err != nil {
 		return Picture{}, err
 	}
-	address, version, own := h.currentArt(d)
+	address, version, from := h.currentArt(d)
+	own := from == artOnReceiver
 	if address == "" {
 		return Picture{}, store.ErrNotFound
 	}
@@ -65,8 +66,11 @@ func (h *House) Art(ctx context.Context, receiverID string) (Picture, error) {
 			return Picture{}, fmt.Errorf("%w: %w", err, store.ErrNotFound)
 		}
 		defer leave()
+		var end func()
+		ctx, end = h.whole(ctx)
+		defer end()
 	}
-	picture, err := fetchArt(ctx, address, own)
+	picture, err := fetchArt(ctx, address, from)
 	if err != nil {
 		if ctx.Err() != nil {
 			return Picture{}, ctx.Err()
@@ -81,17 +85,39 @@ func (h *House) Art(ctx context.Context, receiverID string) (Picture, error) {
 	return picture, nil
 }
 
-// currentArt returns the cover's address, and whether it is on the receiver itself. Services can have theirs elsewhere.
-func (h *House) currentArt(d *device) (address, version string, own bool) {
+// artSource says who chose the address of a cover.
+type artSource int
+
+const (
+	artFromStrangers artSource = iota // A service or station on the internet.
+	artAtHome                         // A media server at home, which keeps its covers itself.
+	artOnReceiver
+)
+
+// currentArt returns the cover's address, and who chose it.
+func (h *House) currentArt(d *device) (address, version string, from artSource) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	play := d.live.play
 	if play == nil || d.features == nil {
-		return "", "", false
+		return "", "", from
 	}
 	_, address = d.playing(play.Input)
-	target, err := url.Parse(address)
-	return address, d.artVersion(address), err == nil && target.Hostname() == d.ip
+	return address, d.artVersion(address), sourceOfArt(play.Input, address, d.ip)
+}
+
+func sourceOfArt(input, address, receiver string) artSource {
+	if target, err := url.Parse(address); err == nil && target.Hostname() == receiver {
+		// Whoever chose the address, a cover is no command to the receiver.
+		if strings.Contains(strings.ToLower(target.Path), "yamahaextendedcontrol") {
+			return artFromStrangers
+		}
+		return artOnReceiver
+	}
+	if input == yxc.InputServer {
+		return artAtHome
+	}
+	return artFromStrangers
 }
 
 // artVersion is called with mu held. Receivers use the same address for every cover, and only count them.
@@ -102,26 +128,21 @@ func (d *device) artVersion(address string) string {
 	return strconv.FormatUint(uint64(crc32.ChecksumIEEE([]byte(address))), 36) + "-" + strconv.Itoa(d.live.play.ArtID)
 }
 
-func fetchArt(ctx context.Context, address string, own bool) (Picture, error) {
+func fetchArt(ctx context.Context, address string, from artSource) (Picture, error) {
 	ctx, cancel := context.WithTimeout(ctx, artTimeout)
 	defer cancel()
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
 	if err != nil {
 		return Picture{}, err
 	}
-	dialer := &net.Dialer{Timeout: dialTimeout}
-	if !own {
-		dialer.Control = onlyElsewhere
-	}
-	client := &http.Client{
-		Transport: &http.Transport{DisableKeepAlives: true, DialContext: dialer.DialContext},
-		// A receiver has no reason to send yamusi to another address.
-		CheckRedirect: func(_ *http.Request, via []*http.Request) error {
-			if own || len(via) > 3 {
-				return http.ErrUseLastResponse
-			}
-			return nil
-		},
+	// Otherwise, a station could press buttons on devices at home with the address of its cover.
+	client := media.ClientFor(from == artFromStrangers, false)
+	if from == artOnReceiver {
+		client = &http.Client{
+			Transport: &http.Transport{DisableKeepAlives: true, DialContext: (&net.Dialer{Timeout: dialTimeout}).DialContext},
+			// A receiver has no reason to send yamusi to another address.
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		}
 	}
 	response, err := client.Do(request)
 	if err != nil {
@@ -140,17 +161,4 @@ func fetchArt(ctx context.Context, address string, own bool) (Picture, error) {
 		return Picture{}, fmt.Errorf("%d bytes of %s aren't a picture to show", len(data), kind)
 	}
 	return Picture{Data: data, Type: kind}, nil
-}
-
-// onlyElsewhere refuses addresses that only this computer can reach. A device on the network that pretends to be a
-// receiver could otherwise make yamusi ask for them.
-func onlyElsewhere(_, address string, _ syscall.RawConn) error {
-	target, err := netip.ParseAddrPort(address)
-	if err != nil {
-		return err
-	}
-	if ip := target.Addr().Unmap(); ip.IsLoopback() || !ip.IsGlobalUnicast() {
-		return errors.New("the cover's address isn't allowed")
-	}
-	return nil
 }

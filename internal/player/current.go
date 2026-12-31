@@ -92,7 +92,8 @@ func (p *Player) inputName(receiverID, input string) string {
 }
 
 // CheckZones returns store.ErrInvalid, with a reason for people, if zones can never hear an item because it doesn't leave
-// its receiver. name is what the item is called. What isn't known, such as a preset of a receiver that is away, is no error.
+// its receiver, or because none of its receiver's zones is there to send it. name is what the item is called. What isn't
+// known, such as a preset of a receiver that is away, is no error.
 func (p *Player) CheckZones(ctx context.Context, item model.PlayItem, name string, zoneIDs []string) error {
 	var receiverID, input string
 	switch item.Kind {
@@ -127,10 +128,15 @@ func (p *Player) CheckZones(ctx context.Context, item model.PlayItem, name strin
 		}
 		input = preset.Input
 	}
+	plays := slices.ContainsFunc(zoneIDs, func(id string) bool { return receiverOf(id) == receiverID })
 	for _, zone := range receiver.Zones {
 		for _, in := range zone.Inputs {
-			if in.ID == input && !in.Linkable {
-				return invalid(model.Isolated(cmp.Or(name, in.Name)) + " only plays on " + model.Isolated(receiver.Name) + ". Choose other zones")
+			switch name := model.Isolated(cmp.Or(name, in.Name)); {
+			case in.ID != input:
+			case !in.Linkable:
+				return invalid(name + " only plays on " + model.Isolated(receiver.Name) + ". Choose other zones")
+			case !plays:
+				return invalid(name + " needs a zone of " + model.Isolated(receiver.Name) + ". Choose one, too")
 			}
 		}
 	}

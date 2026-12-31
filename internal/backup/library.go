@@ -143,6 +143,9 @@ func (r *libraryReader) read(saved savedLibrary) (data store.LibraryData, err er
 		if one.Name == "" || len(list.Songs) > store.MaxPlaylistSongs {
 			return data, Damaged("wrong playlist")
 		}
+		if err := CheckTimes(list.CreatedAt, list.UpdatedAt); err != nil {
+			return data, err
+		}
 		for _, place := range list.Songs {
 			id, err := r.song(place)
 			if err != nil {
@@ -157,6 +160,9 @@ func (r *libraryReader) read(saved savedLibrary) (data store.LibraryData, err er
 		if err != nil {
 			return data, err
 		}
+		if err := CheckTimes(f.AddedAt); err != nil {
+			return data, err
+		}
 		data.Favorites = append(data.Favorites, store.FavoriteData{TrackID: id, AddedAt: f.AddedAt})
 	}
 	for _, played := range saved.Plays {
@@ -166,6 +172,9 @@ func (r *libraryReader) read(saved savedLibrary) (data store.LibraryData, err er
 		}
 		if played.Count < 1 || played.Count > 1<<40 {
 			return data, Damaged("wrong number of plays")
+		}
+		if err := CheckTimes(played.LastPlayedAt); err != nil {
+			return data, err
 		}
 		data.Plays = append(data.Plays, store.PlayData{TrackID: id, Count: played.Count, LastPlayedAt: played.LastPlayedAt})
 	}

@@ -437,9 +437,8 @@ func TestReceiverVanishesDuringATest(t *testing.T) {
 	if len(s.Notices) > 0 || !s.Streams[0].Owned || s.Test != nil {
 		t.Errorf("notices %+v, streams %+v", s.Notices, s.Streams)
 	}
-	if left := h.left(); strings.Contains(left, h.b.DeviceID()) {
-		t.Errorf("left %s", left)
-	}
+	// Yamusi notes that only after it has looked at the receiver once more.
+	h.eventually("nothing is left to restore", func() bool { return !strings.Contains(h.left(), h.b.DeviceID()) })
 }
 
 var beforeTest = store.Setting[json.RawMessage]{Key: "receivertest.before"}

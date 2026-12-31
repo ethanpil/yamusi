@@ -265,7 +265,7 @@ func TestPickFolderWithOldName(t *testing.T) {
 	if folder, err = b.UpdateFolder(t.Context(), folder.ID, path, "Old"); err != nil || folder.Path != dir || folder.Name != "Old" {
 		t.Errorf("got %+v, %v", folder, err)
 	}
-	if _, err := b.Browse(t.Context(), dir); err == nil || !strings.Contains(err.Error(), "/\u05e9\u05dc\u05d5\u05dd/citt\u00e0 doesn't exist") {
+	if _, err := b.Browse(t.Context(), dir); err == nil || !strings.Contains(err.Error(), "/\u05e9\u05dc\u05d5\u05dd/citt\u00e0\u2069 doesn't exist") {
 		t.Errorf("got %v", err)
 	}
 }

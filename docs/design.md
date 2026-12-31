@@ -116,6 +116,8 @@ announcements turn off only the zones they turned on.
 - Yamusi refuses to save schedules that overlap on the same zones, or on zones that share one
   network player. Radio, inputs, and repeating playlists need an end time. Other items use
   their own length. Announcements are exempt.
+- A schedule or scene with an input, tuner station, or preset needs a zone of the receiver that has it. Otherwise, that
+  receiver would have to change without being chosen, so yamusi refuses to save it.
 - **Scenes** set zones and volumes, and optionally start something. A scene without content
   leaves the music alone, and turns no zone on. One undo takes back a whole scene.
 - **Announcements** are recorded in the browser or uploaded, can be saved and reused, and play

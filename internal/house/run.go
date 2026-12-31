@@ -36,9 +36,8 @@ func (a *action) runner() *runner {
 // steps, and each of them leaves links in order.
 func (r *runner) run(ctx context.Context, steps []step) error {
 	// What has begun is completed.
-	doing, cancel := context.WithCancel(context.WithoutCancel(ctx))
-	defer cancel()
-	defer context.AfterFunc(r.h.base, cancel)() //nolint:contextcheck // Only the end of Run ends what has begun.
+	doing, end := r.h.whole(ctx)
+	defer end()
 
 	done := make([]chan struct{}, len(steps))
 	var running sync.WaitGroup

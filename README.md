@@ -43,13 +43,14 @@ You need:
 
 1. In `docker-compose.yml`, set `TZ` to your time zone, such as `Europe/Berlin`, and replace `./music` with the path of
    your music. Schedules use this time zone.
-1. Set an admin password in a file named `.env`:
+1. If user and group 1000 can't read your music, set `user` in the same file to those that can, such as `"1026:100"`.
+1. Set an admin password. In the same directory, create a file named `.env` with this line, and keep the single quotes:
 
    ```sh
-   echo 'YAMUSI_ADMIN_PASSWORD=choose-your-own-password' > .env
+   YAMUSI_ADMIN_PASSWORD='choose-your-own-password'
    ```
 
-   Without a password, everyone on your network can use and change yamusi.
+   The password can't contain `'` or `\`. Without a password, everyone on your network can use and change yamusi.
 1. Start yamusi:
 
    ```sh
@@ -59,8 +60,15 @@ You need:
 1. Open `http://ADDRESS:8480`, where `ADDRESS` is the address of your server. Yamusi finds your receivers and
    scans your music by itself.
 
-The container runs as user and group 1000. If that user can't read your music, change `user` in the Compose file. To
-update, run `docker compose pull && docker compose up -d`.
+To update, run `docker compose pull && docker compose up -d`.
+
+To change `user` after the first start, also give the new user yamusi's data, such as for `1026:100`:
+
+```sh
+docker compose stop
+docker run --rm --user 0 --volumes-from yamusi --entrypoint chown ghcr.io/ethanpil/yamusi -R 1026:100 /data
+docker compose up -d
+```
 
 The image is for amd64, arm64, and armv7, so it also runs on a Raspberry Pi.
 

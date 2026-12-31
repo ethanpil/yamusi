@@ -1,6 +1,7 @@
 package api
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -79,6 +80,14 @@ func TestScenes(t *testing.T) {
 		method, path, _ := strings.Cut(request, " ")
 		h.want(404, h.send(method, path, map[string]any{}))
 	}
+
+	const name = "\u05e1\u05dc\u05d5\u05df 2" // Salon 2. Its number must stay with it in the sentence.
+	h.want(200, h.send("PATCH", "receivers/"+h.b.DeviceID(), map[string]any{"name": name}))
+	h.b.SetOffline(true)
+	h.eventually("the receiver is offline", func(s model.State) bool {
+		return slices.ContainsFunc(s.Receivers, func(r model.Receiver) bool { return !r.Online })
+	})
+	h.wantProblem("\u2068"+name+"\u2069 doesn't answer. Check its power and network.", h.send("POST", "scenes/capture", map[string]any{"zoneIds": []string{other}}))
 }
 
 // Everybody who hears the music of a zone that goes off is asked about, before anything changes.

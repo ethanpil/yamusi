@@ -91,6 +91,9 @@ func (p backupPart) Prepare(ctx context.Context, in backup.In) (_ backup.Restore
 		if err != nil || name == "" {
 			return backup.Restore{}, backup.Damaged("wrong name of an announcement")
 		}
+		if err := backup.CheckTimes(saved.CreatedAt); err != nil {
+			return backup.Restore{}, err
+		}
 		a, err := p.importFile(ctx, in, saved.File)
 		if err != nil {
 			return backup.Restore{}, err

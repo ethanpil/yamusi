@@ -266,11 +266,29 @@ func TestStuckFilesDontPileUp(t *testing.T) {
 	stuck := func() int {
 		r.mu.Lock()
 		defer r.mu.Unlock()
-		return len(r.stuck)
+		return len(r.running)
 	}
 	for deadline := time.Now().Add(5 * time.Second); stuck() != 0; time.Sleep(time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatal("ended calls still count as stuck")
+		}
+	}
+}
+
+// Stopping a scan leaves the call behind that hangs. The next scan must not start another one for the file.
+func TestStoppedCallsAreRemembered(t *testing.T) {
+	r := newReader()
+	release := make(chan struct{})
+	defer close(release)
+	for i := range maxStuck + 1 { // Such a call may only be slow, so it doesn't keep TagLib from other files.
+		ctx, stop := context.WithCancel(t.Context())
+		f := file{path: strconv.Itoa(i)}
+		_, err := guarded(ctx, r, f, func() (int, error) { stop(); <-release; return 0, nil })
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("a stopped call gave %v", err)
+		}
+		if _, err := guarded(t.Context(), r, f, func() (int, error) { return 0, nil }); !errors.Is(err, errBusy) {
+			t.Errorf("the same file again gave %v", err)
 		}
 	}
 }

@@ -73,9 +73,8 @@ func (r *Receiver) handle(w http.ResponseWriter, req *http.Request) {
 	}
 	defer r.endRequest()
 	if delay > 0 {
-		select {
+		select { // It goes on if the client hangs up, as real receivers do.
 		case <-time.After(delay):
-		case <-req.Context().Done():
 		case <-r.ctx.Done():
 		}
 		if !r.isOnline() {

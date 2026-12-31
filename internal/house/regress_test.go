@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ethanpil/yamusi/internal/model"
 	"github.com/ethanpil/yamusi/internal/musiccast/sim"
 	"github.com/ethanpil/yamusi/internal/musiccast/upnp"
 	"github.com/ethanpil/yamusi/internal/musiccast/yxc"
@@ -519,4 +520,184 @@ func TestAnotherInputLeavesTheMusicOurs(t *testing.T) {
 	if len(result.Moves)+len(result.Ended) > 0 || !l.snapshot().owned[l.id("a")] {
 		t.Errorf("moves %+v, ended %v, owned %v", result.Moves, result.Ended, l.snapshot().owned)
 	}
+}
+
+// awaitFirstLook waits until the house has looked at a receiver on its own. With a slow pace, nothing disturbs a test after that.
+func (l *lab) awaitFirstLook(name string) {
+	l.t.Helper()
+	d, err := l.find(l.id(name))
+	must(l.t, err)
+	time.Sleep(100 * time.Millisecond) // Until it is due.
+	l.eventually("the first look began", func() bool {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		return !d.due.all
+	})
+	l.LookAgain(l.t.Context(), l.ids(name+".main")) // This waits for the first one.
+}
+
+// TestNobodyCutsRequestsOff: a receiver goes on with a request that nobody waits for anymore, so the next one must wait for it.
+func TestNobodyCutsRequestsOff(t *testing.T) {
+	p := quick
+	p.active, p.idle = time.Hour, time.Hour // Or a poll could have the turn when somebody leaves.
+	l := newLab(t, labOptions{pace: &p}, sim.RXA6A)
+	l.awaitFirstLook("a")
+	l.sims["a"].SetInputByRemote("main", "net_radio")
+	l.sims["a"].PlayByOtherApp("main", "net_radio", "Song", time.Hour)
+	d, err := l.find(l.id("a"))
+	must(t, err)
+	l.eventually("there is a cover", func() bool {
+		l.LookAgain(t.Context(), l.ids("a.main"))
+		address, _, own := l.currentArt(d)
+		return address != "" && own == artOnReceiver
+	})
+	found, err := l.describe(t.Context(), l.sims["a"].Addr())
+	must(t, err)
+	l.sims["a"].ChangeQuirks(func(q *sim.Quirks) { q.Delay = 150 * time.Millisecond })
+	for _, tt := range []struct {
+		name string
+		ask  func(context.Context) error
+	}{
+		{"presets", func(ctx context.Context) error { _, err := l.Presets(ctx, l.id("a")); return err }},
+		{"what was sent", func(ctx context.Context) error {
+			return l.push(ctx, d, func(ctx context.Context, t *upnp.Transport) error { _, err := t.GetTransportInfo(ctx); return err })
+		}},
+		{"a cover", func(ctx context.Context) error { _, err := l.Art(ctx, l.id("a")); return err }},
+		{"its name", func(ctx context.Context) error { _, err := l.describe(ctx, l.sims["a"].Addr()); return err }},
+		{"everything", func(ctx context.Context) error {
+			must(t, l.Forget(t.Context(), l.id("a")))
+			_, err := l.adopt(ctx, found, byPerson)
+			return err
+		}},
+	} {
+		ctx, leave := context.WithCancel(t.Context())
+		answer := make(chan error, 1)
+		go func() { answer <- tt.ask(ctx) }()
+		time.Sleep(75 * time.Millisecond) // Until the receiver works on it.
+		leave()
+		if err := <-answer; err != nil {
+			t.Errorf("%s: %v", tt.name, err)
+		}
+		_, err := l.adopt(t.Context(), found, byPerson)
+		must(t, err)
+		_, err = l.Presets(t.Context(), l.id("a"))
+		must(t, err)
+	}
+	l.wantPolite()
+}
+
+// leftFinder is a search during which somebody closes the page.
+type leftFinder struct {
+	quietFinder
+	leave context.CancelFunc
+	cut   error
+}
+
+func (f *leftFinder) Search(ctx context.Context, _ time.Duration) ([]upnp.Device, error) {
+	f.leave()
+	f.cut = ctx.Err()
+	return nil, f.cut
+}
+
+// TestNobodyCutsASearchOff: receivers may be describing themselves at that moment.
+func TestNobodyCutsASearchOff(t *testing.T) {
+	ctx, leave := context.WithCancel(t.Context())
+	finder := &leftFinder{quietFinder: quietFinder{upnp.NewFinder(slog.New(slog.DiscardHandler))}, leave: leave}
+	l := newLab(t, labOptions{options: Options{Finder: finder}}, sim.RXS602)
+	if err := l.Search(ctx); !errors.Is(err, context.Canceled) || finder.cut != nil {
+		t.Errorf("got %v, and the search got %v", err, finder.cut)
+	}
+}
+
+// TestPartyModeEndedByRemote: party mode that people turn on later is theirs, although yamusi had turned it on once.
+func TestPartyModeEndedByRemote(t *testing.T) {
+	l := newLab(t, labOptions{}, sim.RXS602)
+	r := l.sims["a"]
+	r.SetInputByRemote(yxc.Zone2, "av3")
+	both := ConnectRequest{ZoneIDs: l.ids("a.main", "a.zone2")}
+	l.play("one", both)
+	l.knows(func(w *world) bool { return w.receivers[0].partyIsOurs })
+	r.SetPartyModeByRemote(false)
+	l.eventually("the house forgets that it turned party mode on", func() bool {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		return len(l.memory.Party) == 0
+	})
+	r.SetPartyModeByRemote(true)
+	l.knows(func(w *world) bool { return w.receivers[0].party })
+	l.play("two", both)
+	l.wantHears("two", "a.main", "a.zone2")
+	_, err := l.Release(t.Context(), ReleaseRequest{ZoneIDs: both.ZoneIDs})
+	must(t, err)
+	l.wantHears("", "a.main", "a.zone2")
+	l.wantParty(true)
+}
+
+// TestMusicOfAnotherAppStaysTheirs: it can't move to another receiver, so nobody may stop its receiver without a question.
+func TestMusicOfAnotherAppStaysTheirs(t *testing.T) {
+	l := newLab(t, labOptions{}, sim.RXA6A, sim.RXA6A)
+	l.sims["a"].PlayByOtherApp("main", yxc.InputServer, "Theirs", time.Hour)
+	l.knows(func(w *world) bool { return len(w.listeners(source{l.id("a"), yxc.InputServer})) == 1 })
+	theirs := l.zone("a.main").Hears
+	_, err := l.Connect(t.Context(), ConnectRequest{ZoneIDs: l.ids("b.main"), Keep: l.id("a")})
+	must(t, err)
+	hears := func(zone string) {
+		t.Helper()
+		l.eventually(zone+" hears it", func() bool { return theirs != "" && l.zone(zone).Hears == theirs })
+	}
+	hears("b.main")
+	if saved := l.Save(l.ids("a.main", "b.main")); !saved.Zones[0].Theirs || !saved.Zones[1].Theirs {
+		t.Errorf("it counts as yamusi's: %+v", saved.Zones)
+	}
+	_, err = l.Release(t.Context(), ReleaseRequest{ZoneIDs: l.ids("a.main")})
+	wantConflict(t, asConflict(t, err), model.ConflictFollows, "stop:"+l.id("b.main"))
+	hears("a.main")
+	hears("b.main")
+}
+
+// TestEventBringsAReceiverBack: the next look on its own could come much later.
+func TestEventBringsAReceiverBack(t *testing.T) {
+	p := quick
+	p.active, p.idle, p.retry, p.retryMax = time.Hour, time.Hour, time.Hour, time.Hour
+	l := newLab(t, labOptions{pace: &p}, sim.RXS602)
+	l.awaitFirstLook("a") // One that is still due would hide the problem.
+	l.sims["a"].SetOffline(true)
+	online := func() bool { r, _ := l.Receiver(l.id("a")); return r.Online }
+	l.eventually("it is offline", func() bool { l.LookAgain(t.Context(), l.ids("a.main")); return !online() })
+	time.Sleep(100 * time.Millisecond) // Until the first try to reach it again failed.
+	l.sims["a"].SetOffline(false)
+	l.eventually("it is back", func() bool {
+		l.handleEvent(netip.Addr{}, &yxc.Event{DeviceID: l.id("a")})
+		return online()
+	})
+}
+
+// TestRestoreVolumesWhileAReceiverIsGreeted: only the race detector sees a problem with that.
+func TestRestoreVolumesWhileAReceiverIsGreeted(t *testing.T) {
+	l := newLab(t, labOptions{}, sim.RXS602)
+	_, err := l.PowerOn(t.Context(), l.ids("a.main"), "")
+	must(t, err)
+	d, err := l.find(l.id("a"))
+	must(t, err)
+	stop, stopped := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(stopped)
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			l.mu.Lock()
+			features := *d.features
+			d.features = &features
+			l.mu.Unlock()
+		}
+	}()
+	for volume := 30; volume < 50; volume++ {
+		l.RestoreVolumes(t.Context(), []SavedZone{{ID: l.id("a.main"), Volume: &volume}})
+		l.eventually("the volume is back", func() bool { return l.zone("a.main").Volume == volume })
+	}
+	close(stop)
+	<-stopped
 }

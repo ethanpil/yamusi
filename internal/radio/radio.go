@@ -285,9 +285,6 @@ func cleanAddress(text string) (string, error) {
 	if text == "" {
 		return "", invalid("enter the station's address")
 	}
-	if len(text) > maxAddress {
-		return "", invalid("this address is too long. Enter a shorter one")
-	}
 	if !scheme.MatchString(text) {
 		text = "http://" + text
 	}
@@ -295,7 +292,11 @@ func cleanAddress(text string) (string, error) {
 	if err != nil || u.Hostname() == "" || u.Scheme != "http" && u.Scheme != "https" {
 		return "", invalid("enter an address that starts with http:// or https://")
 	}
-	return u.String(), nil
+	// The address is longer now if it had no http:// or has characters from other scripts.
+	if text = u.String(); len(text) > maxAddress {
+		return "", invalid("this address is too long. Enter a shorter one")
+	}
+	return text, nil
 }
 
 const browserPrefix = "rb-"

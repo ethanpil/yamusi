@@ -52,21 +52,23 @@ func (c *cache) path(key, suffix string) string {
 func sizeSuffix(size int) string { return "-" + strconv.Itoa(size) + ".jpg" }
 
 func (c *cache) get(key string, size int) ([]byte, bool) {
+	data, err := os.ReadFile(c.path(key, sizeSuffix(size)))
+	return data, err == nil && c.use(key, size)
+}
+
+// use reports whether a picture is there, and notes that it was used. Call it also for a picture that others are made
+// from. Otherwise, it looks unused as long as they are there.
+func (c *cache) use(key string, size int) bool {
 	path := c.path(key, sizeSuffix(size))
-	data, err := os.ReadFile(path)
+	info, err := os.Stat(path)
 	if err != nil {
-		return nil, false
+		return false
 	}
-	if info, err := os.Stat(path); err == nil && time.Since(info.ModTime()) > touchAge {
+	if time.Since(info.ModTime()) > touchAge {
 		now := time.Now()
 		_ = os.Chtimes(path, now, now) // Failing only means that the file may be deleted sooner.
 	}
-	return data, true
-}
-
-func (c *cache) has(key string, size int) bool {
-	_, err := os.Stat(c.path(key, sizeSuffix(size)))
-	return err == nil
+	return true
 }
 
 func (c *cache) put(key string, size int, data []byte) error {

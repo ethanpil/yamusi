@@ -129,7 +129,7 @@ type Result struct {
 // the others go on. It fails only if none is left. Next to an error there can be a Result with Moves and Ended,
 // which count anyway. Yamusi's music isn't started: see Route.Restart and Player.Start.
 //
-// From then on, the server input of the route's receiver counts as yamusi's. See Own.
+// From then on, the server input of the route's receiver counts as yamusi's, unless Keep has another app's music. See Own.
 func (h *House) Connect(ctx context.Context, req ConnectRequest) (*Result, error) {
 	if req.Input == "" {
 		req.Input = yxc.InputServer
@@ -391,6 +391,7 @@ func (h *House) change(ctx context.Context, zones []string, resolve string, how 
 		r := a.runner()
 		r.quiet = how.quiet
 		a.expect(d)
+		a.ours = a.ours || d.kept == "" || w.owned[d.kept]
 		if r.takenAlready(context.WithoutCancel(a.ctx), d.steps) { //nolint:contextcheck // a.ctx comes from ctx.
 			continue // The next plan knows it.
 		}
@@ -590,7 +591,7 @@ func (r *runner) outcome(ctx context.Context, d *draft, w *world) *Result {
 	for _, m := range result.Moves {
 		h.owned[m.Route.ReceiverID] = true
 	}
-	if route := result.Route; route != nil && route.Input == yxc.InputServer && len(route.ZoneIDs) > 0 {
+	if route := result.Route; route != nil && route.Input == yxc.InputServer && len(route.ZoneIDs) > 0 && r.ours {
 		h.owned[route.ReceiverID] = true
 	}
 	w.owned = maps.Clone(h.owned)

@@ -89,10 +89,23 @@ func publicAddress(addr netip.Addr, allowLoopback bool) bool {
 // to the internet. Otherwise, showing search results could press buttons on devices at home. allowLoopback is for
 // tests.
 func PublicClient(allowLoopback bool) *http.Client {
+	return guardedClient(guardedDialer(publicAddress, allowLoopback))
+}
+
+// ClientFor returns a client for one address that a device at home reported, such as that of a cover, and for its
+// redirects. foreign means that strangers chose the address. See trail.
+func ClientFor(foreign, allowLoopback bool) *http.Client {
+	way, dial := newTrail(foreign), stationDialer(allowLoopback)
+	return guardedClient(func(ctx context.Context, network, address string) (net.Conn, error) {
+		return dial(withTrail(ctx, way), network, address)
+	})
+}
+
+func guardedClient(dial func(ctx context.Context, network, address string) (net.Conn, error)) *http.Client {
 	return &http.Client{
 		Transport: &http.Transport{
 			Proxy:                 nil, // The address check only works for direct connections.
-			DialContext:           guardedDialer(publicAddress, allowLoopback),
+			DialContext:           dial,
 			TLSHandshakeTimeout:   dialTimeout,
 			ResponseHeaderTimeout: silenceTimeout,
 			// The default is 10 MB.

@@ -131,7 +131,7 @@ func (p foldersPart) Prepare(ctx context.Context, in In) (Restore, error) {
 		Last: func() {
 			for _, f := range list {
 				if err := p.add(ctx, string(f.Path), store.CleanName(f.Name, longestName)); err != nil {
-					in.Warn("Yamusi can't use the music folder " + store.CleanName(store.ReadablePath(string(f.Path)), longestName) + ". Add its new place in the settings.")
+					in.Warn("Yamusi can't use the music folder " + model.Isolated(store.CleanName(store.ReadablePath(string(f.Path)), longestName)) + ". Add its new place in the settings.")
 				}
 			}
 		},
@@ -227,6 +227,9 @@ func (r savedReceiver) receiver() (store.Receiver, error) {
 	if len(r.Features) > 1<<20 || r.Features != "" && !json.Valid([]byte(r.Features)) {
 		return out, Damaged("wrong report of a receiver")
 	}
+	if err := CheckTimes(r.AddedAt); err != nil {
+		return out, err
+	}
 	keys := map[string]bool{}
 	for _, z := range r.Zones {
 		if !slices.Contains(zoneKeys, z.Key) || keys[z.Key] {
@@ -307,13 +310,13 @@ func (p groupsPart) Prepare(_ context.Context, in In) (Restore, error) {
 // WarnZones says that groups, scenes, or schedules lost zones.
 func WarnZones(in In, names []string) {
 	for _, name := range names {
-		in.Warn(name + " lost zones that yamusi doesn't know. Check it.")
+		in.Warn(model.Isolated(name) + " lost zones that yamusi doesn't know. Check it.")
 	}
 }
 
 // WarnMusic says that the library doesn't have what a scene or schedule plays.
 func WarnMusic(in In, name string) {
-	in.Warn("The library doesn't have the music of " + name + ". Restore again after a scan, or choose something else.")
+	in.Warn("The library doesn't have the music of " + model.Isolated(name) + ". Restore again after a scan, or choose something else.")
 }
 
 func count(n int, one, more string) string {

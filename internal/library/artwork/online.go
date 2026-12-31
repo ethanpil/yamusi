@@ -16,6 +16,7 @@ import (
 	"unicode"
 
 	"github.com/ethanpil/yamusi/internal/library/deadline"
+	"github.com/ethanpil/yamusi/internal/media"
 	"github.com/ethanpil/yamusi/internal/model"
 	"github.com/ethanpil/yamusi/internal/store"
 )
@@ -71,9 +72,11 @@ type lookup struct {
 }
 
 func newOnline(opts Options, c *cache) *online {
+	client := media.PublicClient(false) // The archive redirects to other servers.
+	client.Timeout = onlineLimit
 	return &online{
 		store: opts.Store, cache: c, log: opts.Log, onFound: opts.OnFound,
-		client:      &http.Client{Timeout: onlineLimit},
+		client:      client,
 		userAgent:   "yamusi/" + opts.Version + " (https://github.com/ethanpil/yamusi)",
 		musicBrainz: musicBrainz, coverArt: coverArt,
 		pause: requestPause, trouble: troublePause,
@@ -98,7 +101,7 @@ func (o *online) source(ctx context.Context, albumID string) (source, bool) {
 	if !ok {
 		return source{}, false
 	}
-	if o.cache.has(l.key, onlineSize) {
+	if o.cache.use(l.key, onlineSize) {
 		return source{key: l.key, name: "online", load: func(context.Context) ([]byte, error) {
 			data, ok := o.cache.get(l.key, onlineSize)
 			if !ok {

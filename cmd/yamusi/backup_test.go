@@ -58,7 +58,7 @@ func zipOf(t *testing.T, part, content string, file []byte) []byte {
 	var b bytes.Buffer
 	w := zip.NewWriter(&b)
 	for name, data := range map[string][]byte{
-		"manifest.json": []byte(`{"format":"yamusi-backup","version":1,"parts":["` + part + `"]}`), part + ".json": []byte(content), part + "/a.bin": file,
+		"manifest.json": []byte(`{"format":"yamusi-backup","version":1,"createdAt":"2026-01-02T03:04:05Z","parts":["` + part + `"]}`), part + ".json": []byte(content), part + "/a.bin": file,
 	} {
 		out, err := w.CreateHeader(&zip.FileHeader{Name: name, Method: zip.Store})
 		if err == nil {

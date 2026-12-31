@@ -130,6 +130,25 @@ func TestTune(t *testing.T) {
 }
 
 // Switching to the tuner ends the music, so a preset without a station must be refused before.
+// One zone can't play the tuner, and one that nobody selected hears it. Each question must keep the answer to the other.
+func TestTuneAsksOnlyOnceAboutEachZone(t *testing.T) {
+	l := newLab(t, labOptions{}, sim.RXA6A)
+	req := TuneRequest{ReceiverID: l.id("a"), ZoneIDs: l.ids("a.main", "a.zone2"), Tuning: house.Tuning{Band: "fm", Frequency: 93_900}}
+	_, err := l.Tune(t.Context(), req)
+	must(t, err)
+	l.source("the tuner plays in both zones", l.id("a")+".tuner", func(s model.Stream) bool { return len(s.ZoneIDs) == 2 })
+	req.ZoneIDs, req.Frequency = l.ids("a.zone2", "a.zone4"), 88_500
+	for _, kind := range []string{model.ConflictUnreachable, model.ConflictTogether} {
+		_, err := l.Tune(t.Context(), req)
+		req.Resolve = wantConflict(t, err, kind).Options[0].ID
+	}
+	_, err = l.Tune(t.Context(), req)
+	must(t, err)
+	if got := l.sims["a"].State(); got.Tuner.KHz != 88_500 || got.Zone("zone4").On {
+		t.Errorf("tuner %+v, zone4 %+v", got.Tuner, got.Zone("zone4"))
+	}
+}
+
 func TestEmptyTunerPresetKeepsTheMusic(t *testing.T) {
 	l := newLab(t, labOptions{}, sim.RXA6A)
 	l.play("One", "a.main")
@@ -265,6 +284,16 @@ func TestCheckZones(t *testing.T) {
 	refused(check("preset", a+":1", "Harbor FM", main, other), "Harbor FM")
 	refused(check("preset", a+":1", "\u05d2\u05dc", other), "\u2068\u05d2\u05dc\u2069")
 
+	// Something has to send it, and that may not be a zone that nobody chose.
+	sends, err := l.house.Receiver(b)
+	must(t, err)
+	for _, tt := range []struct{ kind, id string }{{"input", b + ".av1"}, {"tuner", b + ":fm:88500"}, {"preset", b + ":1"}} {
+		err := check(tt.kind, tt.id, "TV", main, second)
+		if want := invalid("TV needs a zone of " + sends.Name + ". Choose one, too"); err == nil || err.Error() != want.Error() {
+			t.Errorf("%s: got %v, want %v", tt.kind, err, want)
+		}
+	}
+
 	fine := func() {
 		t.Helper()
 		for _, tt := range []struct {
@@ -278,10 +307,10 @@ func TestCheckZones(t *testing.T) {
 			{"input", "gone.airplay", []string{other}},
 			{"input", a + ".airplay", []string{main, "gone.main"}},
 			{"tuner", a + ":fm", []string{second}},
-			{"tuner", b + ":fm", []string{main}},
+			{"tuner", b + ":fm", []string{main, other}},
 			{"preset", a + ":1", []string{main}},
 			{"preset", a + ":9", []string{other}}, // It is empty, which is another problem.
-			{"preset", b + ":1", []string{main}},
+			{"preset", b + ":1", []string{main, other}},
 			{"album", "1", []string{main, other}},
 		} {
 			if err := check(tt.kind, tt.id, "Something", tt.zones...); err != nil {

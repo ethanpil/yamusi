@@ -207,6 +207,8 @@ func (h *House) adopt(ctx context.Context, found upnp.Device, by origin) (string
 		return "", err
 	}
 	defer h.adopting.release()
+	ctx, end := h.whole(ctx)
+	defer end()
 	client := h.newClient(host)
 	release, err := h.turnAt(ctx, host)
 	if err != nil {
@@ -324,6 +326,8 @@ func (h *House) describe(ctx context.Context, host string) (upnp.Device, error) 
 		return upnp.Device{}, err
 	}
 	defer release()
+	ctx, end := h.whole(ctx)
+	defer end()
 	return h.finder.Describe(ctx, host)
 }
 
@@ -410,7 +414,9 @@ func (h *House) Search(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	devices, err := h.finder.Search(ctx, searchTime)
+	whole, end := h.whole(ctx)
+	devices, err := h.finder.Search(whole, searchTime)
+	end()
 	done()
 	if err != nil {
 		return err

@@ -137,7 +137,8 @@ type walk struct {
 	// there are found without the link.
 	roots   []string
 	listDir func(path string) ([]item, error)
-	// before is called with the full path of a directory before it is read.
+	// before is called with the full path of a directory before it is read. If the directory doesn't
+	// answer, the walk leaves this call behind, too.
 	before func(dir string)
 
 	files []foundFile
@@ -203,10 +204,12 @@ func (w *walk) some(ctx context.Context, dir string, children map[string]bool) e
 // and everything below.
 func (w *walk) visit(ctx context.Context, at place, enter func(name string) bool) error {
 	full := filepath.Join(w.root, filepath.FromSlash(at.path))
-	if w.before != nil {
-		w.before(full)
-	}
-	items, err := deadline.Do(ctx, listLimit, func() ([]item, error) { return w.listDir(full) })
+	items, err := deadline.Do(ctx, listLimit, func() ([]item, error) {
+		if w.before != nil {
+			w.before(full)
+		}
+		return w.listDir(full)
+	})
 	switch {
 	case err == nil:
 	case ctx.Err() != nil, errors.Is(err, deadline.ErrExceeded), at.path == "":
