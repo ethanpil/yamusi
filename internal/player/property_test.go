@@ -153,7 +153,8 @@ func TestRemoteWins(t *testing.T) {
 
 // TestPlaysAreCountedOnce skips, seeks, pauses, and restarts, and then compares with what was heard.
 func TestPlaysAreCountedOnce(t *testing.T) {
-	l := newLab(t, labOptions{songs: []float64{60, 60, 60, 60, 4000}}, sim.RXS602)
+	// The songs are long enough for a slow computer: none ends or counts by accident for some seconds after each step.
+	l := newLab(t, labOptions{songs: []float64{240, 400, 400, 60, 4000}}, sim.RXS602)
 	out := l.play("one", "a.main")
 	at := func(title string, position float64) {
 		t.Helper()
@@ -168,18 +169,18 @@ func TestPlaysAreCountedOnce(t *testing.T) {
 		_, err := l.Control(t.Context(), ControlRequest{ZoneIDs: l.ids("a.main"), Command: CommandSeek, Position: position})
 		must(t, err)
 	}
-	at("one", 35) // Counts.
+	at("one", 125) // Counts.
 	l.control(CommandPause, "a.main")
 	l.control(CommandResume, "a.main")
-	at("one", 40)
+	at("one", 130)
 	l.stop()
 	l.open(labOptions{})
-	at("one", 45)
+	at("one", 135)
 	seek(0) // Still the same play.
-	at("one", 40)
+	at("one", 125)
 	l.control(CommandNext, "a.main")
 	at("two", 10)
-	seek(50) // Two is hardly heard.
+	seek(390) // Two is hardly heard.
 	at("three", 5)
 	l.control(CommandNext, "a.main")
 	at("five", 1) // Four was heard from start to end.

@@ -248,8 +248,10 @@ other installations and later versions.
 - **A test and the recovery after a restart end in the same order** (`receivertest.goOn`): the receivers are given back,
   `player.Returned` notes what the zones do, late receivers that answer are restored, and links come back. Links come last,
   because yamusi doesn't restore receivers that it uses. Until then, people can already choose something else with a remote.
-- **`house.Changed` says whether people changed a zone** since yamusi left it. A receiver that is offline is a third answer:
-  nobody knows. Its link isn't forgotten without a notice.
+- **A link is dropped in silence only if people certainly changed the zone** (`Player.judge`). Otherwise, it comes back, or
+  people get a notice. What yamusi knows of a receiver doesn't count anymore from the moment it begins to restore it, unless
+  that works. A zone that nobody knows about and that plays something stays as it is. If only the other end of a link
+  changed, nobody touched the zone.
 - **Limits of zones count, but do not disturb doesn't.** Somebody starts a test on purpose, and the page says so.
 - **The end of the program shortens restoring to 6 seconds.** `runMusic` waits for that before it ends the house.
 - **A test and a restore of a backup exclude each other** (`receivertest.Block`, `backup.Options.Hold`).

@@ -4,11 +4,11 @@ import (
 	"context"
 	"errors"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/ethanpil/yamusi/internal/house"
 	"github.com/ethanpil/yamusi/internal/model"
+	"github.com/ethanpil/yamusi/internal/musiccast/yxc"
 )
 
 const (
@@ -17,11 +17,12 @@ const (
 	stoppedByTest                = "A receiver test stopped this"
 )
 
-// comeback is what zones heard from other receivers through links before a receiver test, but not yamusi's music. It is
-// tried again until it works, or until people chose something else.
+// comeback is what zones heard from other receivers through links before a receiver test, but not yamusi's music. It
+// has only links that people may still want, and its Zones change only with keeping and mu held.
 type comeback struct {
 	house.Saved
-	// since is how the zones were when people could change them again. During a test, it has only zones that were offline.
+	// since is how yamusi left the zones. Those that it doesn't know for sure are missing: whatever yamusi changes is
+	// taken out before, and comes back only if that worked. During a test, it has only zones that were offline.
 	since house.Saved
 	keep  func(house.Saved) error
 }
@@ -46,7 +47,7 @@ func (p *Player) Suspend(ctx context.Context, patient bool, keep func(house.Save
 	if err != nil {
 		return err
 	}
-	err = p.silence(ctx, keep)
+	err = p.silence(ctx, held, keep)
 	switch {
 	case err == nil:
 	case held:
@@ -90,8 +91,8 @@ func (p *Player) quiet(ctx context.Context, patient bool) (held bool, err error)
 	return held, nil
 }
 
-// silence waits for the actions that have begun, and then ends all streams and links.
-func (p *Player) silence(ctx context.Context, keep func(house.Saved) error) error {
+// silence waits for the actions that have begun, and then ends all streams and links. held is that of quiet.
+func (p *Player) silence(ctx context.Context, held bool, keep func(house.Saved) error) error {
 	limited, cancel := context.WithTimeout(ctx, suspendWait)
 	defer cancel()
 	p.mu.Lock()
@@ -115,7 +116,7 @@ func (p *Player) silence(ctx context.Context, keep func(house.Saved) error) erro
 		return err
 	}
 	defer a.end()
-	if err := p.noteLinks(linked, keep); err != nil {
+	if err := p.noteLinks(linked, held, keep); err != nil {
 		return err
 	}
 	p.mu.Lock()
@@ -137,23 +138,25 @@ func (p *Player) silence(ctx context.Context, keep func(house.Saved) error) erro
 	}
 	p.room = maxParked
 	p.undos = nil // What they go back to is gone.
-	return ctx.Err()
+	return nil    // Even if ctx is over: the zones have changed, so Returned must come before Continue.
 }
 
 // noteLinks notes what comes back after a test: what the linked zones hear now, and what isn't back yet from an earlier test,
-// unless people chose something else since.
-func (p *Player) noteLinks(linked []string, keep func(house.Saved) error) error {
+// unless people chose something else since. After Hold, the zones still do what that test left, so nothing is unclear.
+func (p *Player) noteLinks(linked []string, held bool, keep func(house.Saved) error) error {
 	p.keeping.Lock()
 	defer p.keeping.Unlock()
 	next := &comeback{Saved: p.house.Save(linked), keep: keep}
+	next.Zones = slices.DeleteFunc(next.Zones, isOver)
+	var unclear []string
 	p.mu.Lock()
 	before := p.returning
 	if before != nil {
-		rest := before.Saved
-		rest.Zones = slices.DeleteFunc(slices.Clone(rest.Zones), func(z house.SavedZone) bool {
-			return p.house.Changed(z.ID, &before.since) == house.ByPeople
-		})
-		next.Grow(rest)
+		var declined []string
+		if declined, unclear = p.judge(before); held {
+			unclear = nil
+		}
+		next.Grow(before.except(append(declined, unclear...)))
 		next.since.Zones = slices.DeleteFunc(slices.Clone(before.since.Zones), func(z house.SavedZone) bool {
 			return p.house.Changed(z.ID, &before.since) != house.Unknown
 		})
@@ -169,9 +172,78 @@ func (p *Player) noteLinks(linked []string, keep func(house.Saved) error) error 
 		next = nil
 	}
 	p.mu.Lock()
-	defer p.mu.Unlock()
 	p.returning = next
+	p.mu.Unlock()
+	p.tellLost(unclear, nil)
 	return nil
+}
+
+// judge finds the links that shouldn't come back. Those that are declined belong to zones for which people chose something
+// else. Unclear ones play something, but nobody knows whether people chose it. So it stays, and people must hear of it.
+// Zones that are offline are in neither list. mu is held.
+func (p *Player) judge(c *comeback) (declined, unclear []string) {
+	now := p.house.Save(c.zones())
+	for _, z := range c.Zones {
+		is, online := zoneIn(now, z.ID)
+		was, known := zoneIn(c.since, z.ID)
+		// A zone that is on a link before and after can change without anybody touching it, because of the other receiver.
+		linked := was.On && is.On && was.ReceiverID != receiverOf(z.ID) && is.ReceiverID != receiverOf(z.ID)
+		switch {
+		case !online, known && p.house.Changed(z.ID, &c.since) != house.ByPeople:
+		case known && !linked:
+			declined = append(declined, z.ID)
+		case !isSilent(is) && !hears(is, z):
+			unclear = append(unclear, z.ID)
+		}
+	}
+	return declined, unclear
+}
+
+func zoneIn(s house.Saved, id string) (house.SavedZone, bool) {
+	i := slices.IndexFunc(s.Zones, func(z house.SavedZone) bool { return z.ID == id })
+	if i < 0 {
+		return house.SavedZone{}, false
+	}
+	return s.Zones[i], true
+}
+
+func isSilent(z house.SavedZone) bool { return !z.On || z.ReceiverID == "" || z.Quiet || isOver(z) }
+
+// isOver says that a zone is still on the server input, although yamusi's music there is over. Such a link can't come back.
+func isOver(z house.SavedZone) bool { return z.Source == yxc.InputServer && !z.Theirs }
+
+func hears(is, wanted house.SavedZone) bool {
+	return is.On && is.ReceiverID == wanted.ReceiverID && is.Source == wanted.Source
+}
+
+func (c *comeback) zones() []string { return (&Moment{saved: c.Saved}).zones() }
+
+func (c *comeback) except(zones []string) house.Saved {
+	rest := c.Saved
+	rest.Zones = slices.DeleteFunc(slices.Clone(c.Zones), func(z house.SavedZone) bool { return slices.Contains(zones, z.ID) })
+	return rest
+}
+
+// dropLinks forgets the links of some zones for good.
+func (p *Player) dropLinks(c *comeback, zones []string) {
+	p.keeping.Lock()
+	defer p.keeping.Unlock()
+	if len(zones) == 0 || !p.stillReturns(c) {
+		return
+	}
+	p.mu.Lock()
+	c.Saved = c.except(zones)
+	p.mu.Unlock()
+	if err := c.save(); err != nil {
+		p.log.Warn("couldn't forget links from before a receiver test", "error", err)
+	}
+}
+
+func (p *Player) tellLost(zones []string, err error) {
+	if len(zones) > 0 {
+		p.log.Warn("couldn't link zones again after a receiver test", "zones", zones, "error", err)
+		p.Notify(LevelWarning, "Couldn't link "+p.house.ZoneName(zones[0])+" again after the receiver test.")
+	}
 }
 
 // forgetLinks is called when links are back, or shouldn't come back anymore.
@@ -206,43 +278,49 @@ func (p *Player) stillReturns(c *comeback) bool {
 // zones do, because links don't come back to those that people change from now on.
 func (p *Player) Returned() {
 	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.returned()
-}
-
-// returned is Returned with mu held. What it knows already stays.
-func (p *Player) returned() {
-	if c := p.returning; c != nil {
-		c.since.Grow(p.house.Save((&Moment{saved: c.Saved}).zones()))
+	c := p.returning
+	if c == nil {
+		p.mu.Unlock()
+		return
 	}
+	// These were offline before the test. By now, the test can have changed them, or people.
+	changed, _ := p.judge(c)
+	c.since.Grow(p.house.Save(c.zones()))
+	p.mu.Unlock()
+	p.dropLinks(c, changed)
+	p.tellLost(changed, nil)
 }
 
 // Restoring is called before a late receiver is restored, and done after that. So the player doesn't think that people did it.
-// used says that people have used the receiver, so it stays as it is, without its links.
-func (p *Player) Restoring(ctx context.Context, receiverID string) (done func(used bool)) {
+// Without done, or if it wasn't restored, nobody knows what its zones do. used says that people have used the receiver, so
+// it stays as it is, without its links.
+func (p *Player) Restoring(ctx context.Context, receiverID string) (done func(restored, used bool)) {
 	p.mu.Lock()
 	c := p.returning
-	p.mu.Unlock()
-	if c == nil {
-		return func(bool) {}
+	var zones []string
+	if c != nil {
+		zones = slices.DeleteFunc(c.zones(), func(id string) bool { return receiverOf(id) != receiverID })
 	}
-	linked := house.Saved{Zones: slices.DeleteFunc(slices.Clone(c.Zones), func(z house.SavedZone) bool {
-		return !strings.HasPrefix(z.ID, receiverID+".")
-	})}
-	zones := (&Moment{saved: linked}).zones()
+	p.mu.Unlock()
+	if len(zones) == 0 {
+		return func(bool, bool) {}
+	}
 	p.house.LookAgain(ctx, zones)
 	p.mu.Lock()
-	defer p.mu.Unlock()
-	zones = slices.DeleteFunc(zones, func(id string) bool { return p.house.Changed(id, &c.since) == house.ByPeople })
-	return func(used bool) {
-		now := p.house.Save(zones)
-		if used { // Nothing is linked now, so this counts as a change.
-			now = linked
+	declined, _ := p.judge(c)
+	c.since.Zones = slices.DeleteFunc(slices.Clone(c.since.Zones), func(z house.SavedZone) bool { return receiverOf(z.ID) == receiverID })
+	c.since.Parties = slices.DeleteFunc(slices.Clone(c.since.Parties), func(s house.SavedParty) bool { return s.ReceiverID == receiverID })
+	p.mu.Unlock()
+	p.dropLinks(c, declined)
+	return func(restored, used bool) {
+		switch {
+		case used:
+			p.dropLinks(c, zones)
+		case restored:
+			p.mu.Lock()
+			defer p.mu.Unlock()
+			c.since.Grow(p.house.Save(zones))
 		}
-		p.mu.Lock()
-		defer p.mu.Unlock()
-		now.Grow(c.since)
-		c.since = now
 	}
 }
 
@@ -253,30 +331,32 @@ func (p *Player) Continue() {
 	defer p.mu.Unlock()
 	p.suspended, p.holds = false, false
 	if c := p.returning; c != nil {
-		p.returned()
 		p.goRun(func(ctx context.Context) { p.linkAgain(ctx, c) })
 	}
 }
 
 // linkAgain leaves the links to the next Continue if another test begins, and to the next start if the program ends.
 func (p *Player) linkAgain(ctx context.Context, c *comeback) {
-	m := &Moment{saved: c.Saved}
-	a, err := p.begin(ctx, m.zones(), claim{polite: true})
-	out := &Outcome{}
-	var wanted []house.SavedZone
+	p.mu.Lock()
+	back := c.Saved
+	p.mu.Unlock()
+	a, err := p.begin(ctx, (&Moment{saved: back}).zones(), claim{polite: true})
 	if err == nil {
 		defer a.end() // After forgetLinks, so that a new test comes after it.
 		if !p.stillReturns(c) {
 			return
 		}
-		p.house.LookAgain(a.ctx, m.zones()) //nolint:contextcheck // a.ctx comes from ctx.
+		p.house.LookAgain(a.ctx, (&Moment{saved: back}).zones()) //nolint:contextcheck // a.ctx comes from ctx.
 		p.mu.Lock()
+		declined, unclear := p.judge(c)
+		back = c.except(append(declined, unclear...))
+		m := &Moment{saved: back}
 		since := c.since
+		since.Zones = p.house.Save(m.zones()).Zones // Or the house skips zones that judge allows.
 		p.mu.Unlock()
-		wanted = slices.DeleteFunc(slices.Clone(c.Zones), func(z house.SavedZone) bool {
-			return p.house.Changed(z.ID, &since) == house.ByPeople
-		})
-		out, err = p.restoreIn(a, m, &since, "")
+		p.dropLinks(c, append(declined, unclear...))
+		p.tellLost(unclear, nil)
+		_, err = p.restoreIn(a, m, &since, "")
 	}
 	if ctx.Err() != nil || errors.Is(err, house.ErrTesting) {
 		return
@@ -285,26 +365,14 @@ func (p *Player) linkAgain(ctx context.Context, c *comeback) {
 	if errors.Is(err, ErrSuperseded) {
 		return // People chose something else.
 	}
-	away := func(receiverID string) bool { // The house doesn't count that as a failure.
-		r, err := p.house.Receiver(receiverID)
-		return err != nil || !r.Online
-	}
 	var lost []string
-	for _, z := range wanted {
-		own, _, _ := strings.Cut(z.ID, ".")
-		if err != nil || away(own) || away(z.ReceiverID) {
+	now := p.house.Save((&Moment{saved: back}).zones())
+	for _, z := range back.Zones {
+		if is, _ := zoneIn(now, z.ID); !hears(is, z) {
 			lost = append(lost, z.ID)
 		}
 	}
-	if err == nil {
-		for _, f := range out.Failed {
-			lost = append(lost, f.ZoneID)
-		}
-	}
-	if len(lost) > 0 {
-		p.log.Warn("couldn't link zones again after a receiver test", "zones", lost, "error", err)
-		p.Notify(LevelWarning, "Couldn't link "+p.house.ZoneName(lost[0])+" again after the receiver test.")
-	}
+	p.tellLost(lost, err)
 }
 
 // available returns house.ErrTesting during a receiver test.

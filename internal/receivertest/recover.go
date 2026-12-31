@@ -204,7 +204,7 @@ func (s *Service) restoreLate(one late) {
 		parts := check.Parts{Receivers: []check.Target{{ID: lent.ID, Host: lent.Host, Model: lent.Model}}, Hurry: s.base}
 		err = check.RestoreLate(s.base, one.Before, s.options(), parts)
 		giveBack()
-		restored(errors.Is(err, check.ErrInUse))
+		restored(err == nil, errors.Is(err, check.ErrInUse))
 	}
 	switch {
 	case err == nil:
