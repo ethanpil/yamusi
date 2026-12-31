@@ -348,6 +348,32 @@ func TestScan(t *testing.T) {
 	h.want(204, h.do("DELETE", path("scan"), ""))
 }
 
+func TestUnreadableSongs(t *testing.T) {
+	h := newLibraryHarness(t)
+	h.song("Ash/1.wav", "Ash", "Embers", "Ember 1", "Folk")
+	old := "citt\xe0"
+	if err := audiotest.TryFile(filepath.Join(h.music, old, "a.mp3"), []byte("noise")); err != nil {
+		t.Skipf("this file system has only names in UTF-8: %v", err)
+	}
+	h.addMusic(1)
+	unreadable := func() model.Page[model.UnreadableSong] {
+		return fetch[model.Page[model.UnreadableSong]](h, path("unreadable"))
+	}
+	h.wait("the list", func() bool { return unreadable().Total == 1 })
+	song := unreadable().Items[0]
+	if song.Name != "a.mp3" || song.Folder != "citt\u00e0" || library.PathOf(song.Path) != old+"/a.mp3" || song.SourceName != "Shelf" || song.Reason != model.UnreadableDamaged {
+		t.Errorf("got %+v", song)
+	}
+	if sources := fetch[sourceList](h, path("sources")); sources.Items[0].UnreadableCount != 1 {
+		t.Errorf("sources = %+v", sources)
+	}
+	h.want(204, h.do("POST", path("unreadable/retry"), ""))
+	h.wait("another try", func() bool {
+		list := unreadable()
+		return list.Total == 1 && list.Items[0].TriedAt.After(song.TriedAt)
+	})
+}
+
 func TestArt(t *testing.T) {
 	h := newLibraryHarness(t)
 	h.song("Ash/Embers/1.wav", "Ash", "Embers", "Ember 1", "")

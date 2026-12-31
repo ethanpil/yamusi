@@ -1,11 +1,12 @@
 import { render, screen } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ScanProgress } from '$lib/api/types';
+import type { ScanProgress, UnreadableSong } from '$lib/api/types';
 import { house, type Entry } from '$lib/house.svelte';
+import { live } from '$lib/live.svelte';
 import { questions } from '$lib/questions.svelte';
 import EntryDialog from '$lib/zones/EntryDialog.svelte';
-import { fakeServer, json } from '../../test/fakes';
+import { FakeEventSource, fakeServer, json } from '../../test/fakes';
 import { household } from '../../test/house';
 import { ago } from './ago';
 import FieldDialog from './FieldDialog.svelte';
@@ -15,6 +16,8 @@ import { nameOf, parentOf } from './paths';
 import Receiver from './Receiver.svelte';
 import { scanText } from './scan';
 import Settings from './Settings.svelte';
+import { placeOf, whyUnread } from './unreadable';
+import UnreadableSongs from './UnreadableSongs.svelte';
 import ZoneSettings from './ZoneSettings.svelte';
 
 const press = (name: string | RegExp) => userEvent.click(screen.getByRole('button', { name }));
@@ -89,7 +92,7 @@ it('keeps joined names in order, and shows old folder names as text', async () =
   const [salon, music] = ['\u05e1\u05dc\u05d5\u05df', '\u05e9\u05d9\u05e8\u05d9\u05dd'];
   house.update(household({ groups: [salon, 'Cooking'].map((name) => ({ id: name, name, icon: 'Kitchen', zoneIds: [] })) }));
   const source = {
-    id: '1', name: music, path: '/srv/\ufffdf9', readablePath: `/srv/${music}`, available: true, trackCount: 1,
+    id: '1', name: music, path: '/srv/\ufffdf9', readablePath: `/srv/${music}`, available: true, trackCount: 1, unreadableCount: 0,
   };
   fakeServer({
     'GET /api/v1/tokens': () => json(200, { items: [{ id: '1', name: salon }, { id: '2', name: 'Lights' }] }),
@@ -100,6 +103,61 @@ it('keeps joined names in order, and shows old folder names as text', async () =
   expect(await screen.findByText(`\u2068${salon}\u2069, Lights`)).toBeVisible();
   render(MusicFolders);
   expect(await screen.findByText(new RegExp(`/srv/\u2068${music}`))).toBeVisible();
+});
+
+describe('songs that cannot be read', () => {
+  const song = (more: Partial<UnreadableSong> = {}): UnreadableSong => ({
+    sourceId: '1', sourceName: 'Music', path: 'Jazz/a.mp3', name: 'a.mp3', folder: 'Jazz', reason: 'damaged',
+    triedAt: '2030-01-10T11:00:00Z', ...more,
+  });
+  const source = (id: string, unreadableCount: number) => ({
+    id, name: `Music ${id}`, path: `/srv/${id}`, available: true, trackCount: 1, unreadableCount,
+  });
+
+  it('says where they are, why, and since when', () => {
+    const now = Date.parse('2030-01-10T12:00:00Z');
+    expect(whyUnread(song(), now)).toBe('Damaged or not audio · 1 hour ago');
+    expect(whyUnread(song({ reason: 'new' as 'slow' }), now)).toBe("Can't be read · 1 hour ago");
+    expect(placeOf(song())).toBe('Music · Jazz');
+    expect(placeOf(song({ folder: '' }))).toBe('Music');
+  });
+
+  it('counts them for all folders, and only if there are any', async () => {
+    let items = [source('1', 1200), source('2', 3)];
+    fakeServer({ 'GET /api/v1/library/sources': () => json(200, { items }) });
+    const { unmount } = render(MusicFolders);
+    const link = await screen.findByRole('link', { name: "1,203 songs can't be read" });
+    expect(link).toHaveAttribute('href', '/settings/folders/unreadable');
+    unmount();
+    items = [source('1', 0)];
+    render(MusicFolders);
+    expect(await screen.findByText('Music 1')).toBeVisible();
+    expect(screen.queryByText(/can't be read/)).toBeNull();
+  });
+
+  it('lists them, tries again, and follows the scan', async () => {
+    FakeEventSource.install();
+    live.start();
+    let items = [song({ name: '\u05e9\u05d9\u05e8.mp3' }), song({ name: 'b.mp3', reason: 'empty' })];
+    const scan = { running: false, checked: 0, total: 0, added: 0, updated: 0, removed: 0 };
+    const retry = vi.fn(() => new Response(null, { status: 204 }));
+    fakeServer({
+      'GET /api/v1/library/unreadable': () => json(200, { items, total: items.length }),
+      'GET /api/v1/library/scan': () => json(200, scan),
+      'POST /api/v1/library/unreadable/retry': retry,
+    });
+    render(UnreadableSongs);
+    expect(await screen.findByText('\u05e9\u05d9\u05e8.mp3')).toHaveAttribute('dir', 'auto');
+    expect(screen.getByText(/^Empty file/)).toBeVisible();
+    await userEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+    expect(retry).toHaveBeenCalledOnce();
+    FakeEventSource.last.send('library', { ...scan, running: true, checked: 1, total: 2 });
+    expect(await screen.findByRole('progressbar', { name: 'Scan' })).toBeVisible();
+    items = [];
+    FakeEventSource.last.send('changed', { topic: 'library' });
+    expect(await screen.findByText('No unreadable songs')).toBeVisible();
+    live.stop();
+  });
 });
 
 describe('the group form', () => {

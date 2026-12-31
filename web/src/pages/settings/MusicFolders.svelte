@@ -8,6 +8,7 @@
   import { toasts } from '$lib/toasts.svelte';
   import Button from '$lib/ui/Button.svelte';
   import EmptyState from '$lib/ui/EmptyState.svelte';
+  import { glyphs } from '$lib/ui/glyphs';
   import Loaded from '$lib/ui/Loaded.svelte';
   import Menu from '$lib/ui/Menu.svelte';
   import PageHeader from '$lib/ui/PageHeader.svelte';
@@ -84,6 +85,7 @@
 
 <Loaded resource={folders}>
   {#snippet children({ items })}
+    {const unreadable = $derived(items.reduce((sum, folder) => sum + folder.unreadableCount, 0))}
     <Section>
       {#each items as folder (folder.id)}
         {const busy = $derived(removing.has(folder.id))}
@@ -109,6 +111,13 @@
       {:else}
         <EmptyState text="No music folders yet" />
       {/each}
+      {#if unreadable}
+        <Row
+          href="/settings/folders/unreadable"
+          icon={glyphs.warning}
+          title={`${count(unreadable, 'song')} can't be read`}
+        />
+      {/if}
     </Section>
     {#if items.length}
       <Section title="Scan">

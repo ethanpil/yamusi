@@ -35,8 +35,10 @@ const (
 var ErrUnreadable = errors.New("not a readable audio file")
 
 var (
-	errStuck = errors.New("too many files keep TagLib busy")
-	errBusy  = errors.New("TagLib is still busy with this file")
+	// ErrStuck means that nothing is known about the file, because others are the problem.
+	ErrStuck = errors.New("too many files keep TagLib busy")
+	// ErrBusy means that an earlier try to read the file still runs.
+	ErrBusy = errors.New("TagLib is still busy with this file")
 )
 
 // Info is what a file says about itself. Empty and zero values mean "not known". Texts in old encodings can be
@@ -141,7 +143,7 @@ func (r *Reader) Read(ctx context.Context, path string) (Info, error) {
 // unfinished reports whether an error means that a program didn't get to judge the file. A missing
 // FFprobe doesn't count, or every damaged file would be read again in each scan.
 func unfinished(err error) bool {
-	return errors.Is(err, deadline.ErrExceeded) || errors.Is(err, errStuck) || errors.Is(err, errBusy)
+	return errors.Is(err, deadline.ErrExceeded) || errors.Is(err, ErrStuck) || errors.Is(err, ErrBusy)
 }
 
 // Picture returns the picture inside a file, as it was embedded. It prefers the front cover. The
@@ -224,20 +226,33 @@ func guarded[T any](ctx context.Context, r *Reader, f file, fn func() (T, error)
 	return value, err
 }
 
+// Busy reports whether TagLib still works on this content of a file, although nobody waits for it anymore.
+func (r *Reader) Busy(path string, size int64, modTime time.Time) bool {
+	f := file{path, size, modTime.UnixNano()}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for c := range r.running {
+		if c.left && c.file == f {
+			return true
+		}
+	}
+	return false
+}
+
 func (r *Reader) refuse(f file) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	stuck := 0
 	for c := range r.running {
 		if c.left && c.file == f {
-			return errBusy
+			return ErrBusy
 		}
 		if c.left && time.Since(c.start) >= r.limit { // The others may only need a moment.
 			stuck++
 		}
 	}
 	if stuck >= maxStuck {
-		return errStuck
+		return ErrStuck
 	}
 	return nil
 }

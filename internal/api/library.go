@@ -243,6 +243,19 @@ func (s LibraryServices) scanRoutes(api huma.API) {
 			s.Library.StopScan()
 			return nil, nil
 		})
+	huma.Register(api, libraryOp(http.MethodGet, "list-unreadable-songs", "unreadable", "List the files that the last scan couldn't read, by folder"),
+		func(ctx context.Context, in *PageInput) (*body[model.Page[model.UnreadableSong]], error) {
+			page, err := s.Library.Unreadable(ctx, in.in())
+			for i := range page.Items {
+				page.Items[i].Path = library.PathText(page.Items[i].Path)
+			}
+			return linked(page, err, nil)
+		})
+	huma.Register(api, libraryOp(http.MethodPost, "retry-unreadable-songs", "unreadable/retry", "Read the files again that the last scan couldn't read"),
+		func(context.Context, *struct{}) (*struct{}, error) {
+			s.Library.RetryUnreadable()
+			return nil, nil
+		})
 }
 
 func (s LibraryServices) tracks(page model.Page[model.Track], err error) (*body[model.Page[model.Track]], error) {

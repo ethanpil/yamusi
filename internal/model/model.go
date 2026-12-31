@@ -298,6 +298,29 @@ type MusicFolder struct {
 	Name       string `json:"name"`
 	Available  bool   `json:"available" doc:"False while the folder can't be read, such as on a share that is disconnected"`
 	TrackCount int    `json:"trackCount"`
+	// UnreadableCount also counts songs that the library knows from before they were damaged.
+	UnreadableCount int `json:"unreadableCount" doc:"Files that the last scan couldn't read"`
+}
+
+// Reasons why a song can't be read.
+const (
+	UnreadableDamaged    = "damaged"    // Or it never was audio.
+	UnreadableEmpty      = "empty"      // Nothing is in the file.
+	UnreadablePermission = "permission" // Yamusi isn't allowed to open it.
+	UnreadableSlow       = "slow"       // Reading it took too long.
+	UnreadableWaiting    = "waiting"    // Slow files kept yamusi from trying.
+	UnreadableFailed     = "failed"     // The disk or share reports an error.
+)
+
+// UnreadableSong is a file in a music folder that the last scan couldn't read.
+type UnreadableSong struct {
+	SourceID   string    `json:"sourceId" doc:"The music folder"`
+	SourceName string    `json:"sourceName"`
+	Path       string    `json:"path" doc:"Path in the music folder. Each byte that isn't UTF-8 is U+FFFD and two hexadecimal digits"`
+	Name       string    `json:"name" doc:"The file's name to show"`
+	Folder     string    `json:"folder" doc:"Path of its folder in the music folder, to show. Empty at the top"`
+	Reason     string    `json:"reason" enum:"damaged,empty,permission,slow,waiting,failed" doc:"With damaged, the file may also be no audio. With waiting, slow files kept yamusi from trying"`
+	TriedAt    time.Time `json:"triedAt" doc:"When yamusi last tried to read it"`
 }
 
 // AlbumDetail is an album with its tracks in order.

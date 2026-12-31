@@ -11,8 +11,19 @@
   import Icon from '$lib/ui/Icon.svelte';
   import { scanText } from './scan';
 
-  /** Problems that the list of folders shows already. */
-  let { known = [] }: { known?: (string | undefined)[] } = $props();
+  interface Props {
+    /** Problems that the list of folders shows already. */
+    known?: (string | undefined)[];
+    /** The button that starts it. */
+    action?: string;
+    start?: () => Promise<unknown>;
+  }
+
+  let {
+    known = [],
+    action = 'Scan now',
+    start = () => call(api.POST('/api/v1/library/scan')),
+  }: Props = $props();
 
   const status = resource(() => call(api.GET('/api/v1/library/scan')));
   let busy = $state(false);
@@ -23,7 +34,7 @@
   async function toggle() {
     busy = true;
     try {
-      await call(scan?.running ? api.DELETE('/api/v1/library/scan') : api.POST('/api/v1/library/scan'));
+      await (scan?.running ? call(api.DELETE('/api/v1/library/scan')) : start());
       await status.load();
     } catch (error) {
       toasts.error(error);
@@ -47,7 +58,7 @@
         <p class="problem"><Icon d={glyphs.warning} size={18} />{scan.error}</p>
       {/if}
     </div>
-    <Button {busy} onclick={toggle}>{scan.running ? 'Stop scan' : 'Scan now'}</Button>
+    <Button {busy} onclick={toggle}>{scan.running ? 'Stop scan' : action}</Button>
   </div>
 {/if}
 

@@ -1491,6 +1491,26 @@
         ],
         "type": "object"
       },
+      "PageUnreadableSong": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/UnreadableSong"
+            },
+            "type": "array"
+          },
+          "total": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total"
+        ],
+        "type": "object"
+      },
       "PasswordInput": {
         "additionalProperties": false,
         "properties": {
@@ -3052,6 +3072,11 @@
           "trackCount": {
             "format": "int64",
             "type": "integer"
+          },
+          "unreadableCount": {
+            "description": "Files that the last scan couldn't read",
+            "format": "int64",
+            "type": "integer"
           }
         },
         "required": [
@@ -3059,7 +3084,8 @@
           "path",
           "name",
           "available",
-          "trackCount"
+          "trackCount",
+          "unreadableCount"
         ],
         "type": "object"
       },
@@ -3848,6 +3874,57 @@
           "tuned",
           "searching",
           "stereo"
+        ],
+        "type": "object"
+      },
+      "UnreadableSong": {
+        "additionalProperties": false,
+        "properties": {
+          "folder": {
+            "description": "Path of its folder in the music folder, to show. Empty at the top",
+            "type": "string"
+          },
+          "name": {
+            "description": "The file's name to show",
+            "type": "string"
+          },
+          "path": {
+            "description": "Path in the music folder. Each byte that isn't UTF-8 is U+FFFD and two hexadecimal digits",
+            "type": "string"
+          },
+          "reason": {
+            "description": "With damaged, the file may also be no audio. With waiting, slow files kept yamusi from trying",
+            "enum": [
+              "damaged",
+              "empty",
+              "permission",
+              "slow",
+              "waiting",
+              "failed"
+            ],
+            "type": "string"
+          },
+          "sourceId": {
+            "description": "The music folder",
+            "type": "string"
+          },
+          "sourceName": {
+            "type": "string"
+          },
+          "triedAt": {
+            "description": "When yamusi last tried to read it",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sourceId",
+          "sourceName",
+          "path",
+          "name",
+          "folder",
+          "reason",
+          "triedAt"
         ],
         "type": "object"
       },
@@ -6555,6 +6632,89 @@
           }
         },
         "summary": "Add a song to the favorites",
+        "tags": [
+          "Library"
+        ]
+      }
+    },
+    "/api/v1/library/unreadable": {
+      "get": {
+        "operationId": "list-unreadable-songs",
+        "parameters": [
+          {
+            "description": "How many items to skip",
+            "explode": false,
+            "in": "query",
+            "name": "offset",
+            "schema": {
+              "description": "How many items to skip",
+              "format": "int64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "The most items to return",
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 100,
+              "description": "The most items to return",
+              "format": "int64",
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageUnreadableSong"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List the files that the last scan couldn't read, by folder",
+        "tags": [
+          "Library"
+        ]
+      }
+    },
+    "/api/v1/library/unreadable/retry": {
+      "post": {
+        "operationId": "retry-unreadable-songs",
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Read the files again that the last scan couldn't read",
         "tags": [
           "Library"
         ]

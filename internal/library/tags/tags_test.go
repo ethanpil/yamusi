@@ -208,7 +208,7 @@ func TestTimeoutIsNotDamage(t *testing.T) {
 		r := newReader()
 		r.ffprobe = "no-such-program"
 		hang(r)
-		if _, err := r.Read(t.Context(), path); !errors.Is(err, errBusy) || errors.Is(err, ErrUnreadable) {
+		if _, err := r.Read(t.Context(), path); !errors.Is(err, ErrBusy) || errors.Is(err, ErrUnreadable) {
 			t.Errorf("got %v", err)
 		}
 		// Another content at the same place is another file.
@@ -255,11 +255,14 @@ func TestStuckFilesDontPileUp(t *testing.T) {
 		if _, err := guarded(context.Background(), r, f, hang); !errors.Is(err, deadline.ErrExceeded) {
 			t.Fatalf("a hanging call gave %v", err)
 		}
-		if _, err := guarded(context.Background(), r, f, hang); !errors.Is(err, errBusy) {
+		if _, err := guarded(context.Background(), r, f, hang); !errors.Is(err, ErrBusy) {
 			t.Fatalf("the same file again gave %v", err)
 		}
+		if !r.Busy(f.path, 0, time.Unix(0, 0)) || r.Busy(f.path, 1, time.Unix(0, 0)) {
+			t.Error("Busy doesn't know the file, or takes another content for it")
+		}
 	}
-	if _, err := guarded(context.Background(), r, file{path: "other"}, hang); !errors.Is(err, errStuck) {
+	if _, err := guarded(context.Background(), r, file{path: "other"}, hang); !errors.Is(err, ErrStuck) {
 		t.Errorf("one more gave %v", err)
 	}
 	close(release)
@@ -287,7 +290,7 @@ func TestStoppedCallsAreRemembered(t *testing.T) {
 		if !errors.Is(err, context.Canceled) {
 			t.Fatalf("a stopped call gave %v", err)
 		}
-		if _, err := guarded(t.Context(), r, f, func() (int, error) { return 0, nil }); !errors.Is(err, errBusy) {
+		if _, err := guarded(t.Context(), r, f, func() (int, error) { return 0, nil }); !errors.Is(err, ErrBusy) {
 			t.Errorf("the same file again gave %v", err)
 		}
 	}

@@ -33,6 +33,7 @@ import ReceiverTest from './settings/ReceiverTest.svelte';
 import Receivers from './settings/Receivers.svelte';
 import Settings from './settings/Settings.svelte';
 import Tokens from './settings/Tokens.svelte';
+import UnreadableSongs from './settings/UnreadableSongs.svelte';
 
 /**
  * A page gets the named parts of its address as the params prop, if it wants them. TypeScript can't
@@ -75,6 +76,7 @@ export const pages: Page[] = [
   { path: '/settings/receivers/:id', component: Receiver },
   { path: '/settings/groups', component: Groups },
   { path: '/settings/folders', component: MusicFolders },
+  { path: '/settings/folders/unreadable', component: UnreadableSongs },
   { path: '/settings/backup', component: Backup },
   { path: '/settings/password', component: Password },
   { path: '/settings/tokens', component: Tokens },

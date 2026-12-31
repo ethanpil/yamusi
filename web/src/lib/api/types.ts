@@ -53,6 +53,8 @@ export type TestResult = Schemas['TestResult'];
 export type TestState = Schemas['TestState'];
 export type Track = Schemas['Track'];
 export type TunerState = Schemas['TunerState'];
+/** A file in a music folder that yamusi couldn't read. */
+export type UnreadableSong = Schemas['UnreadableSong'];
 export type Weekday = NonNullable<SchedulePlan['weekdays']>[number];
 export type Zone = Schemas['Zone'];
 export type ZonePatch = Schemas['ZonePatch'];

@@ -693,6 +693,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/library/unreadable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the files that the last scan couldn't read, by folder */
+        get: operations["list-unreadable-songs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/library/unreadable/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Read the files again that the last scan couldn't read */
+        post: operations["retry-unreadable-songs"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/login": {
         parameters: {
             query?: never;
@@ -2513,6 +2547,11 @@ export interface components {
             /** Format: int64 */
             total: number;
         };
+        PageUnreadableSong: {
+            items: components["schemas"]["UnreadableSong"][];
+            /** Format: int64 */
+            total: number;
+        };
         PasswordInput: {
             /** @description Required if a password is set */
             current?: string;
@@ -3019,6 +3058,11 @@ export interface components {
             readablePath?: string;
             /** Format: int64 */
             trackCount: number;
+            /**
+             * Format: int64
+             * @description Files that the last scan couldn't read
+             */
+            unreadableCount: number;
         };
         SourceChoice: {
             /** @description ID of one of the zone's inputs. Not server, which is for yamusi's own music */
@@ -3280,6 +3324,27 @@ export interface components {
             text?: string;
             /** @description False if there is no station at this frequency */
             tuned: boolean;
+        };
+        UnreadableSong: {
+            /** @description Path of its folder in the music folder, to show. Empty at the top */
+            folder: string;
+            /** @description The file's name to show */
+            name: string;
+            /** @description Path in the music folder. Each byte that isn't UTF-8 is U+FFFD and two hexadecimal digits */
+            path: string;
+            /**
+             * @description With damaged, the file may also be no audio. With waiting, slow files kept yamusi from trying
+             * @enum {string}
+             */
+            reason: "damaged" | "empty" | "permission" | "slow" | "waiting" | "failed";
+            /** @description The music folder */
+            sourceId: string;
+            sourceName: string;
+            /**
+             * Format: date-time
+             * @description When yamusi last tried to read it
+             */
+            triedAt: string;
         };
         VolumeInput: {
             /**
@@ -4967,6 +5032,67 @@ export interface operations {
             path: {
                 id: string;
             };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-unreadable-songs": {
+        parameters: {
+            query?: {
+                /** @description How many items to skip */
+                offset?: number;
+                /** @description The most items to return */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageUnreadableSong"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "retry-unreadable-songs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
             cookie?: never;
         };
         requestBody?: never;

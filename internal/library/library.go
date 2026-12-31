@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"path"
 	"slices"
 	"sync"
 	"time"
@@ -91,7 +92,9 @@ type Service struct {
 	listDir func(path string) ([]item, error)
 	// readTags reads a song. Tests replace it for the same reason.
 	readTags func(ctx context.Context, path string) (tags.Info, error)
-	watch    *watcher
+	// busy reports whether an earlier try to read a file still runs.
+	busy  func(path string, size int64, modTime time.Time) bool
+	watch *watcher
 
 	tick            time.Duration
 	quiet, maxQuiet time.Duration
@@ -134,7 +137,7 @@ func New(ctx context.Context, opts Options) (*Service, error) {
 	s := &Service{
 		store: opts.Store, log: opts.Log, dataDir: opts.DataDir,
 		onProgress: opts.OnProgress, onChanged: opts.OnChanged, onPictures: opts.OnPictures, now: opts.Now,
-		listDir: listDir, readTags: opts.Reader.Read,
+		listDir: listDir, readTags: opts.Reader.Read, busy: opts.Reader.Busy,
 		tick: tick, quiet: quiet, maxQuiet: maxQuiet,
 		wake:     make(chan struct{}, 1),
 		away:     map[string]awayFolder{},
@@ -314,25 +317,32 @@ func signal(ch chan<- struct{}) {
 // request says what to check. Requests that come during a scan are merged into one.
 type request struct {
 	everything bool
-	folders    map[string]folderRequest
+	// retry also reads the songs again that couldn't be read, wherever they are.
+	retry   bool
+	folders map[string]folderRequest
 }
 
 // folderRequest is what to check in one music folder.
 type folderRequest struct {
 	whole bool
+	// retry reads songs that couldn't be read, also if they haven't changed.
+	retry bool
 	// directories are checked without their subdirectories, except for the named ones, which are
 	// new.
 	directories map[string]map[string]bool
+	// asked are the directories to check without those that are only there for songs to try again.
+	asked map[string]map[string]bool
 }
 
 func wholeFolder(id string) request {
 	return request{folders: map[string]folderRequest{id: {whole: true}}}
 }
 
-func (r *request) empty() bool { return !r.everything && len(r.folders) == 0 }
+func (r *request) empty() bool { return !r.everything && !r.retry && len(r.folders) == 0 }
 
 // add merges another request, which it doesn't change.
 func (r *request) add(other request) {
+	r.retry = r.retry || other.retry
 	if r.everything = r.everything || other.everything; r.everything {
 		r.folders = nil
 		return
@@ -363,6 +373,50 @@ func (f *folderRequest) addDirectories(more map[string]map[string]bool) {
 	}
 }
 
+// starts returns the directories to check, by path, with the names of their subdirectories to walk.
+func (f *folderRequest) starts() map[string]map[string]bool {
+	if f.whole {
+		return map[string]map[string]bool{"": nil}
+	}
+	return f.directories
+}
+
+// again returns the request with the directories of songs that couldn't be read, to try them again. It has the
+// top of the music folder, too, because only that shows that a share is disconnected (emptied).
+func (f folderRequest) again(unreadable []string) folderRequest {
+	f.retry = true
+	if f.whole {
+		return f
+	}
+	all := folderRequest{retry: true, asked: f.directories}
+	all.addDirectories(f.directories) // A copy, because the request may be needed again.
+	all.addDirectories(map[string]map[string]bool{"": nil})
+	for _, song := range unreadable {
+		all.addDirectories(map[string]map[string]bool{directoryOf(song): nil})
+	}
+	return all
+}
+
+// covers reports whether a song is in what was asked for. A retry also sees songs beside those that it is about, and
+// must leave them alone: it can't tell a song that moved from a new or deleted one.
+func (f *folderRequest) covers(song string) bool {
+	if f.whole || !f.retry {
+		return true
+	}
+	dir := directoryOf(song)
+	if _, ok := f.asked[dir]; ok {
+		return true
+	}
+	for dir != "" {
+		parent := directoryOf(dir)
+		if f.asked[parent][path.Base(dir)] {
+			return true
+		}
+		dir = parent
+	}
+	return false
+}
+
 // folder returns what to check in a music folder, and whether there is anything.
 func (r *request) folder(id string) (folderRequest, bool) {
 	if r.everything {
@@ -374,6 +428,6 @@ func (r *request) folder(id string) (folderRequest, bool) {
 
 // visible reports whether people should see the progress. Small updates are over too quickly.
 func (r *request) visible() bool {
-	return r.everything || slices.ContainsFunc(slices.Collect(maps.Values(r.folders)),
+	return r.everything || r.retry || slices.ContainsFunc(slices.Collect(maps.Values(r.folders)),
 		func(f folderRequest) bool { return f.whole })
 }

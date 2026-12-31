@@ -59,7 +59,7 @@ export async function startYamusi() {
       YAMUSI_ADMIN_PASSWORD: password,
     });
     await until(() => answers(`${url}/health`));
-    return { url, stop, log: () => log };
+    return { url, music, stop, log: () => log };
   } catch (error) {
     await stop();
     throw new Error(`${error.message}\n${log}`);

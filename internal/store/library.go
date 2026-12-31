@@ -17,7 +17,7 @@ import (
 // The library's files: library.go has music folders and the files in them, library_write.go saves
 // what a scan finds, library_albums.go decides which tracks form an album, library_query.go has
 // the lists, library_search.go the search, library_user.go favorites and plays, and
-// library_text.go the text behind sorting and matching.
+// library_text.go the text behind sorting and matching. library_unreadable.go has the files that can't be read.
 //
 // Queries are written for the indexes of the migration, without statistics. Don't run ANALYZE
 // without checking the plans again.
@@ -54,7 +54,8 @@ func scanInt(row scanner) (int64, error) {
 }
 
 const musicFolderQuery = `
-	SELECT m.id, m.path, m.name, m.available, d.track_count
+	SELECT m.id, m.path, m.name, m.available, d.track_count,
+		(SELECT count(*) FROM unreadable_songs u WHERE u.music_folder_id = m.id)
 	FROM music_folders m JOIN directories d ON d.music_folder_id = m.id AND d.path = ''`
 
 func scanMusicFolder(row scanner) (model.MusicFolder, error) {
@@ -62,7 +63,7 @@ func scanMusicFolder(row scanner) (model.MusicFolder, error) {
 		m  model.MusicFolder
 		id int64
 	)
-	err := row.Scan(&id, &m.Path, &m.Name, &m.Available, &m.TrackCount)
+	err := row.Scan(&id, &m.Path, &m.Name, &m.Available, &m.TrackCount, &m.UnreadableCount)
 	m.ID = formatID(id)
 	return m, err
 }

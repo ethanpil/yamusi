@@ -273,7 +273,7 @@ func TestScanOpensOnlyChangedFiles(t *testing.T) {
 	b.scanNow()
 	b.want("One")
 	for range 2 {
-		plan, err := b.look(t.Context(), folder, folderRequest{whole: true}, nil)
+		plan, err := b.look(t.Context(), folder, folderRequest{whole: true}, nil, nil)
 		if err != nil || len(plan.files) != 0 {
 			t.Errorf("would open %v again, %v", plan.files, err)
 		}

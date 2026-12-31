@@ -218,7 +218,7 @@ func TestScanStopsWhileWatchingHangs(t *testing.T) {
 	release := make(chan struct{})
 	defer close(release)
 	w := &walk{
-		root: b.music, listDir: listDir, unknown: map[string]bool{}, dirs: map[string]dirState{},
+		root: b.music, listDir: listDir, unknown: map[string]error{}, dirs: map[string]dirState{},
 		before: func(string) { stop(); <-release },
 	}
 	done := make(chan error, 1)

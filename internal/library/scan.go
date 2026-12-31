@@ -40,6 +40,8 @@ type plan struct {
 	folder model.MusicFolder
 	root   fs.FileInfo
 	files  []store.AudioFile // Without tags.
+	// unreadable are the files that couldn't be read before.
+	unreadable map[string]bool
 }
 
 // scan checks what was requested. It first looks at all the folders, so that a song that was moved
@@ -95,10 +97,20 @@ func (s *Service) scanFolders(ctx context.Context, req request) (problems []stri
 	var plans []plan
 	for _, folder := range folders {
 		want, ok := req.folder(folder.ID)
-		if !ok {
+		if !ok && !req.retry {
 			continue
 		}
-		p, err := s.look(ctx, folder, want, roots)
+		unreadable, err := s.store.UnreadablePaths(ctx, folder.ID)
+		if err != nil {
+			return problems, err
+		}
+		if req.retry {
+			if !ok && len(unreadable) == 0 {
+				continue
+			}
+			want = want.again(unreadable)
+		}
+		p, err := s.look(ctx, folder, want, roots, unreadable)
 		if away, ok := errors.AsType[*awayError](err); ok {
 			problems = append(problems, away.Reason)
 			err = s.markAway(ctx, folder, away)
@@ -151,28 +163,28 @@ func (s *Service) followSpelling(ctx context.Context, folder model.MusicFolder) 
 }
 
 // look compares a music folder with the library. It updates what needs no reading, and returns the
-// files that do.
-func (s *Service) look(ctx context.Context, folder model.MusicFolder, want folderRequest, roots []string) (plan, error) {
+// files that do. unreadable are the paths of those that couldn't be read before.
+func (s *Service) look(ctx context.Context, folder model.MusicFolder, want folderRequest, roots, unreadable []string) (plan, error) {
 	root, err := s.openRoot(ctx, folder.Path)
 	if err != nil {
 		return plan{}, err
 	}
 	w := &walk{
 		root: folder.Path, roots: roots, listDir: s.listDir,
-		unknown: map[string]bool{}, dirs: map[string]dirState{},
+		unknown: map[string]error{}, dirs: map[string]dirState{},
 	}
 	if s.watch != nil {
 		s.watch.follow(folder.ID, folder.Path)
 		w.before = s.watch.add
 		if s.watch.lost(folder.Path, root) {
 			// Without the disk, the directories that changed last would look deleted.
-			want = folderRequest{whole: true}
+			want = folderRequest{whole: true, retry: want.retry}
 		}
 		if want.whole {
 			s.watch.renew(folder.Path, root)
 		}
 	}
-	known, gone, err := s.walkFolder(ctx, w, folder, want)
+	known, gone, err := s.walkFolder(ctx, w, folder, want, len(unreadable) > 0)
 	if err != nil {
 		return plan{}, err
 	}
@@ -188,7 +200,14 @@ func (s *Service) look(ctx context.Context, folder model.MusicFolder, want folde
 	folder.Available = true // For markAway, if the folder is lost again while songs are read.
 	s.logUnreadable(folder, w)
 
-	files, returned := s.compare(folder, want, w.files, known)
+	listed := make(map[string]bool, len(unreadable))
+	for _, song := range unreadable {
+		listed[song] = true
+	}
+	files, returned, cleared := s.compare(folder, want, w.files, known, listed)
+	if err := s.updateUnreadable(ctx, folder, w, want, unreadable, cleared); err != nil {
+		return plan{}, err
+	}
 	if err := s.store.SetTracksMissing(ctx, gone, true); err != nil {
 		return plan{}, err
 	}
@@ -203,15 +222,14 @@ func (s *Service) look(ctx context.Context, folder model.MusicFolder, want folde
 	if len(gone)+len(returned) > 0 {
 		s.changed(false)
 	}
-	return plan{folder, root, files}, nil
+	return plan{folder, root, files, listed}, nil
 }
 
 // walkFolder walks what was asked for, and returns the songs that the library knows there, and the
-// track IDs of those that are gone.
-func (s *Service) walkFolder(ctx context.Context, w *walk, folder model.MusicFolder, want folderRequest) (known map[string]store.KnownFile, gone []string, err error) {
-	directories := want.directories
+// track IDs of those that are gone. unreadable says that the folder had songs that can't be read.
+func (s *Service) walkFolder(ctx context.Context, w *walk, folder model.MusicFolder, want folderRequest, unreadable bool) (known map[string]store.KnownFile, gone []string, err error) {
+	directories := want.starts()
 	if want.whole {
-		directories = map[string]map[string]bool{"": nil}
 		err = w.all(ctx)
 	} else {
 		for dir, children := range directories {
@@ -227,23 +245,25 @@ func (s *Service) walkFolder(ctx context.Context, w *walk, folder model.MusicFol
 		return nil, nil, rootProblem(folder.Path, err)
 	}
 
-	found := make(map[string]bool, len(w.files))
+	w.found = make(map[string]bool, len(w.files))
 	for _, f := range w.files {
-		found[f.path] = true
+		w.found[f.path] = true
 	}
 	known = map[string]store.KnownFile{}
 	for dir := range directories {
+		_, asked := want.asked[dir]
+		asked = asked || !want.retry || want.whole
 		files, err := s.store.KnownFiles(ctx, folder.ID, dir)
 		if err != nil {
 			return nil, nil, err
 		}
-		if dir == "" && emptied(w, files) {
+		if dir == "" && emptied(w, files, unreadable) {
 			root, _ := s.openRoot(ctx, folder.Path) // Only to notice later that it changed.
 			return nil, nil, away(root, nil, "%s is empty. Check that the share is connected.", folder.Path)
 		}
 		for song, file := range files {
 			known[song] = file
-			if !file.Missing && !found[song] && w.gone(song, dir) {
+			if asked && !file.Missing && !w.found[song] && w.gone(song, dir) {
 				gone = append(gone, file.TrackID)
 			}
 		}
@@ -261,7 +281,7 @@ func tidyIDs(ids []string) []string {
 // emptied reports whether a music folder that had songs suddenly holds nothing. That is what the
 // empty directory under a disconnected share looks like, so it must not count as deleting
 // everything.
-func emptied(w *walk, known map[string]store.KnownFile) bool {
+func emptied(w *walk, known map[string]store.KnownFile, unreadable bool) bool {
 	if len(w.files) > 0 || len(w.unknown) > 0 {
 		return false
 	}
@@ -271,6 +291,9 @@ func emptied(w *walk, known map[string]store.KnownFile) bool {
 			return false
 		}
 	}
+	if unreadable {
+		return true
+	}
 	for _, file := range known {
 		if !file.Missing {
 			return true
@@ -279,8 +302,9 @@ func emptied(w *walk, known map[string]store.KnownFile) bool {
 	return false
 }
 
-// compare returns the files to read, and the track IDs of missing songs that are back unchanged.
-func (s *Service) compare(folder model.MusicFolder, want folderRequest, found []foundFile, known map[string]store.KnownFile) (files []store.AudioFile, returned []string) {
+// compare returns the files to read, the track IDs of missing songs that are back unchanged, and the files
+// listed as unreadable that are again as the library knows them.
+func (s *Service) compare(folder model.MusicFolder, want folderRequest, found []foundFile, known map[string]store.KnownFile, listed map[string]bool) (files []store.AudioFile, returned, cleared []string) {
 	rejects := s.rejects[folder.ID]
 	kept := map[string]reject{}
 	now := s.now()
@@ -290,17 +314,28 @@ func (s *Service) compare(folder model.MusicFolder, want folderRequest, found []
 			continue // Requests for a directory and its parent overlap.
 		}
 		seen[f.path] = true
+		if !listed[f.path] && !want.covers(f.path) {
+			continue
+		}
 		if rejected, ok := rejects[f.path]; ok && rejected.equal(f.stamp) {
 			kept[f.path] = rejected
-			if rejected.skip(now) {
+			if !want.retry && rejected.skip(now) {
 				continue
 			}
+		}
+		if want.retry && listed[f.path] && s.busy(fullPath(folder, f.path), f.size, f.modTime) {
+			continue // Another try would only wait for the first one.
 		}
 		have, ok := known[f.path]
 		if !ok || !f.equal(stamp{have.Size, have.ModTime}) {
 			files = append(files, store.AudioFile{Path: f.path, Size: f.size, ModTime: f.modTime})
-		} else if have.Missing {
+			continue
+		}
+		if have.Missing {
 			returned = append(returned, have.TrackID)
+		}
+		if listed[f.path] {
+			cleared = append(cleared, f.path)
 		}
 	}
 	if want.whole {
@@ -310,7 +345,12 @@ func (s *Service) compare(folder model.MusicFolder, want folderRequest, found []
 	slices.SortFunc(files, func(a, b store.AudioFile) int {
 		return cmp.Or(cmp.Compare(path.Dir(a.Path), path.Dir(b.Path)), cmp.Compare(a.Path, b.Path))
 	})
-	return files, returned
+	return files, returned, cleared
+}
+
+// fullPath returns the path on the disk of a file in a music folder.
+func fullPath(folder model.MusicFolder, song string) string {
+	return filepath.Join(folder.Path, filepath.FromSlash(song))
 }
 
 // readPlan reads the tags of new and changed files, and saves them in batches.
@@ -319,7 +359,7 @@ func (s *Service) readPlan(ctx context.Context, p plan) error {
 	if err != nil {
 		return err
 	}
-	unread := 0
+	var unread []string
 	for files := p.files; len(files) > 0; {
 		n := batchEnd(files)
 		songs, failed := s.readBatch(ctx, p.folder, files[:n])
@@ -331,8 +371,13 @@ func (s *Service) readPlan(ctx context.Context, p plan) error {
 			if err := s.stillThere(ctx, p); err != nil {
 				return err
 			}
-			s.judge(p.folder.ID, failed)
 		}
+		unreadable, cleared := s.unreadable(failed)
+		// Before judge, which makes the next scans skip them, so they would never get on the list.
+		if err := s.store.UpdateUnreadable(ctx, p.folder.ID, unreadable, nil); err != nil {
+			return err
+		}
+		s.judge(p.folder.ID, failed)
 		if importing {
 			s.dateByFile(songs)
 		}
@@ -347,16 +392,26 @@ func (s *Service) readPlan(ctx context.Context, p plan) error {
 		if err != nil {
 			return err
 		}
+		for _, song := range songs {
+			cleared = append(cleared, song.Path)
+		}
+		for _, song := range cleared {
+			delete(s.rejects[p.folder.ID], song)
+		}
+		cleared = slices.DeleteFunc(cleared, func(song string) bool { return !p.unreadable[song] })
+		if err := s.store.UpdateUnreadable(ctx, p.folder.ID, nil, cleared); err != nil {
+			return err
+		}
 		s.retagged = s.retagged || result.Updated > 0
-		if len(songs) > 0 {
+		if len(songs)+len(unreadable) > 0 {
 			s.changed(false)
 		}
-		unread += n - len(songs)
+		for _, song := range unreadable {
+			unread = append(unread, song.Path)
+		}
 		files = files[n:]
 	}
-	if unread > 0 {
-		s.log.Warn("some songs can't be read. Set the log level to debug to see which", "folder", p.folder.Path, "files", unread)
-	}
+	s.logUnreadableSongs(p.folder, unread)
 	return nil
 }
 
@@ -408,7 +463,7 @@ func (s *Service) readBatch(ctx context.Context, folder model.MusicFolder, files
 }
 
 func (s *Service) readFile(ctx context.Context, folder model.MusicFolder, f *store.AudioFile) error {
-	info, err := s.readTags(ctx, filepath.Join(folder.Path, filepath.FromSlash(f.Path)))
+	info, err := s.readTags(ctx, fullPath(folder, f.Path))
 	if err != nil {
 		return err
 	}
@@ -463,6 +518,13 @@ func (s *Service) judge(folderID string, failed []failure) {
 			rejects[f.file.Path] = reject{is, before.timeouts + 1, s.now().Add(pause(before.timeouts + 1))}
 			s.log.Debug("gave up on a song that takes too long", "error", f.err)
 		default:
+			// The earlier reason to skip it says nothing anymore.
+			if before, ok := rejects[f.file.Path]; ok && before.timeouts > 0 {
+				before.retry = time.Time{}
+				rejects[f.file.Path] = before
+			} else {
+				delete(rejects, f.file.Path)
+			}
 			s.log.Debug("couldn't open a song", "error", f.err)
 		}
 	}

@@ -68,8 +68,8 @@ type item struct {
 	dir bool
 	// link is the real path behind a symbolic link, or empty.
 	link string
-	// unknown is true if it is there but can't be examined.
-	unknown bool
+	// unknown is why it can't be examined, although it is there. It is nil for all others.
+	unknown error
 	stamp
 }
 
@@ -113,7 +113,7 @@ func examine(dir string, entry fs.DirEntry, linked bool) (item, bool) {
 		return item{}, false
 	}
 	if err != nil {
-		it.dir, it.unknown = linked, true
+		it.dir, it.unknown = linked, err
 		return it, linked || isAudio(entry.Name())
 	}
 	it.dir = info.IsDir()
@@ -142,8 +142,10 @@ type walk struct {
 	before func(dir string)
 
 	files []foundFile
-	// unknown are songs that exist but can't be examined.
-	unknown map[string]bool
+	// found are the paths of files, once the walk is over.
+	found map[string]bool
+	// unknown are songs that exist but can't be examined, with the reason.
+	unknown map[string]error
 	dirs    map[string]dirState
 }
 
@@ -228,8 +230,8 @@ func (w *walk) visit(ctx context.Context, at place, enter func(name string) bool
 		}
 		child := at.child(it)
 		switch {
-		case it.unknown:
-			w.unknown[child.path] = true
+		case it.unknown != nil:
+			w.unknown[child.path] = it.unknown
 			if it.dir && w.dirs[child.path] == 0 {
 				w.dirs[child.path] = unreadable
 			}
@@ -298,7 +300,7 @@ func (w *walk) gone(song, from string) bool {
 		}
 		name, deeper, inside := strings.Cut(rest, "/")
 		if !inside {
-			return !w.unknown[song]
+			return w.unknown[song] == nil
 		}
 		dir, rest = path.Join(dir, name), deeper
 		if w.dirs[dir] == 0 {

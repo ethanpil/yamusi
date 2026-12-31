@@ -3,7 +3,7 @@
 // Playwright isn't a dependency, because it downloads browsers. This uses one that is installed on
 // the computer, and does nothing without it. Each step goes on where the one before it ended.
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -134,6 +134,26 @@ const steps = {
     await page.getByRole('link', { name: /Music folders/ }).click();
     await page.getByLabel('Scheduled scan').selectOption('Every week');
     await until(async () => (await request('GET', '/settings')).scanEvery === 'weekly', 'the setting');
+  },
+
+  "lists songs that can't be read": async () => {
+    const folder = join(yamusi.music, 'Rainy Attic');
+    await mkdir(folder);
+    await writeFile(join(folder, 'Noise.mp3'), 'not music');
+    await button('Scan now').click();
+    await page.getByRole('link', { name: "1 song can't be read" }).click();
+    await page.getByRole('heading', { name: 'Unreadable songs' }).waitFor();
+    const list = page.getByRole('list', { name: 'Unreadable songs' });
+    await list.getByText('Noise.mp3').waitFor();
+    await list.getByText(/Rainy Attic/).waitFor();
+    await list.getByText(/Damaged or not audio/).waitFor();
+    const [{ triedAt }] = (await request('GET', '/library/unreadable')).items;
+    await button('Try again').click();
+    const again = async () => (await request('GET', '/library/unreadable')).items[0].triedAt > triedAt;
+    await until(again, 'another try');
+    await button('Try again').waitFor(); // The scan is over.
+    await rm(folder, { recursive: true });
+    await page.getByText('No unreadable songs').waitFor(); // The list follows the disk.
   },
 
   'selects one zone, several, and none': async () => {
@@ -866,7 +886,7 @@ const steps = {
     phone.setDefaultTimeout(15_000);
     page = await open(phone);
     const paths = ['/', '/library/albums', '/library/songs', '/playlists', '/radio', '/radio/tuner', '/queue'];
-    for (const path of [...paths, '/inputs', '/scenes', '/schedules', '/announcements', '/settings', '/settings/backup', '/settings/receivers/test']) {
+    for (const path of [...paths, '/inputs', '/scenes', '/schedules', '/announcements', '/settings', '/settings/folders/unreadable', '/settings/backup', '/settings/receivers/test']) {
       await page.goto(yamusi.url + path);
       await page.getByRole('heading', { level: 1 }).waitFor();
       const extra = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
