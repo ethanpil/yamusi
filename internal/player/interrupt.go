@@ -238,12 +238,12 @@ func (p *Player) hearOut(ctx context.Context, i *interruption, s *stream) (pause
 // goBack puts the zones back, except those that someone changed since. With paused, someone wanted silence, so the music only waits for them.
 func (p *Player) goBack(ctx context.Context, i *interruption, paused bool) {
 	p.mu.Lock()
-	m, since, said := *i.before, i.since, i.said
+	zones := i.before.zones()
 	p.mu.Unlock()
 	var a *action
 	for { // What people ask for meanwhile can end the wait, but volumes still have to go back.
 		var err error
-		if a, err = p.begin(ctx, m.zones(), claim{polite: true}); err == nil {
+		if a, err = p.begin(ctx, zones, claim{polite: true}); err == nil {
 			break
 		}
 		if sleep(ctx, p.pace.loading) != nil {
@@ -251,6 +251,9 @@ func (p *Player) goBack(ctx context.Context, i *interruption, paused bool) {
 		}
 	}
 	defer a.end()
+	p.mu.Lock()
+	m, since, said := *i.before, i.since, i.said // Only now, because the wait can be for one that notes something. See noteDropped.
+	p.mu.Unlock()
 	p.house.LookAgain(a.ctx, m.zones()) //nolint:contextcheck // a.ctx comes from ctx.
 	if since != nil && said != nil {
 		since = p.followed(said, since)

@@ -63,7 +63,7 @@ export function zonesFor(content: Content | null): string[] | null {
   return source.receiver.zones.filter((zone) => zone.music).map((zone) => zone.id);
 }
 
-/** Why it can't play in these zones, or empty. The server refuses the same. */
+/** Why it can't play in these zones, or empty. The server refuses the same, unless only something else changes. */
 export function misfit(content: Content | null, zoneIds: string[]): string {
   const source = content && sourceOf(content);
   if (!source?.input || !zoneIds.length) return '';
