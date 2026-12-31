@@ -304,6 +304,7 @@ type Outcome struct {
 	StreamID string        `json:"streamId,omitempty" doc:"The stream that the zones hear now, if yamusi plays it"`
 	UndoID   string        `json:"undoId,omitempty" doc:"Undoes the action, for about 30 seconds. Missing if there is nothing to undo"`
 	Failed   []ZoneProblem `json:"failed" doc:"Zones that didn't do what was asked. The others did"`
+	Added    bool          `json:"added,omitempty" doc:"The songs were added to a queue that plays. Missing if they play right away"`
 	Late     []string      `json:"late" doc:"Zones whose receivers are still linking. They join by themselves"`
 	// Superseded is no error: what the newer request asked for is what happens.
 	Superseded bool `json:"superseded,omitempty" doc:"A newer request for these zones took over"`
@@ -325,7 +326,7 @@ func outcome(result *player.Outcome, err error) (*body[Outcome], error) {
 	if err != nil {
 		return nil, err
 	}
-	out.StreamID, out.UndoID = result.StreamID, result.UndoID
+	out.StreamID, out.UndoID, out.Added = result.StreamID, result.UndoID, result.Added
 	for _, problem := range result.Failed {
 		out.Failed = append(out.Failed, ZoneProblem(problem))
 	}

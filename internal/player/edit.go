@@ -98,7 +98,28 @@ type Edit struct {
 	Resolve string
 }
 
-func (p *Player) edit(e Edit, change func(*queue) error) error {
+// edit changes a queue. If songs came, went, or moved, the Outcome offers to undo that.
+func (p *Player) edit(e Edit, change func(*queue) error) (*Outcome, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	s, err := p.withQueue(e.StreamID)
+	if err != nil {
+		return nil, err
+	}
+	before := p.beforeEdit()
+	if conflict := p.together(commandEdit, e.ZoneIDs, e.Resolve, s.route.ZoneIDs); conflict != nil {
+		return nil, conflict
+	}
+	before.note(s)
+	if err := change(s.queue); err != nil {
+		return nil, err
+	}
+	p.edited(s, before.changed(s))
+	return &Outcome{StreamID: s.id, UndoID: p.rememberEdit(before)}, nil
+}
+
+// order changes in which order a queue plays. People turn that back by themselves.
+func (p *Player) order(e Edit, change func(*queue)) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	s, err := p.withQueue(e.StreamID)
@@ -109,9 +130,7 @@ func (p *Player) edit(e Edit, change func(*queue) error) error {
 		return conflict
 	}
 	version := s.queue.version
-	if err := change(s.queue); err != nil {
-		return err
-	}
+	change(s.queue)
 	p.edited(s, s.queue.version != version)
 	return nil
 }
@@ -125,23 +144,23 @@ func (p *Player) edited(s *stream, withSongs bool) {
 }
 
 // Move puts an entry of the queue in front of another, or at the end if before is empty.
-func (p *Player) Move(e Edit, entryID, before string) error {
+func (p *Player) Move(e Edit, entryID, before string) (*Outcome, error) {
 	return p.edit(e, func(q *queue) error { return q.move(entryID, before) })
 }
 
 // Remove takes entries off the queue. The current song can only be skipped.
-func (p *Player) Remove(e Edit, entryIDs []string) error {
+func (p *Player) Remove(e Edit, entryIDs []string) (*Outcome, error) {
 	return p.edit(e, func(q *queue) error { return q.remove(entryIDs) })
 }
 
 // Clear takes everything but the current song off the queue.
-func (p *Player) Clear(e Edit) error {
+func (p *Player) Clear(e Edit) (*Outcome, error) {
 	return p.edit(e, func(q *queue) error { q.clear(); return nil })
 }
 
 // SetShuffle mixes the songs behind the current one, or goes back to the original order.
 func (p *Player) SetShuffle(e Edit, on bool) error {
-	return p.edit(e, func(q *queue) error { q.setShuffle(on); return nil })
+	return p.order(e, func(q *queue) { q.setShuffle(on) })
 }
 
 // SetRepeat takes one of the Repeat modes in model.
@@ -149,5 +168,5 @@ func (p *Player) SetRepeat(e Edit, mode string) error {
 	if !slices.Contains([]string{model.RepeatOff, model.RepeatAll, model.RepeatOne}, mode) {
 		return invalid("choose what to repeat")
 	}
-	return p.edit(e, func(q *queue) error { q.repeat = mode; return nil })
+	return p.order(e, func(q *queue) { q.repeat = mode })
 }

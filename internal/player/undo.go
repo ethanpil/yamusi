@@ -32,6 +32,8 @@ type undo struct {
 	since house.Saved
 	// resumed can be resumed again when the action is undone.
 	resumed *parked
+	// queues is set if the action only changed queues. Then the rest is empty.
+	queues *queueChange
 }
 
 // moment copies all streams, because an action can also change those that nobody expects: the answer to a question adds
@@ -75,10 +77,15 @@ func (p *Player) rememberLocked(m *Moment, result *house.Result) string {
 		return ""
 	}
 	p.forgetUndos()
-	u := &undo{Moment: *m, id: newID(), at: p.now(), since: p.house.Save(m.zones())}
+	return p.offerUndo(&undo{Moment: *m, since: p.house.Save(m.zones())})
+}
+
+// offerUndo is called with mu held.
+func (p *Player) offerUndo(u *undo) string {
+	u.id, u.at = newID(), p.now()
 	p.undos = append(p.undos, u)
 	if len(p.undos) > maxUndos {
-		p.undos = p.undos[1:]
+		p.undos = slices.Delete(p.undos, 0, 1)
 	}
 	return u.id
 }
@@ -97,7 +104,7 @@ func (m *Moment) zones() []string {
 }
 
 // Undo puts the zones of an action back: power, inputs, links, the tuner, queue, position, and the volumes that it set. Zones that someone changed since
-// then stay as they are.
+// then stay as they are. An action that only changed queues is another matter: see undoQueues.
 func (p *Player) Undo(ctx context.Context, id string) (*Outcome, error) {
 	if err := p.available(); err != nil {
 		return nil, err
@@ -110,6 +117,10 @@ func (p *Player) Undo(ctx context.Context, id string) (*Outcome, error) {
 		return nil, invalid("it's too late to undo this")
 	}
 	u := p.undos[i]
+	if u.queues != nil {
+		defer p.mu.Unlock()
+		return p.undoQueues(u)
+	}
 	p.undos = slices.Delete(p.undos, i, i+1)
 	p.mu.Unlock()
 	if u.levels != nil {

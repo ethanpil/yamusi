@@ -597,11 +597,14 @@ func (l *lab) changeQueue(rng *rand.Rand, s model.Stream) error {
 	case 1:
 		return l.SetRepeat(e, []string{model.RepeatOff, model.RepeatAll, model.RepeatOne}[rng.IntN(3)])
 	case 2:
-		return l.Move(e, some(), some())
+		_, err := l.Move(e, some(), some())
+		return err
 	case 3:
-		return l.Remove(e, []string{some(), some()})
+		_, err := l.Remove(e, []string{some(), some()})
+		return err
 	case 4:
-		return l.Clear(e)
+		_, err := l.Clear(e)
+		return err
 	default:
 		_, err := l.Control(l.t.Context(), ControlRequest{ZoneIDs: s.ZoneIDs, Command: CommandJump, EntryID: some(), Resolve: "auto"})
 		return err

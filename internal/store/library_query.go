@@ -139,6 +139,34 @@ func (s *Store) TracksByID(ctx context.Context, ids []string) ([]model.Track, er
 	return tracks, nil
 }
 
+// TrackLengths returns the lengths of tracks in seconds. It is 0 for missing ones, and those that were deleted are left out.
+func (s *Store) TrackLengths(ctx context.Context, ids []string) (map[string]float64, error) {
+	list, err := parseIDs(ids)
+	if err != nil {
+		return nil, fmt.Errorf("find lengths: %w", err)
+	}
+	type length struct {
+		id      int64
+		seconds float64
+	}
+	found, err := queryAll(ctx, s.read, func(row scanner) (l length, err error) {
+		err = row.Scan(&l.id, &l.seconds)
+		return l, err
+	}, `
+		SELECT t.id, iif(t.missing OR NOT m.available, 0, t.duration)
+		FROM json_each(?) AS j
+		CROSS JOIN tracks t ON t.id = j.value
+		CROSS JOIN music_folders m ON m.id = t.music_folder_id`, list)
+	if err != nil {
+		return nil, fmt.Errorf("find lengths: %w", err)
+	}
+	lengths := make(map[string]float64, len(found))
+	for _, l := range found {
+		lengths[formatID(l.id)] = l.seconds
+	}
+	return lengths, nil
+}
+
 // Track returns one track, or ErrNotFound.
 func (s *Store) Track(ctx context.Context, id string) (model.Track, error) {
 	tracks, err := s.TracksByID(ctx, []string{id})

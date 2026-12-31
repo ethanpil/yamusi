@@ -44,6 +44,8 @@ type Outcome struct {
 	SourceID string
 	// UndoID can be given to Undo for a short time. It is empty if there is nothing to undo.
 	UndoID string
+	// Added is true if the songs went to queues that play.
+	Added bool
 	// Failed are zones that didn't do what was asked, while the rest did.
 	Failed []house.ZoneProblem
 	// Late are zones whose receivers are still linking. They join by themselves.
@@ -174,6 +176,10 @@ func (p *Player) enqueue(ctx context.Context, req PlayRequest, program *Program)
 			tracks = append(tracks, e.Track)
 		}
 	}
+	lengths, err := p.lengths(ctx, tracks) // Now, so that the time left never disappears for a moment.
+	if err != nil {
+		return nil, false, err
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	streams, others, err := p.playing(ctx, req.ZoneIDs)
@@ -190,21 +196,26 @@ func (p *Player) enqueue(ctx context.Context, req PlayRequest, program *Program)
 	for _, s := range streams {
 		hear = union(hear, s.route.ZoneIDs)
 	}
+	before := p.beforeEdit()
 	if conflict := p.together(commandEdit, req.ZoneIDs, req.Resolve, hear); conflict != nil {
 		return nil, false, conflict
 	}
-	out = &Outcome{}
+	out = &Outcome{Added: true}
 	for _, s := range streams {
 		if s.queue == nil {
 			continue
 		}
+		before.note(s)
 		s.queue.add(tracks, req.Mode == ModeNext)
+		s.queue.learn(lengths)
 		out.StreamID = s.id
 		p.edited(s, true)
 	}
 	if out.StreamID == "" {
 		return nil, false, invalid("a station has no queue. Play the song now instead")
 	}
+	out.UndoID = p.rememberEdit(before)
+	signal(p.unmeasured) // The library can have changed since.
 	return out, true, nil
 }
 

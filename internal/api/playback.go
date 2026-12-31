@@ -89,7 +89,8 @@ func (p playbackRoutes) playRoutes(api huma.API) {
 
 	undo := playbackOp(http.MethodPost, "/undo/{id}", "undo", "Undo an action")
 	undo.Description = "This takes the undoId of an Outcome, once. It puts back power, inputs, links, queue, and position. " +
-		"Zones that someone changed since then stay as they are."
+		"Zones that someone changed since then stay as they are. A change of a queue is undone without touching the music, " +
+		"and only as long as nobody changed the songs or shuffle since."
 	huma.Register(api, undo, func(ctx context.Context, in *ItemInput) (*body[Outcome], error) {
 		return outcome(p.Undo(context.WithoutCancel(ctx), in.ID))
 	})
@@ -173,38 +174,39 @@ func (p playbackRoutes) queueRoutes(api huma.API) {
 		})
 
 	order := playbackOp(http.MethodPatch, path, "set-queue-order", "Turn shuffle on or off, or change what repeats")
-	registerEdit(api, order, func(in OrderInput) EditInput { return in.EditInput }, func(e player.Edit, in OrderInput) error {
+	registerEdit(api, order, func(in OrderInput) EditInput { return in.EditInput }, func(e player.Edit, in OrderInput) (*struct{}, error) {
 		if in.Shuffle != nil {
 			if err := p.SetShuffle(e, *in.Shuffle); err != nil {
-				return err
+				return nil, err
 			}
 		}
 		if in.Repeat != nil {
-			return p.SetRepeat(e, *in.Repeat)
+			return nil, p.SetRepeat(e, *in.Repeat)
 		}
-		return nil
+		return nil, nil
 	})
 	registerEdit(api, playbackOp(http.MethodPost, path+"/move", "move-in-queue", "Move a song in the queue"),
 		func(in MoveInput) EditInput { return in.EditInput },
-		func(e player.Edit, in MoveInput) error { return p.Move(e, in.EntryID, in.Before) })
+		func(e player.Edit, in MoveInput) (*body[Outcome], error) {
+			return outcome(p.Move(e, in.EntryID, in.Before))
+		})
 	registerEdit(api, playbackOp(http.MethodPost, path+"/remove", "remove-from-queue", "Remove songs from the queue. The current one can only be skipped"),
 		func(in RemoveInput) EditInput { return in.EditInput },
-		func(e player.Edit, in RemoveInput) error { return p.Remove(e, in.EntryIDs) })
+		func(e player.Edit, in RemoveInput) (*body[Outcome], error) { return outcome(p.Remove(e, in.EntryIDs)) })
 	registerEdit(api, playbackOp(http.MethodPost, path+"/clear", "clear-queue", "Remove everything but the current song from the queue"),
 		func(in EditInput) EditInput { return in },
-		func(e player.Edit, _ EditInput) error { return p.Clear(e) })
+		func(e player.Edit, _ EditInput) (*body[Outcome], error) { return outcome(p.Clear(e)) })
 }
 
 // registerEdit adds a route that changes a queue. who returns the part of the body that all of them have.
-func registerEdit[T any](api huma.API, op huma.Operation, who func(T) EditInput, change func(player.Edit, T) error) {
+func registerEdit[T, O any](api huma.API, op huma.Operation, who func(T) EditInput, change func(player.Edit, T) (*O, error)) {
 	op.Description = "The answer to a conflict is good for more changes, as long as no other zones hear the queue."
-	op.DefaultStatus = http.StatusNoContent
-	huma.Register(api, WithConflict(api, op), func(_ context.Context, in *queueEdit[T]) (*struct{}, error) {
+	huma.Register(api, WithConflict(api, op), func(_ context.Context, in *queueEdit[T]) (*O, error) {
 		edit := who(in.Body)
 		if err := edit.check(); err != nil {
 			return nil, err
 		}
-		return nil, change(player.Edit{StreamID: in.ID, ZoneIDs: edit.ZoneIDs, Resolve: edit.Resolve}, in.Body)
+		return change(player.Edit{StreamID: in.ID, ZoneIDs: edit.ZoneIDs, Resolve: edit.Resolve}, in.Body)
 	})
 }
 

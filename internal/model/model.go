@@ -124,6 +124,8 @@ type QueueInfo struct {
 	// Version changes when the items change, so clients know when to fetch them again.
 	Version int64  `json:"version"`
 	From    string `json:"from,omitempty" doc:"What the queue was started from, for display"`
+	// RestDuration leaves out songs that can't be reached.
+	RestDuration *float64 `json:"restDuration,omitempty" doc:"Length of the songs after the current one, in seconds. Missing until it is known"`
 }
 
 // QueueItem is one entry of a queue. ID is unique within the queue.

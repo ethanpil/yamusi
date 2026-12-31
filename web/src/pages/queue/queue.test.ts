@@ -230,6 +230,21 @@ describe('QueueView', () => {
     expect(move.mock.calls[0]?.[0]).toMatchObject({ entryId: 'b', before: 'a' });
   });
 
+  it('shows the time left, unless something repeats or the server has yet to work it out', async () => {
+    await show();
+    const queue = { ...queueOf(1), restDuration: 2700 };
+    const music = (more: Partial<typeof queue>, state: 'playing' | 'paused' = 'paused') =>
+      stream('left', ['a.main'], { state, position: 20, queue: { ...queue, ...more } });
+    const { rerender } = render(QueueView, { stream: music({}) });
+    expect(screen.getByText('4 songs · 48 min left')).toBeInTheDocument(); // 45 min, and 180 of 200 seconds.
+    await rerender({ stream: music({ restDuration: undefined }) });
+    expect(screen.queryByText(/left/)).toBeNull();
+    await rerender({ stream: music({ repeat: 'all' as 'off' }) });
+    expect(screen.queryByText(/left/)).toBeNull();
+    await rerender({ stream: music({ restDuration: 0 }) });
+    expect(screen.getByText('4 songs · 3 min left')).toBeInTheDocument();
+  });
+
   it('clears only the queue that the question was about', async () => {
     const asked = vi.fn(() => json(404, { detail: 'This music is over.' }));
     const other = vi.fn(() => new Response(null, { status: 204 }));

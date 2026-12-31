@@ -110,7 +110,7 @@ func newApp(ctx context.Context, cfg *config.Config, log *slog.Logger) (_ *app, 
 
 	state := &liveState{store: db}
 	hub := api.NewHub(state.read, log)
-	songs, err := newLibrary(ctx, cfg, db, hub, log)
+	songs, err := newLibrary(ctx, cfg, db, state, hub, log)
 	if err != nil {
 		return nil, err
 	}
@@ -240,8 +240,9 @@ func newHouse(ctx context.Context, cfg *config.Config, db *store.Store, state *l
 	})
 }
 
-// newLibrary connects the scanner and the pictures with each other and with the clients.
-func newLibrary(ctx context.Context, cfg *config.Config, db *store.Store, hub *api.Hub, log *slog.Logger) (api.LibraryServices, error) {
+// newLibrary connects the scanner and the pictures with each other and with the clients. Before the scanner runs, state must
+// have a player.
+func newLibrary(ctx context.Context, cfg *config.Config, db *store.Store, state *liveState, hub *api.Hub, log *slog.Logger) (api.LibraryServices, error) {
 	reader := tags.NewReader(cfg.FFprobe, log)
 	changed := func() { hub.Changed(model.TopicLibrary) }
 	pictures := artwork.New(artwork.Options{
@@ -254,6 +255,7 @@ func newLibrary(ctx context.Context, cfg *config.Config, db *store.Store, hub *a
 		OnPictures: pictures.Renew,
 		OnChanged: func() {
 			pictures.Invalidate()
+			state.player.LibraryChanged()
 			changed()
 		},
 	})

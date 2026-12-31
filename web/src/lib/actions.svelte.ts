@@ -52,6 +52,8 @@ interface Told {
   text: string;
   /** What Undo selects again. */
   before?: string[];
+  /** The stream whose songs Undo puts back, if nothing else changed. */
+  queue?: string;
   /** A button for what can't be undone. */
   action?: ToastOptions['action'];
 }
@@ -69,7 +71,8 @@ class Actions {
   /** What is about to play and where. Waking and linking receivers can take seconds. */
   starting = $state.raw<{ title: string; zoneIds: string[] } | null>(null);
 
-  #undo: { toast: number } | null = null;
+  /** The message with Undo. queue is the stream whose songs it would put back. */
+  #undo: { toast: number; queue?: string } | null = null;
   /** The answers to questions about queue changes, by stream. The server says when to ask again. */
   #agreed = new Map<string, string>();
   /** The hearts that people tapped. Each counts for the songs that loaded before the news after it. */
@@ -109,10 +112,10 @@ class Actions {
             ? tuneTo(item.id, ids, resolve)
             : call(api.POST('/api/v1/play', { body: { zoneIds: ids, item, mode, resolve } })),
         zoneIds,
-        // Adding to a queue where nothing plays starts it, and only that can be undone.
         (ids, outcome) => ({
-          text: mode === 'replace' || outcome.undoId ? isPlaying(title, ids) : added,
+          text: outcome.added ? added : isPlaying(title, ids),
           before,
+          queue: outcome.added ? outcome.streamId : undefined,
         }),
       );
     } finally {
@@ -353,15 +356,17 @@ class Actions {
   }
 
   /** Sets shuffle or repeat. */
-  order(stream: Stream, order: { shuffle?: boolean; repeat?: 'off' | 'all' | 'one' }) {
-    return this.#edit(stream, (body, path) =>
+  async order(stream: Stream, order: { shuffle?: boolean; repeat?: 'off' | 'all' | 'one' }) {
+    const done = await this.#edit(stream, (body, path) =>
       call(api.PATCH('/api/v1/streams/{id}/queue', { params: { path }, body: { ...body, ...order } })),
     );
+    if (done && order.shuffle !== undefined) this.#withdraw(stream);
+    return done;
   }
 
-  /** Moves a queue entry before another one, or to the end. */
-  moveInQueue(stream: Stream, entryId: string, before?: string): Promise<boolean> {
-    return this.#edit(stream, (body, path) =>
+  /** Moves a queue entry before another one, or to the end. It shows, so there is no message. */
+  async moveInQueue(stream: Stream, entryId: string, before?: string): Promise<boolean> {
+    const done = await this.#edit(stream, (body, path) =>
       call(
         api.POST('/api/v1/streams/{id}/queue/move', {
           params: { path },
@@ -369,6 +374,8 @@ class Actions {
         }),
       ),
     );
+    if (done) this.#withdraw(stream);
+    return done;
   }
 
   removeFromQueue(stream: Stream, entryIds: string[]): Promise<boolean> {
@@ -379,6 +386,7 @@ class Actions {
           body: { ...body, entryIds },
         }),
       ),
+      'Removed from queue',
     );
   }
 
@@ -386,6 +394,7 @@ class Actions {
   clearQueue(stream: Stream): Promise<boolean> {
     return this.#edit(stream, (body, path) =>
       call(api.POST('/api/v1/streams/{id}/queue/clear', { params: { path }, body })),
+      'Queue cleared',
     );
   }
 
@@ -410,20 +419,32 @@ class Actions {
     return done;
   }
 
-  /** Sends a change of the queue or the tuner for the selected zones that hear it. */
+  /** Takes back the offer to undo an earlier change of a queue. After a later one, the server would refuse. */
+  #withdraw(stream: Stream): void {
+    if (this.#undo?.queue !== stream.id) return;
+    toasts.dismiss(this.#undo.toast);
+    this.#undo = null;
+  }
+
+  /**
+   * Sends a change of the queue or the tuner for the selected zones that hear it. With a text, it says that it's done,
+   * and offers Undo.
+   */
   async #edit(
     stream: Stream,
-    send: (body: { zoneIds: string[]; resolve?: string }, path: { id: string }) => Promise<unknown>,
+    send: (body: { zoneIds: string[]; resolve?: string }, path: { id: string }) => Promise<Outcome | void>,
+    text = '',
   ): Promise<boolean> {
     const zoneIds = selection.ids.filter((id) => stream.zoneIds.includes(id));
     if (!zoneIds.length) return false;
     const { id } = stream;
     return this.#send(async () => {
-      const { done } = await withConflicts((resolve) => {
+      const result = await withConflicts((resolve) => {
         if (resolve) this.#agreed.set(id, resolve);
         return send({ zoneIds, resolve: this.#agreed.get(id) }, { id });
       }, questions.ask);
-      return done;
+      if (result.done && text) this.#tell({ text, queue: id }, result.value?.undoId);
+      return result.done;
     });
   }
 
@@ -460,7 +481,7 @@ class Actions {
     });
   }
 
-  #tell({ text, before, action }: Told, undoId?: string): void {
+  #tell({ text, before, queue, action }: Told, undoId?: string): void {
     // The server undoes one thing after another only as long as nobody changed the zones since.
     if (this.#undo) toasts.dismiss(this.#undo.toast);
     this.#undo = null;
@@ -484,7 +505,7 @@ class Actions {
         if (done && before && selection.is(after)) selection.set(before);
       });
     };
-    this.#undo = { toast: toasts.show(text, { action: { label: 'Undo', run }, ms: undoMs }) };
+    this.#undo = { toast: toasts.show(text, { action: { label: 'Undo', run }, ms: undoMs }), queue };
   }
 
   /** Runs a request and shows why it failed. A request that returns false wasn't done. */

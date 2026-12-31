@@ -3,7 +3,8 @@
   import { onMount, tick, untrack } from 'svelte';
   import { actions } from '$lib/actions.svelte';
   import type { QueueInfo, Stream } from '$lib/api/types';
-  import { count, facts } from '$lib/format';
+  import { count, facts, length } from '$lib/format';
+  import { house } from '$lib/house.svelte';
   import { live } from '$lib/live.svelte';
   import { playlists } from '$lib/playlists.svelte';
   import { questions } from '$lib/questions.svelte';
@@ -24,6 +25,12 @@
 
   const none: QueueInfo = { length: 0, index: 0, version: 0, shuffle: false, repeat: 'off' };
   const queue = $derived(stream.queue ?? none);
+  /** How long the music goes on. Empty if it never ends, or while the server doesn't know it yet. */
+  const left = $derived.by(() => {
+    if (queue.repeat !== 'off' || queue.restDuration === undefined) return '';
+    const seconds = queue.restDuration + (stream.now.duration ?? 0) - house.position(stream);
+    return seconds > 0 ? `${length(seconds)} left` : '';
+  });
   const list = untrack(() => queueOf(stream));
 
   let songs = $state<SortableSongs>();
@@ -114,7 +121,7 @@
   }
 </script>
 
-<PageHeader title="Queue" detail={facts(queue.from, count(queue.length, 'song'))}>
+<PageHeader title="Queue" detail={facts(queue.from, count(queue.length, 'song'), left)}>
   {#snippet actions()}
     <div class="order">
       <OrderButton kind="shuffle" {stream} {queue} />

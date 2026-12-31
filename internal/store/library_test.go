@@ -250,6 +250,9 @@ func TestMissingTracksLeaveListsAndReturn(t *testing.T) {
 	if len(byID) != 2 || !byID[0].Missing || byID[0].AlbumID != track.AlbumID {
 		t.Errorf("got %+v", byID)
 	}
+	lengths, err := l.TrackLengths(ctx, []string{track.ID, "x", "999", track.ID})
+	must(t, err)
+	equal(t, "length of a missing song", lengths, map[string]float64{track.ID: 0})
 	known, err := l.KnownFiles(ctx, l.folder, "")
 	must(t, err)
 	equal(t, "known files", known, map[string]KnownFile{f.Path: {TrackID: track.ID, Size: f.Size, ModTime: f.ModTime, Missing: true}})
@@ -257,6 +260,9 @@ func TestMissingTracksLeaveListsAndReturn(t *testing.T) {
 	l.setMissing(false, track.ID)
 	equal(t, "back", counts(), []int{2, 1, 1, 1, 1, 1, 1})
 	equal(t, "track", l.track(f.Path).AlbumID, track.AlbumID)
+	lengths, err = l.TrackLengths(ctx, []string{track.ID})
+	must(t, err)
+	equal(t, "length", lengths, map[string]float64{track.ID: track.Duration})
 }
 
 func TestUnavailableMusicFolderKeepsTracksListed(t *testing.T) {

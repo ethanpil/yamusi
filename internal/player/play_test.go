@@ -219,7 +219,7 @@ func TestQueueChangesWhatFollows(t *testing.T) {
 	next("one")
 	l.wantHears("one", "a.main")
 	must(t, l.SetRepeat(l.edit(out.StreamID), model.RepeatOff))
-	must(t, l.Clear(l.edit(out.StreamID)))
+	must(t, errorOf(l.Clear(l.edit(out.StreamID))))
 	next("")
 	_, err = l.Play(t.Context(), PlayRequest{ZoneIDs: l.ids("a.main"), Item: model.PlayItem{Kind: "track", ID: l.songs["three"]}, Mode: ModeEnd})
 	must(t, err)
@@ -245,7 +245,7 @@ func TestQueueEditsAsk(t *testing.T) {
 	for name, change := range map[string]func() error{
 		"shuffle": func() error { return l.SetShuffle(e, true) },
 		"repeat":  func() error { return l.SetRepeat(e, model.RepeatAll) },
-		"clear":   func() error { return l.Clear(e) },
+		"clear":   func() error { return errorOf(l.Clear(e)) },
 	} {
 		if _, isConflict := errors.AsType[*model.Conflict](change()); !isConflict {
 			t.Errorf("%s asks nothing", name)

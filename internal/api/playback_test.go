@@ -238,11 +238,11 @@ func TestQueue(t *testing.T) {
 	page := want("One Two Three Four")
 	entry := func(i int) string { return page.Items[i].ID }
 
-	h.want(204, h.send("POST", path+"/move", map[string]any{"zoneIds": both, "entryId": entry(3), "before": entry(1)}))
+	h.want(200, h.send("POST", path+"/move", map[string]any{"zoneIds": both, "entryId": entry(3), "before": entry(1)}))
 	want("One Four Two Three")
-	h.want(204, h.send("POST", path+"/move", map[string]any{"zoneIds": both, "entryId": entry(3)}))
+	h.want(200, h.send("POST", path+"/move", map[string]any{"zoneIds": both, "entryId": entry(3)}))
 	want("One Two Three Four")
-	h.want(204, h.send("POST", path+"/remove", map[string]any{"zoneIds": both, "entryIds": []string{entry(1), entry(3)}}))
+	h.want(200, h.send("POST", path+"/remove", map[string]any{"zoneIds": both, "entryIds": []string{entry(1), entry(3)}}))
 	want("One Three")
 	h.wantProblem("Skip this song before you remove it.", h.send("POST", path+"/remove", map[string]any{"zoneIds": both, "entryIds": []string{entry(0)}}))
 	h.want(404, h.send("POST", path+"/remove", map[string]any{"zoneIds": both, "entryIds": []string{"nope"}}))
@@ -275,8 +275,20 @@ func TestQueue(t *testing.T) {
 	request["resolve"] = house.ResolveAuto
 	h.wantProblem("Choose one of the options in the conflict.", h.send("POST", path+"/clear", request))
 	request["resolve"] = answer
-	h.want(204, h.send("POST", path+"/clear", request))
-	want("Three")
+	cleared := h.outcome(path+"/clear", request)
+	if page := want("Three"); page.Info.RestDuration == nil || *page.Info.RestDuration != 0 {
+		t.Errorf("info = %+v", page.Info)
+	}
+	added := h.outcome("play", map[string]any{"zoneIds": both, "item": map[string]any{"kind": "track", "id": songs[0]}, "mode": "end"})
+	if cleared.UndoID == "" || cleared.StreamID != id || cleared.Added || added.UndoID == "" || !added.Added {
+		t.Errorf("cleared %+v, added %+v", cleared, added)
+	}
+	h.wantProblem("The queue has changed since, so this can't be undone.", h.send("POST", "undo/"+cleared.UndoID, nil))
+	h.outcome("undo/"+added.UndoID, nil)
+	h.outcome("undo/"+cleared.UndoID, nil)
+	if page := want("One Four Three Two"); page.Info.Index != 2 || *page.Info.RestDuration != songLength.Seconds() {
+		t.Errorf("info = %+v", page.Info)
+	}
 }
 
 func TestResumablesAndNotices(t *testing.T) {

@@ -143,3 +143,5 @@ func must(t testing.TB, err error) {
 		t.Fatal(err)
 	}
 }
+
+func errorOf(_ *Outcome, err error) error { return err }

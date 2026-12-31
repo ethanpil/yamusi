@@ -144,11 +144,11 @@ describe('play', () => {
   });
 
   it('tells adding to a queue from starting an empty one', async () => {
-    let undoId: string | undefined;
-    fakeServer({ 'POST /api/v1/play': () => done({ undoId }) });
+    let added = true;
+    fakeServer({ 'POST /api/v1/play': () => done({ undoId: added ? undefined : 'u', added }) });
     selection.pick(['a.main']);
     await actions.play(album, 'next');
-    undoId = 'u';
+    added = false;
     await actions.play(album, 'end');
     expect(texts()).toEqual(['Paper Moons plays next', 'Paper Moons is playing in Living room']);
   });
@@ -218,6 +218,34 @@ describe('queue changes', () => {
       repeat: 'all',
       resolve: 'add:a.main',
     });
+  });
+
+  it('offers to undo the latest one, unless a later change is in the way', async () => {
+    let undoId = 'u1';
+    const undo = vi.fn(() => done());
+    fakeServer({
+      'POST /api/v1/play': () => done({ undoId, added: true, streamId: 's9' }),
+      'POST /api/v1/streams/s9/queue/remove': () => done({ undoId }),
+      'POST /api/v1/streams/s9/queue/clear': () => done({ undoId }),
+      'POST /api/v1/streams/s9/queue/move': () => done({ undoId: 'u4' }),
+      'PATCH /api/v1/streams/s9/queue': () => new Response(null, { status: 204 }),
+      'POST /api/v1/undo/u3': undo,
+    });
+    selection.pick(['a.main']);
+    const music = stream('s9', ['a.main']);
+    await actions.play(album, 'end');
+    expect(texts()).toEqual(['Added to queue']);
+    undoId = 'u2';
+    await actions.removeFromQueue(music, ['1']);
+    expect(texts()).toEqual(['Removed from queue']);
+    undoId = 'u3';
+    await actions.clearQueue(music);
+    expect(texts()).toEqual(['Queue cleared']);
+    await actions.order(music, { repeat: 'all' });
+    toasts.items[0]?.action?.run();
+    await vi.waitFor(() => expect(undo).toHaveBeenCalled());
+    await actions.moveInQueue(music, '1');
+    expect(texts()).toEqual([]);
   });
 });
 

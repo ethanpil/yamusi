@@ -212,9 +212,10 @@ func unpackState(id string, state savedState, songs []entry, at time.Time) *stre
 		length: state.Length, heard: state.Heard, counted: state.Counted, now: state.Now, next: state.Next, sent: state.Sent,
 	}
 	if len(songs) > 0 {
+		version := state.Version + 1
 		s.queue = &queue{
 			entries: songs, index: min(max(state.Index, 0), len(songs)-1), shuffle: state.Shuffle, repeat: state.Repeat,
-			version: state.Version + 1,
+			version: version, newest: &version,
 		}
 	}
 	return s

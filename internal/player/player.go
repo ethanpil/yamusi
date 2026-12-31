@@ -108,6 +108,8 @@ type Player struct {
 	running sync.WaitGroup
 	changes chan struct{}
 	saving  chan struct{}
+	// unmeasured asks for the lengths of the songs in all queues.
+	unmeasured chan struct{}
 
 	// keeping is held while returning changes, so that the database gets the changes in the same order. It comes before mu.
 	keeping sync.Mutex
@@ -157,7 +159,7 @@ func New(ctx context.Context, options Options) (*Player, error) {
 	p := &Player{
 		store: options.Store, house: options.House, media: options.Media, log: options.Log, options: options,
 		speed: max(options.Speed, 0), pace: normalPace, now: time.Now,
-		changes: make(chan struct{}, 1), saving: make(chan struct{}, 1), turn: make(chan struct{}),
+		changes: make(chan struct{}, 1), saving: make(chan struct{}, 1), turn: make(chan struct{}), unmeasured: make(chan struct{}, 1),
 		told: map[string][]load{}, unsaved: map[string]bool{}, asked: map[string]uint64{}, chosen: map[string]time.Time{}, room: maxParked,
 	}
 	if p.speed == 0 {
@@ -181,6 +183,8 @@ func (p *Player) Run(ctx context.Context) {
 	var others sync.WaitGroup
 	others.Go(p.report)
 	others.Go(p.saveChanges)
+	signal(p.unmeasured) // What played before the restart.
+	others.Go(p.measure)
 	p.mu.Lock()
 	for _, s := range p.streams {
 		p.goRun(func(ctx context.Context) { p.recover(ctx, s) })
@@ -294,6 +298,7 @@ func (p *Player) add(s *stream) {
 	s.inherit(p.told[s.route.ReceiverID])
 	p.streams = append(p.streams, s)
 	p.save(s, true)
+	signal(p.unmeasured)
 	p.goRun(func(context.Context) { p.work(s) }) //nolint:contextcheck // The stream has its own.
 	signal(s.kick)
 	p.changed()

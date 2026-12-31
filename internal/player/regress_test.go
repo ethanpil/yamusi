@@ -55,7 +55,7 @@ func TestClearedSongDoesntPlay(t *testing.T) {
 	out := l.play("one", "a.main")
 	l.eventually("the next song is known", func() bool { return l.song(l.sims["a"].State().Player.NextURL) == "two" })
 	l.sims["a"].Refuse("AVTransport/SetNextAVTransportURI", 5, -1)
-	must(t, l.Clear(l.edit(out.StreamID)))
+	must(t, errorOf(l.Clear(l.edit(out.StreamID))))
 	l.eventually("the stream ends", func() bool { return len(l.streams()) == 0 })
 	l.wantHears("", "a.main")
 	if n := len(l.resumables()); n != 0 {
@@ -200,7 +200,7 @@ func TestLongQueue(t *testing.T) {
 	begin := time.Now()
 	must(t, l.SetShuffle(l.edit(out.StreamID), true))
 	must(t, l.SetShuffle(l.edit(out.StreamID), false))
-	must(t, l.Remove(l.edit(out.StreamID), ids))
+	must(t, errorOf(l.Remove(l.edit(out.StreamID), ids)))
 	if took := time.Since(begin); took > 2*time.Second {
 		t.Errorf("editing took %v", took)
 	}

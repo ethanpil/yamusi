@@ -292,10 +292,30 @@ const steps = {
     await until(async () => (await queue()).length === before.length + 2 * added, 'the album at the end');
     assert.deepEqual((await queue()).slice(0, between.length), between);
     assert.equal((await hears('Kitchen')).now.title, before[0]);
-    // The next steps need the queue as it was.
+  },
+
+  'undoes changes of the queue': async () => {
+    const before = await queue();
+    await button('Queue').click();
+    await page.getByText(/ songs\W+\d+ min left/).waitFor();
+    await button(`More for ${songs[1]}`).click();
+    await page.getByRole('menuitem', { name: 'Remove from queue' }).click();
+    await page.getByText('Removed from queue').waitFor();
+    assert.equal((await queue()).length, before.length - 1);
+    await button('Undo').click();
+    await until(async () => `${await queue()}` === `${before}`, 'the song');
+    await button('Clear queue').click();
+    await dialog('Clear the queue?').getByRole('button', { name: 'Clear queue' }).click();
+    await page.getByText('Queue cleared').waitFor();
+    assert.equal((await queue()).length, 1);
+    await button('Undo').click();
+    await until(async () => `${await queue()}` === `${before}`, 'the whole queue');
     const stream = await hears('Kitchen');
+    assert.equal(stream.now.title, before[0]);
     const { items } = await request('GET', `/streams/${stream.id}/queue`);
-    const entryIds = [...items.slice(1, 1 + added), ...items.slice(between.length)].map(({ id }) => id);
+    // The next steps need the queue without the album that the last one added twice.
+    const added = (before.length - songs.length) / 2;
+    const entryIds = [...items.slice(1, 1 + added), ...items.slice(-added)].map(({ id }) => id);
     await request('POST', `/streams/${stream.id}/queue/remove`, { zoneIds: stream.zoneIds, entryIds });
   },
 

@@ -20,8 +20,13 @@ type queue struct {
 	index   int
 	shuffle bool
 	repeat  string
-	// version changes with the entries, and never goes back, not even after a restart.
+	// version goes up by one with each change of the entries, because the web app counts with it which moves the server has.
+	// newest is the highest one of all copies: an undo can bring back an old copy, and its next version must not be one that
+	// another copy had.
 	version int64
+	newest  *int64
+	// rest is what later worked out last.
+	rest rest
 }
 
 type entry struct {
@@ -30,11 +35,26 @@ type entry struct {
 	Track string `json:"track"`
 	// Order is the entry's place without shuffle.
 	Order int `json:"order"`
+	// length is that of the song in seconds, 0 until measure finds it, or noLength.
+	length float64
+}
+
+// noLength is for songs that don't play, because they were deleted or can't be reached.
+const noLength = -1
+
+// rest is how many seconds the songs after an index take in a version of the queue. known is false while a length is
+// missing.
+type rest struct {
+	version int64
+	index   int
+	seconds float64
+	known   bool
 }
 
 // newQueue starts at an index. With shuffle, that song comes first.
 func newQueue(trackIDs []string, index int, shuffle bool) *queue {
-	q := &queue{entries: newEntries(trackIDs), index: index, repeat: model.RepeatOff, version: time.Now().UnixMilli()}
+	version := time.Now().UnixMilli()
+	q := &queue{entries: newEntries(trackIDs), index: index, repeat: model.RepeatOff, version: version, newest: &version}
 	q.renumber()
 	if shuffle {
 		q.setShuffle(true)
@@ -63,7 +83,10 @@ func (q *queue) clone() *queue {
 
 func (q *queue) current() entry { return q.entries[q.index] }
 
-func (q *queue) changed() { q.version++ }
+func (q *queue) changed() {
+	*q.newest++
+	q.version = *q.newest
+}
 
 // renumber takes the present order as the one without shuffle.
 func (q *queue) renumber() {
@@ -198,15 +221,84 @@ func (q *queue) remove(ids []string) error {
 
 // clear leaves only the current song.
 func (q *queue) clear() {
+	if len(q.entries) == 1 {
+		return
+	}
 	q.entries, q.index = []entry{q.current()}, 0
 	q.renumber()
 	q.changed()
 }
 
+// putBack replaces the entries with those from before a change. The current one stays, also if it isn't among them.
+func (q *queue) putBack(entries []entry) {
+	now := q.current()
+	was := make(map[string]int, len(entries)) // Both lists can be long.
+	for i, e := range entries {
+		was[e.ID] = i
+	}
+	if _, there := was[now.ID]; !there {
+		// Its place is behind the one that plays before it, and without shuffle behind the one that is before it there.
+		at, order, last := 0, 0, -1
+		for i, e := range q.entries {
+			place, there := was[e.ID]
+			if there && i < q.index {
+				at = place + 1
+			}
+			if there && e.Order < now.Order && e.Order > last {
+				order, last = entries[place].Order+1, e.Order
+			}
+		}
+		for i := range entries {
+			if entries[i].Order >= order {
+				entries[i].Order++
+			}
+		}
+		now.Order = order
+		entries = slices.Insert(entries, at, now)
+	}
+	q.entries = entries
+	q.index, _ = q.find(now.ID)
+	q.changed()
+}
+
+// learn notes the lengths of songs, and reports whether one was another before.
+func (q *queue) learn(lengths map[string]float64) (news bool) {
+	for i, e := range q.entries {
+		length, ok := lengths[e.Track]
+		if length <= 0 {
+			length = noLength
+		}
+		if ok && length != e.length {
+			q.entries[i].length, news = length, true
+		}
+	}
+	if news {
+		q.rest = rest{}
+	}
+	return news
+}
+
+// later returns how many seconds the songs after the current one take. It counts them only when the songs or the current
+// one changed, because it is called for every state.
+func (q *queue) later() (seconds float64, known bool) {
+	if q.rest.version != q.version || q.rest.index != q.index {
+		q.rest = rest{version: q.version, index: q.index, known: true}
+		for _, e := range q.entries[q.index+1:] {
+			q.rest.seconds += max(e.length, 0)
+			q.rest.known = q.rest.known && e.length != 0
+		}
+	}
+	return q.rest.seconds, q.rest.known
+}
+
 func (q *queue) info(from string) *model.QueueInfo {
-	return &model.QueueInfo{
+	info := &model.QueueInfo{
 		Length: len(q.entries), Index: q.index, Shuffle: q.shuffle, Repeat: q.repeat, Version: q.version, From: from,
 	}
+	if seconds, known := q.later(); known {
+		info.RestDuration = &seconds
+	}
+	return info
 }
 
 // invalid is an error whose text the API shows. It starts in lower case and has no final period.

@@ -160,6 +160,10 @@
       "AnnounceOutcome": {
         "additionalProperties": false,
         "properties": {
+          "added": {
+            "description": "The songs were added to a queue that plays. Missing if they play right away",
+            "type": "boolean"
+          },
           "failed": {
             "description": "Zones that didn't do what was asked. The others did",
             "items": {
@@ -1398,6 +1402,10 @@
       "Outcome": {
         "additionalProperties": false,
         "properties": {
+          "added": {
+            "description": "The songs were added to a queue that plays. Missing if they play right away",
+            "type": "boolean"
+          },
           "failed": {
             "description": "Zones that didn't do what was asked. The others did",
             "items": {
@@ -1926,6 +1934,11 @@
               "one"
             ],
             "type": "string"
+          },
+          "restDuration": {
+            "description": "Length of the songs after the current one, in seconds. Missing until it is known",
+            "format": "double",
+            "type": "number"
           },
           "shuffle": {
             "type": "boolean"
@@ -10036,8 +10049,15 @@
           "required": true
         },
         "responses": {
-          "204": {
-            "description": "No Content"
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Outcome"
+                }
+              }
+            },
+            "description": "OK"
           },
           "409": {
             "content": {
@@ -10091,8 +10111,15 @@
           "required": true
         },
         "responses": {
-          "204": {
-            "description": "No Content"
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Outcome"
+                }
+              }
+            },
+            "description": "OK"
           },
           "409": {
             "content": {
@@ -10146,8 +10173,15 @@
           "required": true
         },
         "responses": {
-          "204": {
-            "description": "No Content"
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Outcome"
+                }
+              }
+            },
+            "description": "OK"
           },
           "409": {
             "content": {
@@ -10344,7 +10378,7 @@
     },
     "/api/v1/undo/{id}": {
       "post": {
-        "description": "This takes the undoId of an Outcome, once. It puts back power, inputs, links, queue, and position. Zones that someone changed since then stay as they are.",
+        "description": "This takes the undoId of an Outcome, once. It puts back power, inputs, links, queue, and position. Zones that someone changed since then stay as they are. A change of a queue is undone without touching the music, and only as long as nobody changed the songs or shuffle since.",
         "operationId": "undo",
         "parameters": [
           {

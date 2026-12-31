@@ -1807,7 +1807,7 @@ export interface paths {
         put?: never;
         /**
          * Undo an action
-         * @description This takes the undoId of an Outcome, once. It puts back power, inputs, links, queue, and position. Zones that someone changed since then stay as they are.
+         * @description This takes the undoId of an Outcome, once. It puts back power, inputs, links, queue, and position. Zones that someone changed since then stay as they are. A change of a queue is undone without touching the music, and only as long as nobody changed the songs or shuffle since.
          */
         post: operations["undo"];
         delete?: never;
@@ -2146,6 +2146,8 @@ export interface components {
             zoneIds: string[];
         };
         AnnounceOutcome: {
+            /** @description The songs were added to a queue that plays. Missing if they play right away */
+            added?: boolean;
             /** @description Zones that didn't do what was asked. The others did */
             failed: components["schemas"]["ZoneProblem"][];
             /** @description Zones whose receivers are still linking. They join by themselves */
@@ -2531,6 +2533,8 @@ export interface components {
             zoneIds: string[];
         };
         Outcome: {
+            /** @description The songs were added to a queue that plays. Missing if they play right away */
+            added?: boolean;
             /** @description Zones that didn't do what was asked. The others did */
             failed: components["schemas"]["ZoneProblem"][];
             /** @description Zones whose receivers are still linking. They join by themselves */
@@ -2710,6 +2714,11 @@ export interface components {
             length: number;
             /** @enum {string} */
             repeat: "off" | "all" | "one";
+            /**
+             * Format: double
+             * @description Length of the songs after the current one, in seconds. Missing until it is known
+             */
+            restDuration?: number;
             shuffle: boolean;
             /** Format: int64 */
             version: number;
@@ -7558,12 +7567,14 @@ export interface operations {
             };
         };
         responses: {
-            /** @description No Content */
-            204: {
+            /** @description OK */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["Outcome"];
+                };
             };
             /** @description The request would change zones that weren't asked for. Repeat it with a choice */
             409: {
@@ -7600,12 +7611,14 @@ export interface operations {
             };
         };
         responses: {
-            /** @description No Content */
-            204: {
+            /** @description OK */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["Outcome"];
+                };
             };
             /** @description The request would change zones that weren't asked for. Repeat it with a choice */
             409: {
@@ -7642,12 +7655,14 @@ export interface operations {
             };
         };
         responses: {
-            /** @description No Content */
-            204: {
+            /** @description OK */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["Outcome"];
+                };
             };
             /** @description The request would change zones that weren't asked for. Repeat it with a choice */
             409: {
