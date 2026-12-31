@@ -6,6 +6,8 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.0.1] - 2026-12-31
+
 ### Added
 
 - Server foundation: configuration, SQLite storage, versioned API with live updates, optional
