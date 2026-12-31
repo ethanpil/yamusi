@@ -180,6 +180,8 @@ type PlayItem struct {
 	// StartEntryID starts at that entry of a playlist, which can have a song twice.
 	StartEntryID string `json:"startEntryId,omitempty" doc:"For playlists, instead of startTrackId"`
 	Shuffle      bool   `json:"shuffle,omitempty"`
+	// Sort is the order of the playlist "songs".
+	Sort string `json:"sort,omitempty" enum:"title,artist,album,added" doc:"Only for the playlist songs. By title if empty"`
 }
 
 // ConflictOption is one way to go on.

@@ -13,6 +13,8 @@
   import { songSort } from './sorts.svelte';
 
   const sort = $derived(songSort.key);
+  /** Plays in the order on the screen. */
+  const all = $derived({ ...allSongs, sort });
   const list = $derived.by(() => {
     const by = sort;
     return paged(
@@ -26,7 +28,7 @@
 <LibraryTabs>
   {#if list.total}
     <Button onclick={() => shuffle(allSongs)}>Shuffle</Button>
-    <Menu label="More for all songs" items={itemMenu(allSongs, [{ label: 'Play', run: () => play(allSongs) }])} />
+    <Menu label="More for all songs" items={itemMenu(all, [{ label: 'Play', run: () => play(all) }])} />
   {/if}
   {#if list.total !== 0}<SortPicker sort={songSort} />{/if}
 </LibraryTabs>

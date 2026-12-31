@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"math/rand/v2"
@@ -682,6 +683,24 @@ func TestSearch(t *testing.T) {
 	r, err := l.SearchLibrary(ctx, "yesterday", 1)
 	must(t, err)
 	equal(t, "limit", titles(r.Tracks), "Yesterday")
+}
+
+func TestAllSongsPlayInTheChosenOrder(t *testing.T) {
+	l := openLibrary(t)
+	l.save(file("d/1", "Zoe", "A", "One", 1), file("d/2", "Ann", "B", "Two", 1))
+	for _, sort := range []string{"", SortTitle, SortArtist, SortAlbum, SortAdded} {
+		ids, err := l.TrackIDs(t.Context(), model.PlayItem{Kind: "playlist", ID: PlaylistSongs, Sort: sort})
+		must(t, err)
+		page, err := l.Tracks(t.Context(), cmp.Or(sort, SortTitle), Range{})
+		must(t, err)
+		var shown []string
+		for _, track := range page.Items {
+			shown = append(shown, track.ID)
+		}
+		equal(t, "by "+sort, ids, shown)
+	}
+	_, err := l.TrackIDs(t.Context(), model.PlayItem{Kind: "playlist", ID: PlaylistSongs, Sort: "x"})
+	wantErr(t, err, ErrInvalid)
 }
 
 func TestTrackIDs(t *testing.T) {

@@ -99,7 +99,8 @@ class Actions {
     if (!zoneIds?.length) return false;
     selection.set(zoneIds);
     const starting = { title, zoneIds };
-    if (mode === 'replace') this.starting = starting;
+    // Adding to a queue where nothing plays starts it.
+    if (mode === 'replace' || !player.streams.length) this.starting = starting;
     const added = mode === 'next' ? `${isolated(title)} plays next` : 'Added to queue';
     try {
       return await this.#act(

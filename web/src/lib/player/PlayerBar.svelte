@@ -3,7 +3,7 @@
   import { tick } from 'svelte';
   import AnnounceButton from '$lib/announce/AnnounceButton.svelte';
   import { direction } from '$lib/bidi';
-  import { clockTime, facts, quality, separator, spokenTime } from '$lib/format';
+  import { clockTime, quality, separator, spokenTime } from '$lib/format';
   import { house } from '$lib/house.svelte';
   import { player } from '$lib/player.svelte';
   import { selection } from '$lib/selection.svelte';
@@ -42,11 +42,12 @@
   /** The length of what plays, or 0 if it has none. */
   const total = $derived(stream && stream.now.kind !== 'station' && !now.starting ? (stream.now.duration ?? 0) : 0);
   const position = $derived(stream ? house.position(stream) : 0);
-  const more = $derived.by(() => {
-    const queue = stream?.queue;
-    const place = queue && `${(queue.index + 1).toLocaleString('en-US')} of ${queue.length.toLocaleString('en-US')}`;
-    return facts(place, details.current && quality(details.current));
-  });
+  const queue = $derived(now.starting ? undefined : stream?.queue);
+  const place = $derived(queue && `${queue.index + 1} of ${queue.length}`);
+  const format = $derived(queue && details.current ? quality(details.current) : '');
+  const shown = $derived([total && `${clockTime(position)} / ${clockTime(total)}`, place, format].filter(Boolean));
+  /** The same to read aloud, without the time that has passed, because that changes all the time. */
+  const spoken = $derived([total && spokenTime(total), place && `song ${place}`, format].filter(Boolean));
 </script>
 
 <div class={['bar', { compact, on: selection.ids.length }]}>
@@ -70,12 +71,11 @@
           {:else}
             <span class="detail"><Line text={now.longDetail} /></span>
           {/if}
-          {#if total}
-            <span class="facts">
-              <span class="time" aria-hidden="true">{clockTime(position)} / {clockTime(total)}</span>
-              <span class="visually-hidden">, {spokenTime(total)}</span>
-              {#if more}<span class="time" aria-hidden="true">{separator}</span><Line text={more} />{/if}
+          {#if shown.length}
+            <span class="facts" aria-hidden="true">
+              {#each shown as fact, i (i)}<span>{i ? separator : ''}{fact}</span>{/each}
             </span>
+            <span class="visually-hidden">, {spoken.join(', ')}</span>
           {/if}
         </span>
         <span class="visually-hidden">, open player</span>
@@ -209,15 +209,14 @@
     font-size: var(--size-s);
   }
 
+  /* One line. A fact without room goes to the next one, which nobody sees, so that no number loses its end. */
   .facts {
     display: flex;
-    min-width: 0;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .time {
-    flex: none;
+    flex-wrap: wrap;
+    height: 1.3em;
+    overflow: hidden;
     white-space: pre;
+    font-variant-numeric: tabular-nums;
   }
 
   .text :global(svg) {

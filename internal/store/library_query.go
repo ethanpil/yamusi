@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"fmt"
@@ -610,7 +611,11 @@ func itemTracks(ctx context.Context, q querier, item model.PlayItem) (trackList,
 		case PlaylistFavorites:
 			return favoriteTracks, nil
 		case PlaylistSongs:
-			return allTracks(trackOrders[SortTitle]), nil
+			order, ok := trackOrders[cmp.Or(item.Sort, SortTitle)]
+			if !ok {
+				return trackList{}, fmt.Errorf("%w: songs can't be sorted by %q", ErrInvalid, item.Sort)
+			}
+			return allTracks(order), nil
 		}
 		return trackList{}, ErrNotFound
 	}

@@ -46,7 +46,16 @@
 
   @media (max-width: 599px) {
     .tools {
+      flex-wrap: nowrap;
+      max-width: 100%;
       margin: -8px 0 18px;
+    }
+  }
+
+  /* Too narrow for one row. */
+  @media (max-width: 359px) {
+    .tools {
+      flex-wrap: wrap;
     }
   }
 </style>

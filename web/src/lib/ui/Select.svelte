@@ -48,6 +48,7 @@
     display: flex;
     align-items: center;
     gap: 8px;
+    min-width: 0; /* Where there is little room, the choice ends in "…". */
   }
 
   span {
@@ -59,6 +60,8 @@
   select {
     min-height: var(--tap);
     min-width: 0;
+    max-width: 100%;
+    text-overflow: ellipsis;
     padding: 0 38px 0 16px;
     border: 0;
     border-radius: 22px;
@@ -76,6 +79,7 @@
     position: relative;
     display: flex;
     align-items: center;
+    min-width: 0;
   }
 
   div > :global(svg) {

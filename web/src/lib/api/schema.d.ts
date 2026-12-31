@@ -2538,6 +2538,11 @@ export interface components {
             /** @enum {string} */
             kind: "track" | "album" | "artist" | "genre" | "folder" | "playlist" | "station" | "input" | "tuner" | "preset" | "announcement";
             shuffle?: boolean;
+            /**
+             * @description Only for the playlist songs. By title if empty
+             * @enum {string}
+             */
+            sort?: "title" | "artist" | "album" | "added";
             /** @description For playlists, instead of startTrackId */
             startEntryId?: string;
             startTrackId?: string;

@@ -1585,6 +1585,16 @@
           "shuffle": {
             "type": "boolean"
           },
+          "sort": {
+            "description": "Only for the playlist songs. By title if empty",
+            "enum": [
+              "title",
+              "artist",
+              "album",
+              "added"
+            ],
+            "type": "string"
+          },
           "startEntryId": {
             "description": "For playlists, instead of startTrackId",
             "type": "string"

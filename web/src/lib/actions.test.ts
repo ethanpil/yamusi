@@ -154,6 +154,22 @@ describe('play', () => {
   });
 });
 
+it('shows that music starts when it is added where nothing plays', async () => {
+  const seen: boolean[] = [];
+  fakeServer({
+    'POST /api/v1/play': () => {
+      seen.push(!!actions.starting);
+      return done({});
+    },
+  });
+  selection.pick(['b.main']);
+  await actions.play(album, 'end');
+  selection.pick(['a.main']);
+  await actions.play(album, 'end');
+  expect(seen).toEqual([true, false]);
+  expect(actions.starting).toBeNull();
+});
+
 describe('favorites', () => {
   it('keeps the heart until the songs loaded again', async () => {
     FakeEventSource.install();

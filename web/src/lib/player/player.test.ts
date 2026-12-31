@@ -176,6 +176,7 @@ it('shows the album, time, place in the queue, and format in the bar', async () 
   expect(bar()).toContain('Ann · X');
   expect(bar()).toContain('1:07 / 3:42');
   await vi.waitFor(() => expect(bar()).toContain('3 of 12 · FLAC'));
+  expect(screen.getByRole('button', { name: /3 minutes 42 seconds, song 3 of 12, FLAC ?, open player$/ })).toBeVisible();
 
   show({ now: { kind: 'station', title: 'Night Jazz', artist: 'Late Night Quartet' }, queue: undefined });
   await vi.waitFor(() => expect(bar()).toContain('Late Night Quartet'));
