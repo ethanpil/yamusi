@@ -50,6 +50,13 @@ type JoinInput struct {
 	ResolveInput
 }
 
+// TransferInput names the zones that a stream moves to.
+type TransferInput struct {
+	ZonesInput
+	ResolveInput
+	To []string `json:"toZoneIds" minItems:"1" maxItems:"200" doc:"The zones that hear it from now on, also those that hear it already"`
+}
+
 // ContinueInput says where to go on with music that gave way.
 type ContinueInput struct {
 	ZoneIDs []string `json:"zoneIds,omitempty" maxItems:"200" doc:"Empty for the zones it had"`
@@ -108,6 +115,21 @@ func (p playbackRoutes) streamRoutes(api huma.API) {
 		}
 		return outcome(p.Join(context.WithoutCancel(ctx), player.JoinRequest{
 			StreamID: in.ID, ZoneIDs: in.Body.ZoneIDs, Resolve: in.Body.Resolve,
+		}))
+	})
+
+	move := playbackOp(http.MethodPost, "/streams/{id}/move", "move-stream", "Move a stream to other zones")
+	move.Description = "The music goes on in toZoneIds, with its queue and position. The zones in zoneIds that hear it now stop, unless they are in toZoneIds. " +
+		"If it can't play in any new zone, it stays where it is. Only streams of yamusi can move, and no announcements."
+	huma.Register(api, WithConflict(api, move), func(ctx context.Context, in *struct {
+		ItemInput
+		Body TransferInput
+	}) (*body[Outcome], error) {
+		if err := in.Body.check(); err != nil {
+			return nil, err
+		}
+		return outcome(p.Transfer(context.WithoutCancel(ctx), player.TransferRequest{
+			StreamID: in.ID, ZoneIDs: in.Body.ZoneIDs, To: in.Body.To, Resolve: in.Body.Resolve,
 		}))
 	})
 

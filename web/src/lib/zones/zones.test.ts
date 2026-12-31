@@ -64,6 +64,16 @@ describe('ZoneList', () => {
     }
   });
 
+  it('asks where to move music', async () => {
+    const chooser = new Chooser();
+    render(ChooserDialog, { chooser });
+    const asked = chooser.ask('Rain', null, 'move');
+    await screen.findByRole('heading', { name: /^Move .*Rain.* to…$/ });
+    await userEvent.click(screen.getByRole('button', { name: /^Patio/ }));
+    await userEvent.click(screen.getByRole('button', { name: /^Move to .*Patio/ }));
+    expect(await asked).toEqual([house.zones.find((zone) => zone.name === 'Patio')?.id]);
+  });
+
   it('never changes its order', async () => {
     render(ZoneList);
     const names = () => screen.getAllByRole('button', { pressed: false }).length;

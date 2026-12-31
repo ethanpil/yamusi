@@ -552,7 +552,7 @@ func (l *lab) anything(rng *rand.Rand, zones []string, remote bool) {
 		}
 		return
 	}
-	switch rng.IntN(12) {
+	switch rng.IntN(14) {
 	case 0, 1, 2:
 		_, err = l.Play(ctx, PlayRequest{ZoneIDs: ids, Item: l.album(numbers[rng.IntN(6)]), Resolve: "auto", Mode: []string{"", ModeNext, ModeEnd}[rng.IntN(3)]})
 	case 3:
@@ -578,6 +578,15 @@ func (l *lab) anything(rng *rand.Rand, zones []string, remote bool) {
 		}
 	case 11:
 		l.Sleep(ctx, ids)
+	case 12, 13:
+		if streams := l.streams(); len(streams) > 0 {
+			var out *Outcome
+			s := streams[rng.IntN(len(streams))]
+			out, err = l.Transfer(ctx, TransferRequest{StreamID: s.ID, ZoneIDs: s.ZoneIDs, To: ids, Resolve: "auto"})
+			if err == nil && rng.IntN(3) == 0 {
+				_, err = l.Undo(ctx, out.UndoID)
+			}
+		}
 	}
 	if err != nil && !errors.Is(err, ErrSuperseded) && !errors.Is(err, store.ErrInvalid) && !errors.Is(err, store.ErrNotFound) {
 		l.t.Errorf("%v", err)

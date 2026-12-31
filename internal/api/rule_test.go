@@ -46,12 +46,18 @@ func TestTheRuleForAnnouncements(t *testing.T) {
 	testTheRule(t, announceDeeds, []int{3001, 3037, 3043}, 20)
 }
 
+// TestTheRuleForMoves is the same with music that moves to other zones half of the time.
+func TestTheRuleForMoves(t *testing.T) {
+	testTheRule(t, moveDeeds, []int{4001, 4002, 4003}, 20)
+}
+
 // What a ruleVisit tries.
 const (
 	usualDeeds = iota
 	moreDeeds
 	sceneDeeds
 	announceDeeds
+	moveDeeds
 )
 
 func testTheRule(t *testing.T, deeds int, seeds []int, steps int) {
@@ -74,7 +80,7 @@ func testTheRule(t *testing.T, deeds int, seeds []int, steps int) {
 		t.Run(fmt.Sprint(seed), func(t *testing.T) {
 			t.Parallel()
 			v := newRuleVisit(t, seed)
-			v.more, v.scenes = deeds != usualDeeds, deeds == sceneDeeds
+			v.more, v.scenes, v.moves = deeds != usualDeeds, deeds == sceneDeeds, deeds == moveDeeds
 			if deeds == announceDeeds {
 				v.prepareAnnouncements()
 			}
@@ -108,6 +114,8 @@ type ruleVisit struct {
 	more bool
 	// scenes runs scenes half of the time.
 	scenes bool
+	// moves does the same with music that moves.
+	moves bool
 	// announcement is the ID of one, or "" if there is none. undisturbed are the zones that must not hear it.
 	announcement string
 	undisturbed  map[string]bool
@@ -315,6 +323,9 @@ func (v *ruleVisit) deed() deed {
 	if v.scenes && v.random.IntN(2) == 0 {
 		return v.scene(zones)
 	}
+	if v.moves && len(state.Streams) > 0 && v.random.IntN(2) == 0 {
+		return v.move(state.Streams[v.random.IntN(len(state.Streams))], zones)
+	}
 	if v.announcement != "" && v.random.IntN(3) == 0 {
 		return v.announce(zones)
 	}
@@ -366,6 +377,12 @@ func (v *ruleVisit) deed() deed {
 		}
 		return deed{"PUT", "zones/volume", map[string]any{"zoneIds": zones, "volume": v.random.IntN(101)}, zones}
 	}
+}
+
+// move takes a stream to some zones. Often, zones hear it that aren't selected.
+func (v *ruleVisit) move(s model.Stream, to []string) deed {
+	from := s.ZoneIDs[v.random.IntN(len(s.ZoneIDs)):]
+	return deed{"POST", "streams/" + s.ID + "/move", map[string]any{"zoneIds": from, "toZoneIds": to}, slices.Concat(from, to)}
 }
 
 // scene saves a scene, and runs it.

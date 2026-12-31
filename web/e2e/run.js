@@ -910,6 +910,29 @@ const steps = {
     await page.getByRole('link', { name: 'Library' }).click();
   },
 
+  'moves music to another zone, and back': async () => {
+    const before = await hears('Kitchen');
+    await entry('Cooking').click();
+    await button(/open player/).click();
+    await dialog('Player').getByRole('button', { name: 'Move', exact: true }).click();
+    const where = page.getByRole('dialog', { name: /^Move .* to…$/ });
+    await page.waitForTimeout(400); // Dialogs ignore taps right after they open.
+    await where.getByRole('button', { name: /^Den/ }).click();
+    await where.getByRole('button', { name: 'Move to Den' }).click();
+    await page.getByText(/ moved to .*Den/).waitFor();
+    await until(async () => (await hears('Den'))?.id === before.id, 'the music in the Den');
+    assert.equal(await hears('Kitchen'), null);
+    assert.equal(await pressed('Den'), 'true');
+    const there = await hears('Den');
+    assert.equal(there.now.title, before.now.title);
+    assert.equal(there.queue.length, before.queue.length);
+    await dialog('Player').getByRole('button', { name: 'Undo' }).click();
+    await until(async () => (await hears('Kitchen'))?.now.title === before.now.title, 'the music in the kitchen');
+    assert.equal(await hears('Den'), null);
+    await dialog('Player').getByRole('button', { name: 'Close' }).click();
+    await until(async () => (await pressed('Cooking')) === 'true', 'the old zones');
+  },
+
   'returns to the same place with Back': async () => {
     await page.setViewportSize({ width: 1100, height: 420 });
     const main = page.locator('main');
@@ -963,6 +986,11 @@ const steps = {
       });
       assert(cut <= 1, `the player cuts off ${cut}px`);
     }
+    await page.setViewportSize({ width: 320, height: 640 }); // The smallest phone
+    const cutTools = await dialog('Player').locator('.tools').evaluate((tools) =>
+      [tools, ...tools.querySelectorAll('.tool')].filter((one) => one.scrollWidth > one.clientWidth).map((one) => one.textContent),
+    );
+    assert.deepEqual(cutTools, [], 'tools of the player are too narrow');
     await page.setViewportSize({ width: 390, height: 844 });
     await dialog('Player').getByRole('button', { name: 'Pause Cooking' }).tap();
     await until(async () => !(await hears('Kitchen')), 'the pause');

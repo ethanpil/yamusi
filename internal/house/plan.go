@@ -24,6 +24,11 @@ type connectTask struct {
 	// keep is the receiver whose network player already plays it for some of the zones. Empty means
 	// that something new starts.
 	keep string
+	// leaves lets the music of keep leave all other zones. from are those that people selected. ours says that it was
+	// yamusi's when this began.
+	leaves bool
+	from   []string
+	ours   bool
 	// fresh is true if the input is about to play something else, which zones that hear it already would notice.
 	fresh bool
 	// plain are receivers that weren't in party mode before yamusi turned it on for a moment. It ends if the zones can do
@@ -55,6 +60,8 @@ type plan struct {
 	moves   []move
 	// wakes is true for a plan that only turns zones on.
 	wakes bool
+	// leaves is that of the connectTask.
+	leaves bool
 	// carries is true if some steps are only there so that other zones go on.
 	carries bool
 	// kept is the receiver that played the target's music before.
@@ -82,9 +89,11 @@ type trouble struct {
 	lost []string
 	// affected are the zones that nobody selected but that would change.
 	affected []string
+	// behind are the zones that nobody selected, and that hear the music that is about to leave them.
+	behind []string
 }
 
-func (t trouble) any() bool { return len(t.needMain)+len(t.lost)+len(t.affected) > 0 }
+func (t trouble) any() bool { return len(t.needMain)+len(t.lost)+len(t.behind)+len(t.affected) > 0 }
 
 // draft is a plan in progress. Its world is what the steps so far lead to.
 type draft struct {
@@ -114,21 +123,34 @@ func (d *draft) do(s step) {
 // no zone can play it.
 func planConnect(w *world, task connectTask, c choices) *draft {
 	zones := without(union(task.zones, c.add), c.skip, c.stop)
-	if task.keep != "" && !(w.owned[task.keep] && task.input == yxc.InputServer) {
+	if task.keep != "" && !task.ours && !(w.owned[task.keep] && task.input == yxc.InputServer) {
 		// Only yamusi's own music can go on from another receiver.
 		task.receiver = task.keep
 	}
 	task.off = without(task.off, c.add)
 	zones = without(zones, task.off)
+	stop := union(c.stop, task.off)
+	var behind []string
+	if task.leaves {
+		// Zones that don't hear it anymore are left alone.
+		hear := without(w.listeners(source{task.keep, task.input}), zones, task.off)
+		behind = without(hear, without(task.from, c.skip), c.stop)
+		task.from = without(hear, behind)
+		stop = without(stop, task.from)
+	}
 	var best *draft
 	for _, lead := range candidates(w, zones, task.input, task.receiver) {
-		d := connectFrom(w, task, zones, union(c.stop, task.off), lead)
+		d := connectFrom(w, task, zones, stop, lead)
+		d.behind, d.leaves = behind, task.leaves
+		d.affected = without(d.affected, behind)
 		if best == nil || better(d, best, task) {
 			best = d
 		}
 	}
 	if best == nil {
-		return onlyFollowers(w, zones, task)
+		if best = onlyFollowers(w, zones, task); best != nil {
+			best.leaves = task.leaves
+		}
 	}
 	return best
 }
@@ -173,7 +195,7 @@ func connectFrom(w *world, task connectTask, zones, stop []string, lead string) 
 	for _, id := range task.plain {
 		d.endStrayParty(d.receiver(id), zones, task.input, r.id)
 	}
-	d.continueOthers(union(zones, stop), used, source{task.keep, task.input})
+	d.continueOthers(union(zones, stop, task.from), used, source{task.keep, task.input})
 	if len(task.off) > 0 {
 		d.silence(task.off, task.off, used)
 	}
@@ -181,7 +203,11 @@ func connectFrom(w *world, task connectTask, zones, stop []string, lead string) 
 	reached := d.route(zones, task.input, lead, task.keep != r.id)
 	d.endOurParty(r.id, nil)
 
-	d.target, d.lead, d.zones, d.stopped = source{r.id, task.input}, lead, reached, stop
+	d.target, d.lead, d.zones, d.stopped = source{r.id, task.input}, lead, reached, union(stop, task.from)
+	if task.leaves {
+		d.carries = true // Halfway, the music can be nowhere.
+		d.leave(task.from)
+	}
 	if task.input == yxc.InputServer { // Otherwise, yamusi's music can go on there in another zone.
 		d.kept = task.keep
 	}
@@ -192,7 +218,7 @@ func connectFrom(w *world, task connectTask, zones, stop []string, lead string) 
 		return owner == nil || d.source(owner, z) != d.target && !slices.Contains(task.off, id)
 	}))
 	d.noteEnded(task.keep)
-	d.affected = d.changes(union(zones, stop), func(s source) source {
+	d.affected = d.changes(union(zones, d.stopped), func(s source) source {
 		switch {
 		case s == d.target && task.fresh:
 			return source{r.id, "new"}
@@ -207,6 +233,23 @@ func connectFrom(w *world, task connectTask, zones, stop []string, lead string) 
 		}
 	})
 	return d
+}
+
+// leave silences the zones that music moves away from, as the last thing: until then, it goes on there.
+func (d *draft) leave(zones []string) {
+	first := len(d.steps)
+	d.silence(zones, nil, nil)
+	d.turnOff(slices.DeleteFunc(slices.Clone(zones), func(id string) bool {
+		r, z := d.zone(id)
+		return d.source(r, z) != d.target
+	}))
+	for _, id := range zones {
+		r, _ := d.zone(id)
+		d.endOurParty(r.id, zones)
+	}
+	for i := range d.steps[first:] {
+		d.steps[first+i].last = true
+	}
 }
 
 // better compares two ways to do the same: first by what people hear, then by how little changes, and

@@ -1660,6 +1660,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/streams/{id}/move": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Move a stream to other zones
+         * @description The music goes on in toZoneIds, with its queue and position. The zones in zoneIds that hear it now stop, unless they are in toZoneIds. If it can't play in any new zone, it stays where it is. Only streams of yamusi can move, and no announcements.
+         */
+        post: operations["move-stream"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/streams/{id}/queue": {
         parameters: {
             query?: never;
@@ -3303,6 +3323,13 @@ export interface components {
             title: string;
             /** Format: int64 */
             year?: number;
+        };
+        TransferInput: {
+            /** @description After a conflict, the ID of the chosen option */
+            resolve?: string;
+            /** @description The zones that hear it from now on, also those that hear it already */
+            toZoneIds: string[];
+            zoneIds: string[];
         };
         TuneInput: {
             /**
@@ -7462,6 +7489,50 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "move-stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TransferInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Outcome"];
+                };
+            };
+            /** @description The request would change zones that weren't asked for. Repeat it with a choice */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Conflict"];
+                };
             };
             /** @description Error */
             default: {

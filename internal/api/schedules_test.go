@@ -228,6 +228,7 @@ func TestRoutesThatChoose(t *testing.T) {
 			func() any { return with(zones(a, b), "entryIds", []string{entry(3)}) }, []string{a, b}},
 		{"clear-queue", none, "POST", func() string { return "streams/" + stream + "/queue/clear" }, one(zones(a, b)), []string{a, b}},
 		{"add-stream-zones", func() { play(a) }, "POST", func() string { return "streams/" + stream + "/zones" }, one(zones(b)), []string{b}},
+		{"move-stream", func() { play(a) }, "POST", func() string { return "streams/" + stream + "/move" }, one(with(zones(a), "toZoneIds", []string{b})), []string{a, b}},
 		{"undo", func() { h.act("POST", "zones/all-off", nil); play(a) }, "POST", func() string { return "undo/" + undo }, one(nil), nil},
 		{"resume-resumable", giveWay, "POST", func() string { return resumable() + "/resume" }, one(map[string]any{}), []string{a}},
 		{"dismiss-resumable", giveWay, "DELETE", resumable, one(nil), nil},

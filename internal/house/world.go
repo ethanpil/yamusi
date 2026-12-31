@@ -310,6 +310,8 @@ type step struct {
 	// nobody is left and the group ends.
 	leaves, strangers []string
 	end               bool
+	// last is for what waits until all steps before it are done, and only happens if one of runner.needs works.
+	last bool
 }
 
 type join struct {

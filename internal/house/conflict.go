@@ -108,6 +108,11 @@ func (p planner) settle(c choices, affected string) *draft {
 				return nil
 			}
 			c = c.with(verbSkip, d.lost)
+		case len(d.behind) > 0:
+			if affected == verbAdd && overlap(d.behind, c.avoid) {
+				return nil
+			}
+			c = c.with(affected, d.behind)
 		case len(d.affected) > 0:
 			if len(without(d.affected, c.add, c.stop)) == 0 {
 				return nil
@@ -130,7 +135,7 @@ func (p planner) unasked() *draft {
 	var c choices
 	for range maxQuestions {
 		d := p(c)
-		if d == nil || len(d.affected) > 0 {
+		if d == nil || len(d.behind)+len(d.affected) > 0 {
 			return nil
 		}
 		var silent, sounding []string
@@ -198,6 +203,9 @@ func (p planner) decide(c choices, names namer) (*draft, *model.Conflict) {
 		if verb == verbSkip {
 			later = verbAdd
 		}
+		if d.leaves {
+			later = verbStop // Music that moves can leave them all, but not always take them along.
+		}
 		if p.settle(answer, later) == nil {
 			return
 		}
@@ -219,6 +227,18 @@ func (p planner) decide(c choices, names namer) (*draft, *model.Conflict) {
 		conflict.Title = "Some zones can't play this"
 		conflict.Body = names.list(d.lost) + " can't play this source."
 		option("Play in the rest", verbSkip, d.lost)
+	case len(d.behind) > 0:
+		conflict.Kind = model.ConflictTogether
+		conflict.Title = "Stop more zones?"
+		conflict.Body = "This also plays in " + names.list(d.behind) + "."
+		if len(d.behind) == 1 {
+			option("Stop there", verbStop, d.behind)
+		} else {
+			option("Stop everywhere", verbStop, d.behind)
+		}
+		if !overlap(d.behind, c.skip) {
+			option("Keep playing there", verbAdd, d.behind)
+		}
 	case d.wakes:
 		conflict.Kind = model.ConflictShared
 		conflict.Title = "Change more zones?"

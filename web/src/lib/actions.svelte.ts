@@ -21,7 +21,7 @@ import type {
   Track,
 } from './api/types';
 import { chooser } from './chooser.svelte';
-import { house, titleOf } from './house.svelte';
+import { house, sameZones, titleOf } from './house.svelte';
 import { latest } from './latest';
 import { live } from './live.svelte';
 import { player } from './player.svelte';
@@ -249,6 +249,29 @@ class Actions {
     return this.#edit(stream, (body) =>
       call(api.POST('/api/v1/receivers/{id}/tuner/tune', { params, body: { ...body, step } })),
     );
+  }
+
+  /** Asks where to move music, and lets it go on there. The selected zones that aren't chosen stop. */
+  async move(stream: Stream): Promise<boolean> {
+    const before = selection.ids;
+    const title = titleOf(stream.now);
+    const toZoneIds = await chooser.ask(title, null, 'move');
+    if (!toZoneIds?.length || sameZones(toZoneIds, stream.zoneIds)) return false;
+    const params = { path: { id: stream.id } };
+    const zoneIds = before.filter((id) => stream.zoneIds.includes(id));
+    selection.set(toZoneIds);
+    const starting = { title, zoneIds: toZoneIds };
+    this.starting = starting;
+    const moved = await this.#act(
+      (_, resolve) =>
+        call(api.POST('/api/v1/streams/{id}/move', { params, body: { zoneIds, toZoneIds, resolve } })),
+      toZoneIds,
+      (ids) => ({ text: `${isolated(title)} moved to ${isolated(house.title(ids))}`, before }),
+    );
+    if (this.starting === starting) this.starting = null;
+    // It still plays where it was.
+    if (!moved && selection.is(toZoneIds)) selection.set(before);
+    return moved;
   }
 
   /** Goes on with music that gave way to something else, in the zones it had. */

@@ -57,20 +57,25 @@ func TestUndoAfterEverything(t *testing.T) {
 				before, streams := l.heard(zones...), l.streams()
 				var out *Outcome
 				var err error
-				what := ""
-				switch rng.IntN(5) {
-				case 0, 1:
+				var what string
+				moves := slices.IndexFunc(streams, func(s model.Stream) bool { return s.Owned })
+				switch n := rng.IntN(7); {
+				case n < 2, n > 4 && moves < 0:
 					what = "play"
 					out, err = play()
-				case 2:
+				case n == 2:
 					what = "stop"
 					out, err = l.Stop(t.Context(), StopRequest{ZoneIDs: l.ids(some()...), Off: rng.IntN(2) == 0, Resolve: "auto"})
-				case 3:
+				case n == 3:
 					what = "all off"
 					out, err = l.AllOff(t.Context())
-				case 4:
+				case n == 4:
 					what = "input"
 					out, err = l.Play(t.Context(), PlayRequest{ZoneIDs: l.ids(some()...), Item: model.PlayItem{Kind: "input", ID: "tuner"}, Resolve: "auto"})
+				default:
+					what = "move"
+					s := streams[moves]
+					out, err = l.Transfer(t.Context(), TransferRequest{StreamID: s.ID, ZoneIDs: s.ZoneIDs[:1], To: l.ids(some()...), Resolve: "auto"})
 				}
 				must(t, err)
 				if rng.IntN(2) == 0 {

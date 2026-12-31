@@ -194,6 +194,9 @@
           false,
           asleepIn !== null,
         )}
+        {#if stream && player.movable && !now.starting}
+          {@render tool(glyphs.move, 'Move', () => void actions.move(stream))}
+        {/if}
         {#if player.streams.length}
           {@render tool(solids.stop, 'Stop', () => void actions.stop(), true)}
         {/if}
@@ -294,6 +297,7 @@
     gap: 14px;
     width: 100%;
     max-width: 480px;
+    container-type: inline-size;
   }
 
   .title {
@@ -427,6 +431,18 @@
   .tools {
     display: flex;
     gap: 6px;
+  }
+
+  /* Six or seven of them are too narrow for their names on a small phone. */
+  @container (max-width: 380px) {
+    .tools:has(.tool:nth-child(6)) {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+    }
+
+    .tools:has(.tool:nth-child(7)) {
+      grid-template-columns: repeat(4, 1fr);
+    }
   }
 
   .tool {

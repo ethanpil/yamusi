@@ -32,6 +32,56 @@ beforeEach(() => {
   toasts.items = [];
 });
 
+describe('move', () => {
+  const playing = () => {
+    const now = { kind: 'track' as const, title: 'Rain' };
+    house.update(household({ streams: [stream('s1', ['a.main', 'a.zone2'], { now })] }));
+    selection.set(['a.main', 'b.main']);
+    return house.streams[0]!;
+  };
+
+  it('asks where to, selects those zones, and Undo selects the old ones', async () => {
+    const move = vi.fn((_body: unknown) => done({ undoId: 'u1' }));
+    fakeServer({ 'POST /api/v1/streams/s1/move': move, 'POST /api/v1/undo/u1': () => done() });
+    const moved = actions.move(playing());
+    expect([chooser.title, chooser.purpose]).toEqual(['Rain', 'move']);
+    chooser.answer(['b.main']);
+    expect(await moved).toBe(true);
+    // Only the selected zones that hear it stop without a question.
+    expect(move.mock.calls[0]?.[0]).toEqual({ zoneIds: ['a.main'], toZoneIds: ['b.main'] });
+    expect(texts()).toEqual([`Rain moved to ${house.title(['b.main'])}`]);
+    expect(selection.ids).toEqual(['b.main']);
+    expect(actions.starting).toBeNull();
+    toasts.items[0]?.action?.run();
+    await vi.waitFor(() => expect(selection.ids).toEqual(['a.main', 'b.main']));
+  });
+
+  it('keeps the selection if the music stays', async () => {
+    const answers = [conflict, () => json(422, { detail: 'It is offline' })];
+    fakeServer({ 'POST /api/v1/streams/s1/move': () => answers.shift()!() });
+    for (const cancel of [true, false]) {
+      const moved = actions.move(playing());
+      chooser.answer(['b.main']);
+      if (cancel) {
+        await vi.waitFor(() => expect(questions.current).not.toBeNull());
+        questions.answer(null);
+      }
+      expect(await moved).toBe(false);
+      expect(selection.ids).toEqual(['a.main', 'b.main']);
+    }
+  });
+
+  it('sends nothing for no zones, or the same ones', async () => {
+    const fetch = fakeServer({});
+    for (const zones of [null, ['a.zone2', 'a.main']]) {
+      const moved = actions.move(playing());
+      chooser.answer(zones);
+      expect(await moved).toBe(false);
+    }
+    expect(fetch).not.toHaveBeenCalled();
+  });
+});
+
 describe('play', () => {
   it('plays in the selected zones, and undoes it', async () => {
     const undo = vi.fn(() => done());

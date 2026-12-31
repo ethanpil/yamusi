@@ -28,6 +28,14 @@ export class Player {
         )
       : [],
   );
+  /** Whether the music can go on in other zones. Yamusi can only move its own. */
+  movable: boolean = $derived.by(() => {
+    const { stream } = this;
+    if (!stream?.owned || stream.now.kind === 'announcement') return false;
+    return this.#house.zones.some(
+      ({ id, music }) => music && this.#house.online(id) && !stream.zoneIds.includes(id),
+    );
+  });
   /** The latest music that gave way to something else in one of the selected zones. */
   resumable: Resumable | null = $derived.by(() => {
     const mine = this.#house.resumable.filter((item) =>

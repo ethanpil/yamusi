@@ -26,6 +26,8 @@ type runner struct {
 	late []string
 	// quiet is an input that must not begin to play by itself.
 	quiet string
+	// needs are the zones of which one has to work, or steps that are last aren't done. Without any, they are.
+	needs []string
 }
 
 func (a *action) runner() *runner {
@@ -46,7 +48,7 @@ func (r *runner) run(ctx context.Context, steps []step) error {
 		running.Go(func() {
 			defer close(done[i])
 			for j, earlier := range steps[:i] {
-				if overlap(earlier.touches(), s.touches()) {
+				if s.last || overlap(earlier.touches(), s.touches()) {
 					<-done[j]
 				}
 			}
@@ -63,6 +65,9 @@ func (r *runner) run(ctx context.Context, steps []step) error {
 }
 
 func (r *runner) step(ctx context.Context, s step) {
+	if s.last && r.lost(r.needs) {
+		return // The music stays where it is.
+	}
 	switch s.kind {
 	case stepUnlink:
 		r.unlink(ctx, s)
@@ -244,6 +249,13 @@ func (r *runner) fine(d *device, keys []string) []string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return slices.DeleteFunc(slices.Clone(keys), func(key string) bool { return r.failed[d.id+"."+key] != "" })
+}
+
+// lost reports whether all of the zones have problems.
+func (r *runner) lost(zones []string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return len(zones) > 0 && !slices.ContainsFunc(zones, func(id string) bool { return r.failed[id] == "" })
 }
 
 // fail notes a problem. The text follows the zone's name.

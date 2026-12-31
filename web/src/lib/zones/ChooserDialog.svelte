@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Asks where to play something, when no zone is selected.
+  // Asks where to play something, when no zone is selected, or where to move music.
   import { isolated } from '$lib/bidi';
   import type { Chooser } from '$lib/chooser.svelte';
   import { house } from '$lib/house.svelte';
@@ -18,7 +18,12 @@
     router.go('/settings/receivers');
   }
 
-  const title = $derived(`Where should ${isolated(chooser.title ?? '')} play?`);
+  const moves = $derived(chooser.purpose === 'move');
+  const title = $derived(
+    moves
+      ? `Move ${isolated(chooser.title ?? '')} to…`
+      : `Where should ${isolated(chooser.title ?? '')} play?`,
+  );
 </script>
 
 {#if chosen}
@@ -37,7 +42,7 @@
           disabled={!chosen.musicIds.length}
           onclick={() => chooser.answer(chosen.musicIds)}
         >
-          {chosen.musicIds.length ? `Play in ${isolated(chosen.title)}` : 'Choose a zone'}
+          {chosen.musicIds.length ? `${moves ? 'Move to' : 'Play in'} ${isolated(chosen.title)}` : 'Choose a zone'}
         </Button>
       {/if}
       <Button variant="plain" onclick={() => chooser.answer(null)}>Cancel</Button>

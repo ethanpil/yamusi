@@ -3808,6 +3808,38 @@
         ],
         "type": "object"
       },
+      "TransferInput": {
+        "additionalProperties": false,
+        "properties": {
+          "resolve": {
+            "description": "After a conflict, the ID of the chosen option",
+            "maxLength": 10000,
+            "type": "string"
+          },
+          "toZoneIds": {
+            "description": "The zones that hear it from now on, also those that hear it already",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "type": "array"
+          },
+          "zoneIds": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "toZoneIds",
+          "zoneIds"
+        ],
+        "type": "object"
+      },
       "TuneInput": {
         "additionalProperties": false,
         "properties": {
@@ -9901,6 +9933,68 @@
         "summary": "Move a saved station in the list",
         "tags": [
           "Stations"
+        ]
+      }
+    },
+    "/api/v1/streams/{id}/move": {
+      "post": {
+        "description": "The music goes on in toZoneIds, with its queue and position. The zones in zoneIds that hear it now stop, unless they are in toZoneIds. If it can't play in any new zone, it stays where it is. Only streams of yamusi can move, and no announcements.",
+        "operationId": "move-stream",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TransferInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Outcome"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Conflict"
+                }
+              }
+            },
+            "description": "The request would change zones that weren't asked for. Repeat it with a choice"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Move a stream to other zones",
+        "tags": [
+          "Playback"
         ]
       }
     },

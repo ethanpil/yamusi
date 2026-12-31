@@ -69,6 +69,22 @@ it('sends shuffle and repeat to receivers that play by themselves', async () => 
   expect(control.mock.lastCall?.[0]).toMatchObject({ command: 'repeat' });
 });
 
+it('offers to move only music of yamusi, and only if there is another zone', async () => {
+  const now = { kind: 'track' as const, title: 'One' };
+  const button = () => screen.queryByRole('button', { name: 'Move' });
+  render(NowPlaying, { onclose: vi.fn() });
+  expect(button()).not.toBeNull();
+  const all = house.zones.map((zone) => zone.id);
+  for (const other of [
+    stream('s1', ['a.main'], { now, owned: false }),
+    stream('s1', ['a.main'], { now: { kind: 'announcement', title: 'Dinner' } }),
+    stream('s1', all, { now }),
+  ]) {
+    house.update(household({ streams: [other] }));
+    await vi.waitFor(() => expect(button()).toBeNull());
+  }
+});
+
 it('shows a station without a place to seek to', () => {
   const now = { kind: 'station' as const, title: 'Night Jazz', artist: 'Late Night Quartet', stationId: '1' };
   house.update(household({ streams: [stream('s1', ['a.main'], { now, canSeek: false })] }));

@@ -537,6 +537,24 @@ func TestPlannerKeepsTheRule(t *testing.T) {
 					}
 				}
 			})
+			if s := (source{task.keep, task.input}); task.keep != "" && w.owned[task.keep] {
+				hear := w.listeners(s)
+				task := connectTask{zones: zones, input: s.input, keep: s.receiver, leaves: true, from: hear[rng.IntN(len(hear)):]}
+				follow(t, w, connect(w, task), []string{""}, func(d *draft) {
+					checkSteps(t, w, d.steps)
+					checkRule(t, w, d, false)
+					for _, id := range union(hear, d.zones) {
+						if r, z := d.zone(id); (d.source(r, z) == d.target) != slices.Contains(d.zones, id) {
+							t.Fatalf("%s hears %v, but %v moved to %v after %+v", id, d.source(r, z), s, d.zones, d.steps)
+						}
+					}
+					for _, id := range hear {
+						if r, z := d.zone(id); !slices.Contains(d.zones, id) && d.sound(r, z) == s {
+							t.Fatalf("%s goes on after %+v", id, d.steps)
+						}
+					}
+				})
+			}
 			off := rng.IntN(2) == 0
 			follow(t, w, release(w, off, zones...), []string{""}, func(d *draft) {
 				checkSteps(t, w, d.steps)
@@ -553,5 +571,57 @@ func TestPlannerKeepsTheRule(t *testing.T) {
 				checkSteps(t, w, d.steps)
 			}
 		})
+	}
+}
+
+func TestPlanMusicMoves(t *testing.T) {
+	last := func(d *draft) (n int) {
+		for _, s := range d.steps {
+			if s.last {
+				n++
+			}
+		}
+		return n
+	}
+	// Both zones share a network player, so the music goes on without a break.
+	w := play(t, both(t), "a.main")
+	d, c := connect(w, connectTask{zones: []string{"a.zone2"}, keep: "a", leaves: true, from: []string{"a.main"}}).ask(w, "")
+	wantNoConflict(t, d, c)
+	if _, main := d.zone("a.main"); d.restart || main.on || last(d) == 0 {
+		t.Errorf("restart %v, Main %+v, steps %+v", d.restart, main, d.steps)
+	}
+
+	// On another receiver, the old zone only falls silent, and at the end.
+	d, c = connect(w, connectTask{zones: []string{"b.main"}, keep: "a", leaves: true, from: []string{"a.main"}}).ask(w, "")
+	wantNoConflict(t, d, c)
+	if _, main := d.zone("a.main"); !d.restart || !main.on || !d.steps[len(d.steps)-1].last {
+		t.Errorf("restart %v, Main %+v, steps %+v", d.restart, main, d.steps)
+	}
+
+	// Zones that nobody selected can stay or stop.
+	w = play(t, both(t), "a.main", "a.zone2")
+	p := connect(w, connectTask{zones: []string{"b.main"}, keep: "a", leaves: true, from: []string{"a.main"}})
+	_, c = p.ask(w, "")
+	wantConflict(t, c, model.ConflictTogether, "stop:a.zone2", "add:a.zone2")
+	d, c = p.ask(w, "add:a.zone2")
+	wantNoConflict(t, d, c)
+	wantZones(t, d.zones, "a.zone2", "b.main")
+	d, c = p.ask(w, "stop:a.zone2")
+	wantNoConflict(t, d, c)
+	wantZones(t, d.zones, "b.main")
+	if d := p.unasked(); d != nil {
+		t.Errorf("a plan without an answer: %+v", d.steps)
+	}
+
+	// A zone that needs Main takes it along, although the music was to leave it.
+	w = play(t, both(t), "b.main")
+	p = connect(w, connectTask{zones: []string{"b.zone2"}, keep: "b", leaves: true, from: []string{"b.main"}})
+	_, c = p.ask(w, "")
+	wantConflict(t, c, model.ConflictNeedsMain, "add:b.main")
+	d, c = p.ask(w, "add:b.main")
+	wantNoConflict(t, d, c)
+	wantZones(t, d.zones, "b.main", "b.zone2")
+	if d.restart || last(d) > 0 {
+		t.Errorf("restart %v, steps %+v", d.restart, d.steps)
 	}
 }

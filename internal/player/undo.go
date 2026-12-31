@@ -17,6 +17,8 @@ type Moment struct {
 	saved house.Saved
 	// streams are copies of what played on the receivers of the zones.
 	streams []*stream
+	// after are the zones that each stream had after the action, by its ID. It is only for Undo.
+	after map[string][]string
 	// levels are the volumes that the action changed. Restore doesn't use them.
 	levels *levels
 	// chosen is that of the Player before the action.
@@ -77,6 +79,10 @@ func (p *Player) rememberLocked(m *Moment, result *house.Result) string {
 		return ""
 	}
 	p.forgetUndos()
+	m.after = map[string][]string{}
+	for _, s := range p.streams {
+		m.after[s.id] = slices.Clone(s.route.ZoneIDs)
+	}
 	return p.offerUndo(&undo{Moment: *m, since: p.house.Save(m.zones())})
 }
 
@@ -203,8 +209,20 @@ func (p *Player) restoreIn(a *action, m *Moment, since *house.Saved, over string
 	}
 	p.mu.Unlock()
 
-	// The zones can be in each other's way, so what doesn't work yet comes again after the rest.
 	out := &Outcome{}
+	since, again, err := p.goHome(a, m, rejoins, req, out)
+	if err != nil {
+		return nil, err
+	}
+	req.Since = since
+	for _, z := range m.saved.Zones {
+		if slices.Contains(again, z.ID) {
+			req.To.Zones = append(req.To.Zones, z)
+		}
+	}
+	rejoins = slices.DeleteFunc(rejoins, func(r rejoin) bool { return overlap(r.zones, again) })
+
+	// The zones can be in each other's way, so what doesn't work yet comes again after the rest.
 	joined := map[string]bool{}
 	for _, r := range rejoins {
 		for _, id := range r.zones {
@@ -285,6 +303,9 @@ func (p *Player) settleRestored(a *action, m *Moment, restored *house.Restored, 
 		s.begin(*result.Route, past.goal.playing, p.now())
 		p.mu.Lock()
 		p.parked = slices.DeleteFunc(p.parked, func(old *parked) bool { return old.id == s.id })
+		if old := p.find(s.id); old != nil { // It moved, and couldn't come back itself.
+			p.drop(old, errStopped)
+		}
 		p.mu.Unlock()
 		p.replace(s)
 		out.StreamID = s.id

@@ -1,6 +1,7 @@
 package house
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -28,6 +29,10 @@ type ConnectRequest struct {
 	// Keep is the receiver whose network player or input some of the zones hear already. The house then
 	// changes as little as possible, so that the music goes on.
 	Keep string
+	// Leaves lets the music of Keep leave the zones that aren't in ZoneIDs. Those in From fall silent, as with Release. If
+	// others hear it, too, Connect asks. The old zones stop last, and not at all if no new zone works. Then, Connect fails.
+	Leaves bool
+	From   []string
 	// Unasked is for music that goes on without anybody asking for that, such as after its leader left. Zones that
 	// were turned off or switched to another input by now are left alone.
 	Unasked bool
@@ -137,14 +142,21 @@ func (h *House) Connect(ctx context.Context, req ConnectRequest) (*Result, error
 	if slices.Contains(hidden, req.Input) {
 		return nil, invalid("choose another source")
 	}
-	return h.change(ctx, union(req.ZoneIDs, req.Off), req.Resolve, req.manner(), func(w *world, zones []string) planner {
+	ours := false
+	return h.change(ctx, union(req.ZoneIDs, req.Off, req.From), req.Resolve, req.manner(), func(w *world, zones []string) planner {
 		task := req.task(w, zones)
+		// A first attempt that failed can have ended this, but the music may still go on elsewhere.
+		ours = ours || w.owned[req.Keep]
+		task.ours = ours && req.Leaves
 		return func(c choices) *draft { return planConnect(w, task, c) }
 	})
 }
 
 func (req ConnectRequest) manner() manner {
 	how := manner{unasked: req.Unasked, wakes: !req.Unasked, avoid: req.Avoid, before: req.Before, over: req.Over, back: req.Return}
+	if req.Leaves {
+		how.leaves, how.from = source{req.Keep, req.Input}, without(req.From, req.ZoneIDs)
+	}
 	if (req.Fresh || req.Quiet) && req.Input != yxc.InputTuner { // Only network inputs know the mode.
 		how.quiet = req.Input // Or the old station would play for a moment.
 	}
@@ -154,12 +166,13 @@ func (req ConnectRequest) manner() manner {
 // task is about those of the request's zones that can be reached.
 func (req ConnectRequest) task(w *world, ready []string) connectTask {
 	off := without(req.Off, without(req.Off, ready))
-	zones := ready
-	if req.Keep != "" {
+	from := without(req.From, req.ZoneIDs)
+	zones := without(ready, from)
+	if req.Keep != "" && !req.Leaves {
 		zones = union(zones, w.listeners(source{req.Keep, req.Input}))
 	}
 	return connectTask{
-		zones: without(zones, off), off: off, input: req.Input, receiver: req.ReceiverID, keep: req.Keep, fresh: req.Fresh, plain: req.plain,
+		zones: without(zones, off), off: off, leaves: req.Leaves, from: from, input: req.Input, receiver: req.ReceiverID, keep: req.Keep, fresh: req.Fresh, plain: req.plain,
 	}
 }
 
@@ -276,6 +289,21 @@ func (w *world) nothingLeft(problems map[string]string) error {
 	return invalid("these zones don't work now. Check their power and network")
 }
 
+// noneWorks returns an error if all of the zones have a problem.
+func (w *world) noneWorks(zones []string, problems map[string]string) error {
+	theirs := map[string]string{}
+	for _, id := range zones {
+		if problems[id] == "" {
+			return nil
+		}
+		theirs[id] = problems[id]
+	}
+	if len(theirs) == 0 {
+		return nil
+	}
+	return w.nothingLeft(theirs)
+}
+
 // decide plans, and turns questions without an answer into errors.
 func decide(w *world, p planner, c choices) (*draft, error) {
 	d, conflict := p.decide(c, namer{w})
@@ -301,6 +329,9 @@ type manner struct {
 	before                 func(Saved)
 	over                   string
 	back                   *Return
+	// leaves is the music that leaves the zones in from, or nothing. See ConnectRequest.Leaves.
+	leaves source
+	from   []string
 }
 
 // change plans and carries out an action. If the leader fails, it plans again without it. If zones didn't get where they
@@ -323,6 +354,8 @@ func (h *House) change(ctx context.Context, zones []string, resolve string, how 
 			result.Before = a.before
 		}
 	}()
+	var needs []string // Zones that music moves to. Without any of them, it stays.
+	surveyed := false
 	var tried []string // Receivers that weren't yamusi's before, and got a route.
 	defer func() {
 		// Nobody will play anything where an earlier attempt led.
@@ -357,6 +390,14 @@ func (h *House) change(ctx context.Context, zones []string, resolve string, how 
 			}
 		}
 		maps.Copy(out, problems)
+		if how.leaves != (source{}) {
+			if !surveyed {
+				needs, surveyed = without(zones, how.from, w.listeners(how.leaves)), true
+			}
+			if err := w.noneWorks(needs, out); err != nil {
+				return total.orNil(), err
+			}
+		}
 		ready = slices.DeleteFunc(ready, func(id string) bool { return out[id] != "" || how.back != nil && slices.Contains(a.taken, id) })
 		if len(ready)+len(out) == 0 {
 			break
@@ -377,19 +418,24 @@ func (h *House) change(ctx context.Context, zones []string, resolve string, how 
 			}
 			return total.orNil(), err
 		}
+		// Zones that an answer left out can't work.
+		needs = slices.DeleteFunc(needs, func(id string) bool { return out[id] == "" && !slices.Contains(d.zones, id) })
+		if err := w.noneWorks(needs, out); err != nil {
+			return total.orNil(), err
+		}
 		if grew, err := a.claim(d.touched()); err != nil {
 			return total.orNil(), err
 		} else if grew {
 			continue
 		}
 		if how.wakes {
-			h.stayAwake(ctx, union(zones, c.add))
+			h.stayAwake(ctx, without(union(zones, c.add), how.from))
 		}
 		if a.before.Grow(h.Save(d.involved())) && how.before != nil {
 			how.before(a.before)
 		}
 		r := a.runner()
-		r.quiet = how.quiet
+		r.quiet, r.needs = how.quiet, slices.DeleteFunc(slices.Clone(needs), func(id string) bool { return out[id] != "" })
 		a.expect(d)
 		a.ours = a.ours || d.kept == "" || w.owned[d.kept]
 		if r.takenAlready(context.WithoutCancel(a.ctx), d.steps) { //nolint:contextcheck // a.ctx comes from ctx.
@@ -442,6 +488,14 @@ func (h *House) change(ctx context.Context, zones []string, resolve string, how 
 	}
 	if total.Route != nil && len(total.Route.ZoneIDs) == 0 {
 		return total.orNil(), h.snapshot().nothingLeft(out)
+	}
+	if total.Route != nil && len(needs) > 0 && !overlap(total.Route.ZoneIDs, needs) {
+		for _, id := range needs { // Somebody can have taken it.
+			out[id] = cmp.Or(out[id], "couldn't join")
+		}
+		if err := h.snapshot().noneWorks(needs, out); err != nil {
+			return total.orNil(), err
+		}
 	}
 	return total, nil
 }
