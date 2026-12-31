@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/ethanpil/yamusi/internal/house"
@@ -20,8 +21,8 @@ const (
 // tried again until it works, or until people chose something else.
 type comeback struct {
 	house.Saved
-	// since is how the zones were when they could change again. It is nil during a test.
-	since *house.Saved
+	// since is how the zones were when people could change them again. During a test, it has only zones that were offline.
+	since house.Saved
 	keep  func(house.Saved) error
 }
 
@@ -38,27 +39,35 @@ func (p *Player) Hold(links *house.Saved, keep func(house.Saved) error) {
 
 // Suspend stops yamusi's music and offers all queues for resuming. Until Continue, nothing starts anymore, and requests get
 // house.ErrTesting. A patient call waits for what goes on after a restart, instead of refusing. keep must store which links
-// come back. It is called before they end, and without zones when nothing has to come back anymore.
+// come back. It is called before they end, and without zones when nothing has to come back anymore. A Suspend that fails
+// changes nothing, so after Hold, the music still waits for Continue.
 func (p *Player) Suspend(ctx context.Context, patient bool, keep func(house.Saved) error) error {
-	if err := p.quiet(ctx, patient); err != nil {
+	held, err := p.quiet(ctx, patient)
+	if err != nil {
 		return err
 	}
-	if err := p.silence(ctx, keep); err != nil {
+	err = p.silence(ctx, keep)
+	switch {
+	case err == nil:
+	case held:
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		p.holds = true
+	default:
 		p.Continue()
-		return err
 	}
-	return nil
+	return err
 }
 
-// quiet lets nothing new begin.
-func (p *Player) quiet(ctx context.Context, patient bool) error {
+// quiet lets nothing new begin. held says that Hold did that already.
+func (p *Player) quiet(ctx context.Context, patient bool) (held bool, err error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	patience, stop := context.WithTimeout(ctx, suspendPatience)
 	defer stop()
 	for {
 		if p.suspended && !p.holds {
-			return house.ErrTesting
+			return false, house.ErrTesting
 		}
 		talks := slices.ContainsFunc(p.interruptions, func(i *interruption) bool { return !i.back })
 		recovers := slices.ContainsFunc(p.streams, func(s *stream) bool { return s.recovering })
@@ -68,16 +77,17 @@ func (p *Player) quiet(ctx context.Context, patient bool) error {
 		switch {
 		case patient && p.waitTurn(patience) == nil:
 		case ctx.Err() != nil:
-			return context.Cause(ctx)
+			return false, context.Cause(ctx)
 		case talks:
-			return invalid("an announcement is playing. Try again when it ends")
+			return false, invalid("an announcement is playing. Try again when it ends")
 		default:
-			return invalid("yamusi is still starting. Try again in a minute")
+			return false, invalid("yamusi is still starting. Try again in a minute")
 		}
 	}
+	held = p.holds
 	p.suspended, p.holds = true, false
 	p.turned() // Actions that wait for their turn give up now.
-	return nil
+	return held, nil
 }
 
 // silence waits for the actions that have begun, and then ends all streams and links.
@@ -141,9 +151,12 @@ func (p *Player) noteLinks(linked []string, keep func(house.Saved) error) error 
 	if before != nil {
 		rest := before.Saved
 		rest.Zones = slices.DeleteFunc(slices.Clone(rest.Zones), func(z house.SavedZone) bool {
-			return before.since != nil && !p.unchanged(z.ID, before.since)
+			return p.house.Changed(z.ID, &before.since) == house.ByPeople
 		})
 		next.Grow(rest)
+		next.since.Zones = slices.DeleteFunc(slices.Clone(before.since.Zones), func(z house.SavedZone) bool {
+			return p.house.Changed(z.ID, &before.since) != house.Unknown
+		})
 	}
 	p.mu.Unlock()
 	if before == nil && len(next.Zones) == 0 {
@@ -189,34 +202,81 @@ func (p *Player) stillReturns(c *comeback) bool {
 	return p.returning == c
 }
 
+// Returned is called when people can use the receivers again, although the player still waits for Continue. It notes what the
+// zones do, because links don't come back to those that people change from now on.
+func (p *Player) Returned() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.returned()
+}
+
+// returned is Returned with mu held. What it knows already stays.
+func (p *Player) returned() {
+	if c := p.returning; c != nil {
+		c.since.Grow(p.house.Save((&Moment{saved: c.Saved}).zones()))
+	}
+}
+
+// Restoring is called before a late receiver is restored, and done after that. So the player doesn't think that people did it.
+// used says that people have used the receiver, so it stays as it is, without its links.
+func (p *Player) Restoring(ctx context.Context, receiverID string) (done func(used bool)) {
+	p.mu.Lock()
+	c := p.returning
+	p.mu.Unlock()
+	if c == nil {
+		return func(bool) {}
+	}
+	linked := house.Saved{Zones: slices.DeleteFunc(slices.Clone(c.Zones), func(z house.SavedZone) bool {
+		return !strings.HasPrefix(z.ID, receiverID+".")
+	})}
+	zones := (&Moment{saved: linked}).zones()
+	p.house.LookAgain(ctx, zones)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	zones = slices.DeleteFunc(zones, func(id string) bool { return p.house.Changed(id, &c.since) == house.ByPeople })
+	return func(used bool) {
+		now := p.house.Save(zones)
+		if used { // Nothing is linked now, so this counts as a change.
+			now = linked
+		}
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		now.Grow(c.since)
+		c.since = now
+	}
+}
+
 // Continue ends Suspend and Hold. In the background, zones hear other receivers through links again, unless somebody changed
-// them.
+// them since Returned.
 func (p *Player) Continue() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.suspended, p.holds = false, false
-	c := p.returning
-	if c == nil {
-		return
+	if c := p.returning; c != nil {
+		p.returned()
+		p.goRun(func(ctx context.Context) { p.linkAgain(ctx, c) })
 	}
-	if c.since == nil {
-		c.since = new(p.house.Save((&Moment{saved: c.Saved}).zones()))
-	}
-	p.goRun(func(ctx context.Context) { p.linkAgain(ctx, c) })
 }
 
 // linkAgain leaves the links to the next Continue if another test begins, and to the next start if the program ends.
 func (p *Player) linkAgain(ctx context.Context, c *comeback) {
 	m := &Moment{saved: c.Saved}
 	a, err := p.begin(ctx, m.zones(), claim{polite: true})
-	var out *Outcome
+	out := &Outcome{}
+	var wanted []house.SavedZone
 	if err == nil {
 		defer a.end() // After forgetLinks, so that a new test comes after it.
 		if !p.stillReturns(c) {
 			return
 		}
 		p.house.LookAgain(a.ctx, m.zones()) //nolint:contextcheck // a.ctx comes from ctx.
-		out, err = p.restoreIn(a, m, c.since, "")
+		p.mu.Lock()
+		since := c.since
+		p.mu.Unlock()
+		wanted = slices.DeleteFunc(slices.Clone(c.Zones), func(z house.SavedZone) bool {
+			return p.house.Changed(z.ID, &since) == house.ByPeople
+		})
+		out, err = p.restoreIn(a, m, &since, "")
 	}
 	if ctx.Err() != nil || errors.Is(err, house.ErrTesting) {
 		return
@@ -225,13 +285,25 @@ func (p *Player) linkAgain(ctx context.Context, c *comeback) {
 	if errors.Is(err, ErrSuperseded) {
 		return // People chose something else.
 	}
-	away := func(z house.SavedZone) bool { // The house doesn't count that as a failure.
-		r, err := p.house.Receiver(z.ReceiverID)
+	away := func(receiverID string) bool { // The house doesn't count that as a failure.
+		r, err := p.house.Receiver(receiverID)
 		return err != nil || !r.Online
 	}
-	if err != nil || len(out.Failed) > 0 || slices.ContainsFunc(c.Zones, away) {
-		p.log.Warn("couldn't link zones again after a receiver test", "zones", m.zones(), "error", err)
-		p.Notify(LevelWarning, "Couldn't link "+p.house.ZoneName(m.zones()[0])+" again after the receiver test.")
+	var lost []string
+	for _, z := range wanted {
+		own, _, _ := strings.Cut(z.ID, ".")
+		if err != nil || away(own) || away(z.ReceiverID) {
+			lost = append(lost, z.ID)
+		}
+	}
+	if err == nil {
+		for _, f := range out.Failed {
+			lost = append(lost, f.ZoneID)
+		}
+	}
+	if len(lost) > 0 {
+		p.log.Warn("couldn't link zones again after a receiver test", "zones", lost, "error", err)
+		p.Notify(LevelWarning, "Couldn't link "+p.house.ZoneName(lost[0])+" again after the receiver test.")
 	}
 }
 

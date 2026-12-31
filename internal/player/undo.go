@@ -152,7 +152,7 @@ func (p *Player) restore(ctx context.Context, m *Moment, since *house.Saved) (*O
 	defer a.end()
 	a.asked.zones = nil
 	p.house.LookAgain(a.ctx, m.zones()) //nolint:contextcheck // a.ctx comes from ctx.
-	back := slices.DeleteFunc(m.zones(), func(id string) bool { return !p.unchanged(id, since) })
+	back := slices.DeleteFunc(m.zones(), func(id string) bool { return p.house.Changed(id, since) != house.Unchanged })
 	out, err := p.restoreIn(a, m, since, "")
 	if err == nil {
 		p.mu.Lock()
@@ -180,7 +180,7 @@ func (p *Player) restoreIn(a *action, m *Moment, since *house.Saved, over string
 			req.To.Zones = append(req.To.Zones, z)
 			continue
 		}
-		if since != nil && !p.unchanged(z.ID, since) {
+		if p.house.Changed(z.ID, since) != house.Unchanged {
 			continue
 		}
 		i := slices.IndexFunc(rejoins, func(r rejoin) bool { return r.stream == s })
@@ -286,15 +286,4 @@ func (m *Moment) at(receiverID string) *stream {
 		}
 	}
 	return nil
-}
-
-// unchanged reports whether a zone is as an action left it.
-func (p *Player) unchanged(zone string, since *house.Saved) bool {
-	now := p.house.Save([]string{zone})
-	i := slices.IndexFunc(since.Zones, func(z house.SavedZone) bool { return z.ID == zone })
-	if i < 0 || len(now.Zones) == 0 {
-		return i < 0
-	}
-	was, is := since.Zones[i], now.Zones[0]
-	return was.On == is.On && was.ReceiverID == is.ReceiverID && was.Source == is.Source
 }

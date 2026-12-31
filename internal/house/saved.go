@@ -203,7 +203,7 @@ func (h *House) Restore(ctx context.Context, req RestoreRequest) (*Restored, err
 	var zones []SavedZone
 	w := h.snapshot()
 	for _, z := range req.To.Zones {
-		if !h.stillOurs(z.ID, req.Since) || req.partyChanged(w, z.ID) {
+		if h.Changed(z.ID, req.Since) != Unchanged || req.partyChanged(w, z.ID) {
 			out.Skipped = append(out.Skipped, z.ID)
 			continue
 		}
@@ -422,18 +422,36 @@ func (o *Restored) note(zones []string, result *Result, err error) error {
 	return nil
 }
 
-// stillOurs reports whether a zone is as an action left it.
-func (h *House) stillOurs(id string, since *Saved) bool {
+// Change says whether people changed a zone.
+type Change int
+
+const (
+	// Unchanged also means that nothing was known about the zone, so there is nothing to compare.
+	Unchanged Change = iota
+	// ByPeople means that the zone does something else now.
+	ByPeople
+	// Unknown means that the receiver is offline now.
+	Unknown
+)
+
+// Changed compares a zone with since, which is how yamusi left it, or nil.
+func (h *House) Changed(id string, since *Saved) Change {
 	if since == nil {
-		return true
+		return Unchanged
+	}
+	i := slices.IndexFunc(since.Zones, func(z SavedZone) bool { return z.ID == id })
+	if i < 0 {
+		return Unchanged
 	}
 	now := h.Save([]string{id})
-	i := slices.IndexFunc(since.Zones, func(z SavedZone) bool { return z.ID == id })
-	if i < 0 || len(now.Zones) == 0 {
-		return i < 0 // Nothing is known about it, so nobody can have changed it.
+	if len(now.Zones) == 0 {
+		return Unknown
 	}
 	was, is := since.Zones[i], now.Zones[0]
-	return was.On == is.On && was.ReceiverID == is.ReceiverID && was.Source == is.Source && (was.Theirs || !is.Theirs)
+	if was.On == is.On && was.ReceiverID == is.ReceiverID && was.Source == is.Source && (was.Theirs || !is.Theirs) {
+		return Unchanged
+	}
+	return ByPeople
 }
 
 // restoreTuners goes back to the stations that zones heard, unless somebody chose another one since, or other zones hear

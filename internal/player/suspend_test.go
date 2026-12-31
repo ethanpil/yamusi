@@ -142,6 +142,23 @@ func TestSuspendAfterHold(t *testing.T) {
 	must(t, l.available())
 }
 
+// Restoring receivers after a restart must come before the music, also if Suspend fails.
+func TestSuspendFailsAfterHold(t *testing.T) {
+	l := newLab(t, labOptions{}, sim.RXA6A, sim.RXS602)
+	l.tuner("a.main", "b.main")
+	broken := errors.New("the disk is full")
+	l.Hold(nil, nil)
+	if err := l.Suspend(t.Context(), true, func(house.Saved) error { return broken }); !errors.Is(err, broken) {
+		t.Errorf("got %v", err)
+	}
+	if err := l.available(); !errors.Is(err, house.ErrTesting) {
+		t.Errorf("after that: %v", err)
+	}
+	l.suspend()
+	l.Continue()
+	must(t, l.available())
+}
+
 // What waits for a zone after an announcement also waits for the test, without a word.
 func TestSuspendBeforeAVolumeIsBack(t *testing.T) {
 	var log strings.Builder
@@ -261,16 +278,163 @@ func TestSuspendTellsWhenLinksDontWork(t *testing.T) {
 	must(t, err)
 	l.sims["a"].SetOffline(true)
 	loan.Return(t.Context())
-	l.eventually("yamusi sees it", func() bool {
-		r, err := l.house.Receiver(l.id("a"))
-		return err == nil && !r.Online
-	})
+	l.wantOnline("a", false)
 	l.Continue()
-	l.eventually("people hear of it", func() bool {
-		n := l.Notices()
-		return len(n) == 1 && strings.HasPrefix(n[0].Text, "Couldn't link ")
+	l.wantLost(m, "b.main")
+}
+
+func (l *lab) wantOnline(name string, online bool) {
+	l.t.Helper()
+	l.eventually("yamusi sees the network of "+name, func() bool {
+		r, err := l.house.Receiver(l.id(name))
+		return err == nil && r.Online == online
 	})
+}
+
+func (l *lab) wantLost(m *memo, zone string) {
+	l.t.Helper()
+	text := "Couldn't link " + l.house.ZoneName(l.id(zone)) + " again after the receiver test."
+	l.eventually("people hear of it", func() bool { n := l.Notices(); return len(n) == 1 && n[0].Text == text })
 	l.eventually("nothing has to come back", func() bool { return len(l.links())+len(m.zones()) == 0 })
+}
+
+// chooseByRemote turns b to another input.
+func (l *lab) chooseByRemote() {
+	l.t.Helper()
+	l.sims["b"].SetPowerByRemote("main", true)
+	l.sims["b"].SetInputByRemote("main", "hdmi1")
+	l.eventually("yamusi sees the other input", func() bool {
+		z, err := l.house.Zone(l.id("b.main"))
+		return err == nil && z.Power && z.Input == "hdmi1"
+	})
+}
+
+// The receivers are free again, but the links wait until late receivers are restored.
+func TestSuspendUnlessChangedBeforeContinue(t *testing.T) {
+	l, m := newLab(t, labOptions{}, sim.RXA6A, sim.RXS602), &memo{}
+	l.tuner("a.main", "b.main")
+	must(t, l.Suspend(t.Context(), false, m.keep))
+	l.Returned()
+	l.chooseByRemote()
+	l.Continue()
+	l.wantNoLinks(m)
+	l.wantHears("input:hdmi1", "b.main")
+}
+
+// The zone that should hear the link is away, whether that was known when the test ended or not.
+func TestSuspendTellsWhenListenersAreAway(t *testing.T) {
+	for name, early := range map[string]bool{"before": true, "after": false} {
+		t.Run(name, func(t *testing.T) {
+			l, m := newLab(t, labOptions{}, sim.RXA6A, sim.RXS602), &memo{}
+			l.tuner("a.main", "b.main")
+			must(t, l.Suspend(t.Context(), false, m.keep))
+			if !early {
+				l.Returned()
+			}
+			l.sims["b"].SetOffline(true)
+			l.wantOnline("b", false)
+			l.Continue()
+			l.wantLost(m, "b.main")
+		})
+	}
+}
+
+// Nobody misses a link that people don't want anymore. The others count.
+func TestSuspendTellsOnlyOfWantedLinks(t *testing.T) {
+	for name, fixtures := range map[string][]string{"one": {sim.RXA6A, sim.RXS602}, "two": {sim.RXA6A, sim.RXS602, sim.RXS602}} {
+		t.Run(name, func(t *testing.T) {
+			l, m := newLab(t, labOptions{}, fixtures...), &memo{}
+			l.tuner([]string{"a.main", "b.main", "c.main"}[:len(fixtures)]...)
+			must(t, l.Suspend(t.Context(), false, m.keep))
+			l.Returned()
+			l.chooseByRemote()
+			l.sims["a"].SetOffline(true)
+			l.wantOnline("a", false)
+			l.Continue()
+			if len(fixtures) > 2 {
+				l.wantLost(m, "c.main")
+			} else {
+				l.wantNoLinks(m)
+			}
+			l.wantHears("input:hdmi1", "b.main")
+		})
+	}
+}
+
+// Another test begins while a linked zone is away. Its link still comes back, unless somebody used it when it returned.
+func TestSuspendKeepsLinksOfAwayZones(t *testing.T) {
+	for name, people := range map[string]bool{"nobody": false, "people": true} {
+		t.Run(name, func(t *testing.T) {
+			l, m := newLab(t, labOptions{}, sim.RXA6A, sim.RXS602), &memo{}
+			end := l.linksWait(m)
+			l.sims["b"].SetOffline(true)
+			l.wantOnline("b", false)
+			done := make(chan error)
+			go func() { done <- l.Suspend(t.Context(), false, m.keep) }()
+			l.eventually("the links give up for now", func() bool {
+				l.mu.Lock()
+				defer l.mu.Unlock()
+				return l.suspended && len(l.actions) == 1
+			})
+			end()
+			must(t, <-done)
+			if len(l.links()) != 1 || len(m.zones()) != 1 {
+				t.Errorf("links %+v, kept %+v", l.links(), m.zones())
+			}
+			l.sims["b"].SetOffline(false)
+			l.wantOnline("b", true)
+			want := "input:tuner"
+			if people {
+				l.chooseByRemote()
+				want = "input:hdmi1"
+			}
+			l.Returned()
+			l.Continue()
+			l.wantNoLinks(m)
+			l.wantHears(want, "b.main")
+		})
+	}
+}
+
+// A late receiver is restored before the links are back. That isn't a choice of people, but what they did before is.
+func TestSuspendWhenLateReceiversAreRestored(t *testing.T) {
+	for name, test := range map[string]struct{ off, used, linked bool }{
+		"restored": {linked: true}, "off by then": {off: true}, "used": {used: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			l, m := newLab(t, labOptions{}, sim.RXA6A, sim.RXS602), &memo{}
+			l.tuner("a.main", "b.main")
+			must(t, l.Suspend(t.Context(), false, m.keep))
+			l.chooseByRemote() // This is what the test left.
+			if test.used {     // Nobody knows how it was.
+				l.sims["b"].SetOffline(true)
+				l.wantOnline("b", false)
+			}
+			l.Returned()
+			l.sims["b"].SetOffline(false)
+			l.wantOnline("b", true)
+			if test.off {
+				l.sims["b"].SetPowerByRemote("main", false)
+			}
+			done := l.Restoring(t.Context(), l.id("b"))
+			if test.linked {
+				l.sims["b"].SetInputByRemote("main", "hdmi2")
+				l.eventually("yamusi sees the old input", func() bool {
+					z, err := l.house.Zone(l.id("b.main"))
+					return err == nil && z.Input == "hdmi2"
+				})
+			}
+			done(test.used)
+			l.Continue()
+			if test.linked {
+				l.wantHears("input:tuner", "a.main", "b.main")
+			}
+			l.wantNoLinks(m)
+			if b := l.zone("b.main"); !test.linked && (b.Hears == "input:tuner" || b.On == test.off) {
+				t.Errorf("zone %+v", b)
+			}
+		})
+	}
 }
 
 // Another test begins before the links are back, but can't start. Then they still come back.
@@ -297,12 +461,7 @@ func TestSuspendBeforeLinksAreBack(t *testing.T) {
 			l, m := newLab(t, labOptions{}, sim.RXA6A, sim.RXS602), &memo{}
 			end := l.linksWait(m)
 			if people {
-				l.sims["b"].SetPowerByRemote("main", true)
-				l.sims["b"].SetInputByRemote("main", "hdmi1")
-				l.eventually("yamusi sees it", func() bool {
-					z, err := l.house.Zone(l.id("b.main"))
-					return err == nil && z.Power && z.Input == "hdmi1"
-				})
+				l.chooseByRemote()
 			}
 			done := make(chan error)
 			go func() { done <- l.Suspend(t.Context(), false, m.keep) }()

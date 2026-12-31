@@ -102,8 +102,17 @@ func (s *Service) keepLinks(links house.Saved) error {
 	})
 }
 
-// leave hands over the receivers that couldn't be restored to lookAfterLate. All late ones that answer are restored now, before
-// links come back and use them. If the program ends, the next start tries again.
+// goOn ends a test, and also the recovery after a restart, when the receivers are given back. First, the player notes what the
+// zones do, so that people can change them from now on. Then, late receivers are restored. Links come last, because yamusi
+// doesn't restore receivers that it uses.
+func (s *Service) goOn(r *run) {
+	defer s.Player.Continue()
+	s.Player.Returned()
+	s.leave(r)
+}
+
+// leave hands over the receivers that couldn't be restored to lookAfterLate. All late ones that answer are restored
+// now. If the program ends, the next start tries again.
 func (s *Service) leave(r *run) {
 	s.mu.Lock()
 	left := len(r.left)
@@ -188,12 +197,14 @@ func (s *Service) restoreLate(one late) {
 	case err != nil || !receiver.Online:
 		return
 	}
+	restored := s.Player.Restoring(s.base, one.ID)
 	lent, giveBack, err := s.House.Borrow(s.base, one.ID)
 	if err == nil {
 		s.Log.Info("restoring a receiver that was away when its test ended", "receiver", one.ID)
 		parts := check.Parts{Receivers: []check.Target{{ID: lent.ID, Host: lent.Host, Model: lent.Model}}, Hurry: s.base}
 		err = check.RestoreLate(s.base, one.Before, s.options(), parts)
 		giveBack()
+		restored(errors.Is(err, check.ErrInUse))
 	}
 	switch {
 	case err == nil:
@@ -304,8 +315,7 @@ func (s *Service) recoverLast(last *recovery) {
 	defer cancel()
 	s.awaitReceivers(ctx, last)
 	last.open()
-	defer s.Player.Continue()
-	defer s.leave(r)
+	defer s.goOn(r)
 	if len(r.left) == 0 {
 		return
 	}

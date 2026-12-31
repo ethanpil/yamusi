@@ -361,3 +361,26 @@ func TestRestoreWithoutThoseInTheWay(t *testing.T) {
 		t.Errorf("failed %+v, skipped %v", out.Failed, l.short(out.Skipped))
 	}
 }
+
+func TestChanged(t *testing.T) {
+	l := newLab(t, labOptions{}, sim.RXS602)
+	zone := l.ids("a.main")
+	l.sims["a"].SetInputByRemote(yxc.ZoneMain, yxc.InputServer)
+	l.knows(func(w *world) bool { return w.receivers[0].zones[0].input == yxc.InputServer })
+	since := l.Save(zone)
+	want := func(want Change, what string) {
+		t.Helper()
+		l.eventually(what, func() bool { return l.Changed(zone[0], &since) == want })
+	}
+	want(Unchanged, "nobody did anything")
+	l.sims["a"].PlayByOtherApp(yxc.ZoneMain, yxc.InputServer, "Theirs", time.Hour)
+	want(ByPeople, "another app plays")
+	since = l.Save(zone)
+	l.sims["a"].SetInputByRemote(yxc.ZoneMain, "hdmi1")
+	want(ByPeople, "somebody chose another input")
+	l.sims["a"].SetOffline(true)
+	want(Unknown, "the receiver is away")
+	if l.Changed(zone[0], nil) != Unchanged || l.Changed(zone[0], &Saved{}) != Unchanged {
+		t.Error("nothing was known, so nothing changed")
+	}
+}

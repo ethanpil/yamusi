@@ -1,6 +1,7 @@
 package main
 
 import (
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -622,6 +623,34 @@ func TestReceiverTestRestoresBeforeItLinks(t *testing.T) {
 	}
 }
 
+// killWhileLate ends the program in the middle of a test, after which r was late already.
+func (h *testedHome) killWhileLate(r *sim.Receiver) {
+	h.t.Helper()
+	left := h.left()
+	h.kill()
+	var saved struct {
+		At              time.Time
+		Receivers, Late []map[string]any
+		Links           json.RawMessage
+	}
+	if err := json.Unmarshal([]byte(left), &saved); err != nil {
+		h.t.Fatal(err)
+	}
+	saved.Receivers = slices.DeleteFunc(saved.Receivers, func(b map[string]any) bool {
+		if b["ID"] != r.DeviceID() {
+			return false
+		}
+		b["At"] = saved.At
+		saved.Late = append(saved.Late, b)
+		return true
+	})
+	content, err := json.Marshal(saved)
+	if err != nil || len(saved.Late) != 1 {
+		h.t.Fatalf("late %v, %v", saved.Late, err)
+	}
+	h.setLeft(string(content))
+}
+
 // The program was killed during a test, and a receiver was late already. That one is restored before the links, too.
 func TestReceiverTestRestoresLateOnesBeforeItLinks(t *testing.T) {
 	h := newTestedHome(t, 34)
@@ -631,29 +660,70 @@ func TestReceiverTestRestoresLateOnesBeforeItLinks(t *testing.T) {
 	for q := h.question(""); q != nil && !strings.Contains(q.Text, "RX-S602"); q = h.question(q.ID) {
 		h.answer(q.ID, "yes")
 	}
-	left := h.left()
-	h.kill()
-	var saved struct {
-		At              time.Time
-		Receivers, Late []map[string]any
-		Links           json.RawMessage
+	h.killWhileLate(h.b)
+	h.startAlone(t)
+	h.eventually("both hear the TV again", tv)
+	h.eventually("nothing is left", func() bool {
+		left := h.left()
+		return !strings.Contains(left, "hdmi2") && !strings.Contains(left, h.b.DeviceID())
+	})
+	if v := h.b.State().Zone("main").Volume; v != 88 {
+		t.Errorf("volume %d", v)
 	}
-	if err := json.Unmarshal([]byte(left), &saved); err != nil {
+	if s := h.state(); len(s.Notices) > 0 {
+		t.Errorf("notices %+v", s.Notices)
+	}
+}
+
+// Restoring a late receiver takes a while. A zone that somebody uses meanwhile isn't linked again.
+func TestReceiverTestLinksNothingThatChangedMeanwhile(t *testing.T) {
+	h := newTestedHome(t, 36)
+	h.watchTV()
+	h.a.SetVolumeByRemote("main", 88)
+	h.begin(`{}`)
+	h.question("")
+	h.killWhileLate(h.a)
+	if v := h.a.State().Zone("main").Volume; v == 88 {
+		t.Fatal("the test hasn't changed the volume yet")
+	}
+	h.a.ChangeQuirks(func(q *sim.Quirks) { q.Delay = 100 * time.Millisecond })
+	h.startAlone(t)
+	h.eventually("receiver a is almost restored", func() bool { return h.a.State().Zone("main").Volume == 88 })
+	h.b.SetPowerByRemote("main", true)
+	h.b.SetInputByRemote("main", "hdmi1")
+	h.eventually("nothing is left", func() bool {
+		left := h.left()
+		return !strings.Contains(left, "hdmi2") && !strings.Contains(left, h.a.DeviceID())
+	})
+	if hears := h.b.State().Zone("main").Hears; hears != "input:hdmi1" {
+		t.Errorf("receiver b plays %q", hears)
+	}
+	if s := h.state(); len(s.Notices) > 0 {
+		t.Errorf("notices %+v", s.Notices)
+	}
+}
+
+// The program was killed during a test, and then the music can't be stopped. The receivers still come before the links.
+func TestReceiverTestRestoresBeforeItLinksWithoutSuspend(t *testing.T) {
+	h := newTestedHome(t, 35)
+	tv := h.watchTV()
+	h.b.SetVolumeByRemote("main", 88)
+	h.begin(`{}`)
+	for q := h.question(""); q != nil && !strings.Contains(q.Text, "RX-S602"); q = h.question(q.ID) {
+		h.answer(q.ID, "yes")
+	}
+	h.kill()
+	db, err := sql.Open("sqlite", filepath.Join(h.cfg.DataDir, store.FileName))
+	if err != nil {
 		t.Fatal(err)
 	}
-	saved.Receivers = slices.DeleteFunc(saved.Receivers, func(r map[string]any) bool {
-		if r["ID"] != h.b.DeviceID() {
-			return false
-		}
-		r["At"] = saved.At
-		saved.Late = append(saved.Late, r)
-		return true
-	})
-	content, err := json.Marshal(saved)
-	if err != nil || len(saved.Late) != 1 {
-		t.Fatalf("late %v, %v", saved.Late, err)
+	// Nothing can be noted while receivers are left, so Suspend fails.
+	_, err = db.ExecContext(t.Context(), `CREATE TRIGGER full BEFORE UPDATE ON settings
+		WHEN new.key = 'receivertest.before' AND json_array_length(new.value, '$.Receivers') > 0
+		BEGIN SELECT RAISE(ABORT, 'the disk is full'); END`)
+	if err := errors.Join(err, db.Close()); err != nil {
+		t.Fatal(err)
 	}
-	h.setLeft(string(content))
 	h.startAlone(t)
 	h.eventually("both hear the TV again", tv)
 	h.eventually("nothing is left", func() bool {

@@ -323,8 +323,7 @@ func (s *Service) alone(ctx context.Context, r *run, f func(*house.Loan)) error 
 	if err := s.Player.Suspend(ctx, false, s.keepLinks); err != nil {
 		return err
 	}
-	defer s.Player.Continue()
-	defer s.leave(r) //nolint:contextcheck // The test is over, and this must still be done.
+	defer s.goOn(r) //nolint:contextcheck // The test is over, and this must still be done.
 	loan, err := s.House.Lend(ctx)
 	if err != nil {
 		return err

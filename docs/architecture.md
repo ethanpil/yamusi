@@ -243,8 +243,12 @@ other installations and later versions.
   program is killed, the next start restores both, for an hour at most. `New` pauses schedules and music for that, before
   they run. It waits only 5 seconds for the receivers.
 - **A receiver that is away then, or drops out during a test, is late.** `receivertest` restores it alone when it answers
-  (`house.Borrow`), and nothing else pauses. If it answers at the end of the test, this comes before the links, because
-  yamusi doesn't touch receivers that it uses. If somebody has used it since, it stays as it is, and people get a notice.
+  (`house.Borrow`), and nothing else pauses. If somebody has used it since, it stays as it is, and people get a notice.
+- **A test and the recovery after a restart end in the same order** (`receivertest.goOn`): the receivers are given back,
+  `player.Returned` notes what the zones do, late receivers that answer are restored, and links come back. Links come last,
+  because yamusi doesn't restore receivers that it uses. Until then, people can already choose something else with a remote.
+- **`house.Changed` says whether people changed a zone** since yamusi left it. A receiver that is offline is a third answer:
+  nobody knows. Its link isn't forgotten without a notice.
 - **Limits of zones count, but do not disturb doesn't.** Somebody starts a test on purpose, and the page says so.
 - **The end of the program shortens restoring to 6 seconds.** `runMusic` waits for that before it ends the house.
 - **A test and a restore of a backup exclude each other** (`receivertest.Block`, `backup.Options.Hold`).
