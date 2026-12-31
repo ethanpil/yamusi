@@ -164,3 +164,20 @@ it('does the same for several streams, and for zones that share a name', () => {
   const receiverRow = render(EntryRow, { entry: house.receiverEntries[0]!, selection });
   expect(receiverRow.container).toHaveTextContent(`${isolated(salon)} + Den`);
 });
+
+it('shows the album, time, place in the queue, and format in the bar', async () => {
+  const now = { kind: 'track' as const, title: 'One', artist: 'Ann', album: 'X', trackId: '1', duration: 222 };
+  const queue = { length: 12, index: 2, version: 1, shuffle: false, repeat: 'off' as const };
+  const show = (more: object) =>
+    house.update(household({ streams: [stream('s1', ['a.main'], { state: 'paused', position: 67, now, queue, ...more })] }));
+  show({});
+  const { container } = render(PlayerBar, { compact: false, openZones: vi.fn() });
+  const bar = () => container.querySelector('.open')?.textContent.replace(/[\u2068\u2069]/g, '').replace(/\s+/g, ' ');
+  expect(bar()).toContain('Ann · X');
+  expect(bar()).toContain('1:07 / 3:42');
+  await vi.waitFor(() => expect(bar()).toContain('3 of 12 · FLAC'));
+
+  show({ now: { kind: 'station', title: 'Night Jazz', artist: 'Late Night Quartet' }, queue: undefined });
+  await vi.waitFor(() => expect(bar()).toContain('Late Night Quartet'));
+  expect(bar()).not.toMatch(/\d:\d\d| of |FLAC/);
+});

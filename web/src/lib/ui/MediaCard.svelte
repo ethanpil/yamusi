@@ -1,11 +1,11 @@
 <script lang="ts">
   import Line from './Line.svelte';
   import { isolated } from '$lib/bidi';
-  import type { Snippet } from 'svelte';
   import Cover from './Cover.svelte';
   import { glyphs, solids } from './glyphs';
   import Icon from './Icon.svelte';
   import IconButton from './IconButton.svelte';
+  import Menu, { type MenuItem } from './Menu.svelte';
 
   interface Props {
     /** The page it leads to. Without one, the whole card plays. */
@@ -20,15 +20,15 @@
     onplay?: () => void;
     /** The selected zones hear it. */
     current?: boolean;
-    /** Buttons at the end of the text, such as a Menu. */
-    end?: Snippet;
+    /** Adds a menu at the end of the text. */
+    menu?: MenuItem[];
   }
 
-  let { href, title, detail = '', art, round, onplay, current = false, end }: Props = $props();
+  let { href, title, detail = '', art, round, onplay, current = false, menu }: Props = $props();
 </script>
 
 <!-- The height is fixed for long lists: the cover, and cardText from CardGrid. -->
-<article class={['card', { ended: end }]}>
+<article class={['card', { ended: menu }]}>
   <Cover src={art} name={title} {round} pixels={220} />
   {#if href}
     <a {href} class="title clip" dir="auto" {title}>{title}</a>
@@ -49,7 +49,7 @@
       <IconButton label={`Play ${isolated(title)}`} icon={solids.play} solid size={18} onclick={onplay} />
     </div>
   {/if}
-  {#if end}<div class="end">{@render end()}</div>{/if}
+  {#if menu}<div class="end"><Menu label={`More for ${isolated(title)}`} items={menu} /></div>{/if}
 </article>
 
 <style>

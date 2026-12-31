@@ -3,8 +3,9 @@
   import { facts } from '$lib/format';
   import { paged } from '$lib/paged.svelte';
   import Button from '$lib/ui/Button.svelte';
+  import Menu from '$lib/ui/Menu.svelte';
   import SongRow, { songHeight } from '$lib/ui/SongRow.svelte';
-  import { allSongs, shuffle } from './collections';
+  import { allSongs, itemMenu, play, shuffle } from './collections';
   import LibraryEmpty from './LibraryEmpty.svelte';
   import LibraryTabs from './LibraryTabs.svelte';
   import LongList from './LongList.svelte';
@@ -23,7 +24,10 @@
 </script>
 
 <LibraryTabs>
-  {#if list.total}<Button onclick={() => shuffle(allSongs)}>Shuffle</Button>{/if}
+  {#if list.total}
+    <Button onclick={() => shuffle(allSongs)}>Shuffle</Button>
+    <Menu label="More for all songs" items={itemMenu(allSongs, [{ label: 'Play', run: () => play(allSongs) }])} />
+  {/if}
   {#if list.total !== 0}<SortPicker sort={songSort} />{/if}
 </LibraryTabs>
 <LongList {list} letters={{ list: 'tracks', sort }} label="Songs" rowHeight={songHeight}>

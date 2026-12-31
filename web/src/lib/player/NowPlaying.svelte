@@ -3,7 +3,6 @@
   import { direction } from '$lib/bidi';
   import { actions } from '$lib/actions.svelte';
   import { api, call } from '$lib/api/client';
-  import type { Track } from '$lib/api/types';
   import { clock } from '$lib/clock.svelte';
   import { clockTime, facts, length, quality, spokenTime } from '$lib/format';
   import { house, titleOf } from '$lib/house.svelte';
@@ -29,6 +28,7 @@
   import ZoneVolume from '$lib/zones/ZoneVolume.svelte';
   import InputGrid from './InputGrid.svelte';
   import JoinButton from './JoinButton.svelte';
+  import { playingTrack } from './details.svelte';
   import { now } from './now.svelte';
   import OrderButton from './OrderButton.svelte';
   import ResumeOffer from './ResumeOffer.svelte';
@@ -60,15 +60,8 @@
   let sleepOpen = $state(false);
   let soundOpen = $state(false);
 
-  // The live state has no artist address, format, or favorite mark.
-  const trackId = $derived(stream?.now.trackId);
-  const details = resource(async (): Promise<Track | null> => {
-    if (!trackId) return null;
-    return call(
-      api.GET('/api/v1/library/tracks/{id}', { params: { path: { id: trackId } } }),
-    ).catch(() => null);
-  }, ['library', 'favorites']);
-  const track = $derived(details.data?.id === trackId ? details.data : null);
+  const details = playingTrack();
+  const track = $derived(details.current);
   /** Set while a station plays that a search found. */
   const foundId = $derived(isFound(stream?.now.stationId) ? stream.now.stationId : undefined);
   const stations = resource(

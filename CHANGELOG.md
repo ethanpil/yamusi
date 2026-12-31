@@ -8,6 +8,8 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- Menu on albums, artists, and playlists, and for all songs: shuffle, play next, add to queue, or add to playlist.
+- Album, time, place in the queue, and format in the player bar.
 - Template for Unraid (40e258d).
 
 ## [0.0.1] - 2026-12-31

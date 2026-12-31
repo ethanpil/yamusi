@@ -33,6 +33,13 @@ class Now {
     if (this.item) return detailOf(this.item);
     return facts(...player.streams.map((stream) => titleOf(stream.now)));
   });
+
+  /** The same with the album, if there is one to add. */
+  longDetail: string = $derived.by(() => {
+    const { item, detail } = this;
+    if (item?.kind !== 'track' || detail !== detailOf(item)) return detail;
+    return item.album === detail || item.album === this.title ? detail : facts(detail, item.album);
+  });
 }
 
 export const now = new Now();

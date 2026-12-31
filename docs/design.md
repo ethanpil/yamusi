@@ -86,7 +86,8 @@ announcements turn off only the zones they turned on.
 ## Playback
 
 - One queue per stream. Playing a song queues the rest of its album or playlist, as Spotify
-  does. **Play next**, **Add to queue**, drag to reorder, shuffle, repeat, and save as playlist.
+  does. **Play** replaces the queue. **Play next** and **Add to queue** keep it, and work for everything with songs:
+  albums, artists, genres, folders, playlists, and the whole library. Also drag to reorder, shuffle, repeat, and save as playlist.
 - One answer to the question about queue changes is good for more changes, until other zones hear the queue.
 - Original files are sent untouched. FFmpeg converts only what a receiver can't play.
 - The queue and position survive a restart.

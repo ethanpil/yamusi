@@ -3,6 +3,7 @@
   import { tick } from 'svelte';
   import AnnounceButton from '$lib/announce/AnnounceButton.svelte';
   import { direction } from '$lib/bidi';
+  import { clockTime, facts, quality, separator, spokenTime } from '$lib/format';
   import { house } from '$lib/house.svelte';
   import { player } from '$lib/player.svelte';
   import { selection } from '$lib/selection.svelte';
@@ -13,6 +14,7 @@
   import Line from '$lib/ui/Line.svelte';
   import VolumeControl from '$lib/zones/VolumeControl.svelte';
   import ZonesLabel from '$lib/zones/ZonesLabel.svelte';
+  import { playingTrack } from './details.svelte';
   import JoinButton from './JoinButton.svelte';
   import { now } from './now.svelte';
   import QueueButton from './QueueButton.svelte';
@@ -36,15 +38,21 @@
     none?.focus(); // The button is gone, and keyboards go on from here.
   }
   const canAnnounce = $derived(house.everywhere.zoneIds.length > 0);
-  const played = $derived(
-    stream?.now.duration && stream.now.kind !== 'station' ? (house.position(stream) / stream.now.duration) * 100 : null,
-  );
+  const details = playingTrack();
+  /** The length of what plays, or 0 if it has none. */
+  const total = $derived(stream && stream.now.kind !== 'station' && !now.starting ? (stream.now.duration ?? 0) : 0);
+  const position = $derived(stream ? house.position(stream) : 0);
+  const more = $derived.by(() => {
+    const queue = stream?.queue;
+    const place = queue && `${(queue.index + 1).toLocaleString('en-US')} of ${queue.length.toLocaleString('en-US')}`;
+    return facts(place, details.current && quality(details.current));
+  });
 </script>
 
 <div class={['bar', { compact, on: selection.ids.length }]}>
   {#if selection.ids.length}
-    {#if played !== null && !now.starting}
-      <div class="played"><div style:width={`${played}%`}></div></div>
+    {#if total}
+      <div class="played"><div style:width={`${(position / total) * 100}%`}></div></div>
     {/if}
     {#if !compact}
       <div class="target">
@@ -60,7 +68,14 @@
           {#if now.problem}
             <span class="clip" title={now.problem}><Icon d={glyphs.warning} size={14} stroke={2.2} /> {now.problem}</span>
           {:else}
-            <span class="detail"><Line text={now.detail} /></span>
+            <span class="detail"><Line text={now.longDetail} /></span>
+          {/if}
+          {#if total}
+            <span class="facts">
+              <span class="time" aria-hidden="true">{clockTime(position)} / {clockTime(total)}</span>
+              <span class="visually-hidden">, {spokenTime(total)}</span>
+              {#if more}<span class="time" aria-hidden="true">{separator}</span><Line text={more} />{/if}
+            </span>
           {/if}
         </span>
         <span class="visually-hidden">, open player</span>
@@ -194,6 +209,17 @@
     font-size: var(--size-s);
   }
 
+  .facts {
+    display: flex;
+    min-width: 0;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .time {
+    flex: none;
+    white-space: pre;
+  }
+
   .text :global(svg) {
     vertical-align: -2px;
   }
@@ -233,6 +259,12 @@
 
   .compact .art {
     width: 48px;
+  }
+
+  /* Room for three lines, so that the page above doesn't move when a station or input has only two. */
+  .compact .text {
+    justify-content: center;
+    min-height: calc(1.3 * (1rem + 2 * var(--size-s)));
   }
 
   .compact .volume {

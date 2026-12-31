@@ -2,9 +2,10 @@
   import type { Artist } from '$lib/api/types';
   import { count } from '$lib/format';
   import MediaCard from '$lib/ui/MediaCard.svelte';
-  import { play } from './collections';
+  import { cardMenu, play } from './collections';
 
   let { artist }: { artist: Artist } = $props();
+  const item = $derived({ kind: 'artist' as const, id: artist.id, title: artist.name });
 </script>
 
 <MediaCard
@@ -13,5 +14,6 @@
   detail={artist.albumCount ? count(artist.albumCount, 'album') : count(artist.trackCount, 'song')}
   art={artist.artUrl}
   round
-  onplay={() => play({ kind: 'artist', id: artist.id, title: artist.name })}
+  onplay={() => play(item)}
+  menu={cardMenu(item)}
 />

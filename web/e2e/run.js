@@ -255,6 +255,30 @@ const steps = {
     await until(async () => `${await queue()}` === `${pushed}`, 'the moved song');
   },
 
+  'plays and queues from the menu of a card': async () => {
+    await page.getByRole('link', { name: 'Library' }).click();
+    const choose = async (label) => {
+      await button(`More for ${other.title}`).click();
+      await page.getByRole('menuitem', { name: label }).click();
+    };
+    const before = await queue();
+    const added = (await request('GET', '/library/albums')).items.find(({ title }) => title === other.title).trackCount;
+    await choose('Play next');
+    await until(async () => (await queue()).length === before.length + added, 'the album after this song');
+    const between = await queue();
+    assert.equal(between[0], before[0]);
+    assert.deepEqual(between.slice(1 + added), before.slice(1));
+    await choose('Add to queue');
+    await until(async () => (await queue()).length === before.length + 2 * added, 'the album at the end');
+    assert.deepEqual((await queue()).slice(0, between.length), between);
+    assert.equal((await hears('Kitchen')).now.title, before[0]);
+    // The next steps need the queue as it was.
+    const stream = await hears('Kitchen');
+    const { items } = await request('GET', `/streams/${stream.id}/queue`);
+    const entryIds = [...items.slice(1, 1 + added), ...items.slice(between.length)].map(({ id }) => id);
+    await request('POST', `/streams/${stream.id}/queue/remove`, { zoneIds: stream.zoneIds, entryIds });
+  },
+
   'makes a playlist and puts it in order': async () => {
     await page.getByRole('link', { name: 'Library' }).click();
     await page.getByRole('link', { name: album.title }).click();

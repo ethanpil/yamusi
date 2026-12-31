@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Album } from '$lib/api/types';
   import MediaCard from '$lib/ui/MediaCard.svelte';
-  import { play } from './collections';
+  import { albumMenu, play } from './collections';
 
   interface Props {
     album: Album;
@@ -18,4 +18,5 @@
   {detail}
   art={album.artUrl}
   onplay={() => play({ kind: 'album', id: album.id, title: album.title })}
+  menu={albumMenu(album)}
 />

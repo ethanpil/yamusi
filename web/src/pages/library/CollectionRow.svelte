@@ -8,7 +8,7 @@
   import Icon from '$lib/ui/Icon.svelte';
   import IconButton from '$lib/ui/IconButton.svelte';
   import Menu from '$lib/ui/Menu.svelte';
-  import { itemMenu, play, shuffle } from './collections';
+  import { cardMenu, play } from './collections';
 
   interface Props {
     item: Playable;
@@ -19,9 +19,6 @@
   }
 
   let { item, href, detail, icon }: Props = $props();
-
-  /** Holds the item, because another one can get this row while the menu is open. */
-  const menu = (item: Playable) => itemMenu(item, [{ label: 'Shuffle', run: () => shuffle(item) }]);
 </script>
 
 <!-- As high as a song, songHeight. -->
@@ -36,7 +33,7 @@
     </span>
   </a>
   <IconButton label={`Play ${isolated(item.title)}`} icon={solids.play} solid size={18} onclick={() => play(item)} />
-  <Menu label={`More for ${isolated(item.title)}`} items={menu(item)} />
+  <Menu label={`More for ${isolated(item.title)}`} items={cardMenu(item)} />
 </div>
 
 <style>

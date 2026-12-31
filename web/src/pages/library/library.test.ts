@@ -1,11 +1,17 @@
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import { createRawSnippet } from 'svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Track } from '$lib/api/types';
+import type { Album as AlbumInfo, Artist as ArtistInfo, Track } from '$lib/api/types';
+import { house } from '$lib/house.svelte';
 import { router } from '$lib/router.svelte';
+import { selection } from '$lib/selection.svelte';
 import { fakeServer, json } from '../../test/fakes';
+import { household } from '../../test/house';
 import { commonQuality, discs } from './discs';
 import Album from './Album.svelte';
+import AlbumCard from './AlbumCard.svelte';
+import ArtistCard from './ArtistCard.svelte';
+import { albumMenu } from './collections';
 import { labels, letterAt, letterFor, letterOf } from './letters';
 import LetterRail from './LetterRail.svelte';
 import LibraryEmpty from './LibraryEmpty.svelte';
@@ -91,6 +97,39 @@ it('does not call an album gone because of the one before', async () => {
   expect(await screen.findByText('This album is gone')).toBeVisible();
   await rerender({ params: { id: '2' } });
   expect(screen.queryByText('This album is gone')).toBeNull();
+});
+
+describe('cards', () => {
+  const album = { id: '5', title: 'Paper Moons', artist: 'Ann', artistId: '7', trackCount: 9 } as AlbumInfo;
+  const artist = { id: '7', name: 'Ann', albumCount: 2, trackCount: 20 } as ArtistInfo;
+
+  it.each([
+    ['Shuffle', 'replace', { shuffle: true }],
+    ['Play next', 'next', {}],
+    ['Add to queue', 'end', {}],
+  ])('offers %s for albums and artists', async (label, mode, more) => {
+    house.update(household());
+    selection.set(['a.main']);
+    const play = vi.fn((_body: unknown) => json(200, { failed: [], late: [] }));
+    fakeServer({ 'POST /api/v1/play': play });
+    render(AlbumCard, { album });
+    render(ArtistCard, { artist });
+    for (const [name, kind, id] of [['Paper Moons', 'album', '5'], ['Ann', 'artist', '7']]) {
+      await fireEvent.click(screen.getByRole('button', { name: `More for ${name}` }));
+      await fireEvent.click(screen.getByRole('menuitem', { name: label }));
+      await vi.waitFor(() =>
+        expect(play.mock.lastCall?.[0]).toMatchObject({ zoneIds: ['a.main'], mode, item: { kind, id, ...more } }),
+      );
+    }
+  });
+
+  it('lead to the artist, but not from there', () => {
+    const labels = () => albumMenu(album).map((item) => item.label);
+    router.go('/library/albums');
+    expect(labels()).toEqual(['Shuffle', 'Play next', 'Add to queue', 'Add to playlist', 'Go to artist']);
+    router.go('/artists/7');
+    expect(labels()).not.toContain('Go to artist');
+  });
 });
 
 describe('Sort', () => {
