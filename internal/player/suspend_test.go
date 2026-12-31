@@ -773,23 +773,29 @@ func TestSuspendLeavesNewMusicAlone(t *testing.T) {
 
 // An announcement would count as somebody's choice, and the link would be lost.
 func TestSuspendLinksBeforeAnnouncements(t *testing.T) {
-	l, m := newLab(t, labOptions{songs: []float64{60, 60}}, sim.RXA6A, sim.RXS602), &memo{}
-	end := l.linksWait(m)
-	var said said
-	var running sync.WaitGroup
-	running.Go(func() { said = l.interrupt(l.interruption(60*time.Second, "b.main")) })
-	time.Sleep(100 * time.Millisecond)
-	l.mu.Lock()
-	if len(l.interruptions) > 0 {
-		t.Error("the announcement doesn't wait for the links")
-	}
-	l.mu.Unlock()
-	end()
-	running.Wait()
-	l.wantDone(said, true)
-	l.wantHears("input:tuner", "a.main", "b.main")
-	if n := l.Notices(); len(m.zones())+len(n) > 0 {
-		t.Errorf("kept %+v, notices %+v", m.zones(), n)
+	for _, zone := range []string{"b.main", "a.main"} { // The one that hears the link, and the one that sends it.
+		t.Run(zone, func(t *testing.T) {
+			l, m := newLab(t, labOptions{songs: []float64{60, 60}}, sim.RXA6A, sim.RXS602), &memo{}
+			end := l.linksWait(m)
+			var out said
+			req := l.interruption(60*time.Second, zone)
+			req.Resolve = house.ResolveAuto // Once the link is back, the sender also affects the listener.
+			var running sync.WaitGroup
+			running.Go(func() { out = l.interrupt(req) })
+			time.Sleep(100 * time.Millisecond)
+			l.mu.Lock()
+			if len(l.interruptions) > 0 {
+				t.Error("the announcement doesn't wait for the links")
+			}
+			l.mu.Unlock()
+			end()
+			running.Wait()
+			l.wantDone(out, true)
+			l.wantHears("input:tuner", "a.main", "b.main")
+			if n := l.Notices(); len(m.zones())+len(n) > 0 {
+				t.Errorf("kept %+v, notices %+v", m.zones(), n)
+			}
+		})
 	}
 }
 

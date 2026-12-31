@@ -347,7 +347,11 @@ func (p *Player) Continue() {
 	defer p.mu.Unlock()
 	p.suspended, p.holds = false, false
 	if c := p.returning; c != nil {
-		free := p.reserve(c.zones())
+		zones := c.zones()
+		for _, z := range c.Zones {
+			zones = union(zones, []string{z.ReceiverID + ".main"}) // It sends the sound.
+		}
+		free := p.reserve(zones)
 		p.goRun(func(ctx context.Context) {
 			defer free()
 			p.linkAgain(ctx, c)
