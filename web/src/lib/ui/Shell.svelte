@@ -128,7 +128,6 @@
       {#if more.length}
         <span class={['more', { current: more.some(isCurrent) }]}>
           <Menu
-            slim
             label="More pages"
             items={more.map(({ label, href }) => ({ label, run: () => router.go(href) }))}
           />
@@ -330,6 +329,10 @@
 
     nav a {
       padding: 0 5px;
+    }
+
+    .more :global(button) {
+      width: 32px;
     }
   }
 </style>
