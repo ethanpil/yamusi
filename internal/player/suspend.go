@@ -147,7 +147,7 @@ func (p *Player) noteLinks(linked []string, held bool, keep func(house.Saved) er
 	p.keeping.Lock()
 	defer p.keeping.Unlock()
 	next := &comeback{Saved: p.house.Save(linked), keep: keep}
-	next.Zones = slices.DeleteFunc(next.Zones, isOver)
+	next.Zones = slices.DeleteFunc(next.Zones, isOurs)
 	var unclear []string
 	p.mu.Lock()
 	before := p.returning
@@ -180,7 +180,7 @@ func (p *Player) noteLinks(linked []string, held bool, keep func(house.Saved) er
 
 // judge finds the links that shouldn't come back. Those that are declined belong to zones for which people chose something
 // else. Unclear ones play something, but nobody knows whether people chose it. So it stays, and people must hear of it.
-// Zones that are offline are in neither list. mu is held.
+// Zones that are offline are in neither list, unless yamusi's music has begun there since. mu is held.
 func (p *Player) judge(c *comeback) (declined, unclear []string) {
 	now := p.house.Save(c.zones())
 	for _, z := range c.Zones {
@@ -189,6 +189,8 @@ func (p *Player) judge(c *comeback) (declined, unclear []string) {
 		// A zone that is on a link before and after can change without anybody touching it, because of the other receiver.
 		linked := was.On && is.On && was.ReceiverID != receiverOf(z.ID) && is.ReceiverID != receiverOf(z.ID)
 		switch {
+		case p.hasMusic(z.ID, is):
+			declined = append(declined, z.ID)
 		case !online, known && p.house.Changed(z.ID, &c.since) != house.ByPeople:
 		case known && !linked:
 			declined = append(declined, z.ID)
@@ -199,6 +201,15 @@ func (p *Player) judge(c *comeback) (declined, unclear []string) {
 	return declined, unclear
 }
 
+// hasMusic says that a zone belongs to music of yamusi that isn't over, also if it is paused. In what the house saves, music
+// that is over looks the same. mu is held.
+func (p *Player) hasMusic(id string, is house.SavedZone) bool {
+	return slices.ContainsFunc(p.streams, func(s *stream) bool {
+		_, lost := s.lost[id]
+		return lost || slices.Contains(s.route.ZoneIDs, id) || is.On && is.Source == yxc.InputServer && is.ReceiverID == s.route.ReceiverID
+	})
+}
+
 func zoneIn(s house.Saved, id string) (house.SavedZone, bool) {
 	i := slices.IndexFunc(s.Zones, func(z house.SavedZone) bool { return z.ID == id })
 	if i < 0 {
@@ -207,10 +218,11 @@ func zoneIn(s house.Saved, id string) (house.SavedZone, bool) {
 	return s.Zones[i], true
 }
 
-func isSilent(z house.SavedZone) bool { return !z.On || z.ReceiverID == "" || z.Quiet || isOver(z) }
+func isSilent(z house.SavedZone) bool { return !z.On || z.ReceiverID == "" || z.Quiet || isOurs(z) }
 
-// isOver says that a zone is still on the server input, although yamusi's music there is over. Such a link can't come back.
-func isOver(z house.SavedZone) bool { return z.Source == yxc.InputServer && !z.Theirs }
+// isOurs says that a zone is on the server input, and no other app plays there. Without a stream, yamusi's music there is over.
+// Such a link can't come back.
+func isOurs(z house.SavedZone) bool { return z.Source == yxc.InputServer && !z.Theirs }
 
 func hears(is, wanted house.SavedZone) bool {
 	return is.On && is.ReceiverID == wanted.ReceiverID && is.Source == wanted.Source
@@ -291,10 +303,10 @@ func (p *Player) Returned() {
 	p.tellLost(changed, nil)
 }
 
-// Restoring is called before a late receiver is restored, and done after that. So the player doesn't think that people did it.
-// Without done, or if it wasn't restored, nobody knows what its zones do. used says that people have used the receiver, so
-// it stays as it is, without its links.
-func (p *Player) Restoring(ctx context.Context, receiverID string) (done func(restored, used bool)) {
+// Restoring is called before a late receiver is restored, begin right before the first change, and done after that. So the
+// player doesn't think that people did it. Without begin, nothing changes. After it, nobody knows what the zones do until done
+// says that the receiver was restored. used says that people have used it, so it stays as it is, without its links.
+func (p *Player) Restoring(ctx context.Context, receiverID string) (begin func() (done func(restored, used bool))) {
 	p.mu.Lock()
 	c := p.returning
 	var zones []string
@@ -303,23 +315,27 @@ func (p *Player) Restoring(ctx context.Context, receiverID string) (done func(re
 	}
 	p.mu.Unlock()
 	if len(zones) == 0 {
-		return func(bool, bool) {}
+		return func() func(bool, bool) { return func(bool, bool) {} }
 	}
 	p.house.LookAgain(ctx, zones)
 	p.mu.Lock()
 	declined, _ := p.judge(c)
-	c.since.Zones = slices.DeleteFunc(slices.Clone(c.since.Zones), func(z house.SavedZone) bool { return receiverOf(z.ID) == receiverID })
-	c.since.Parties = slices.DeleteFunc(slices.Clone(c.since.Parties), func(s house.SavedParty) bool { return s.ReceiverID == receiverID })
 	p.mu.Unlock()
 	p.dropLinks(c, declined)
-	return func(restored, used bool) {
-		switch {
-		case used:
-			p.dropLinks(c, zones)
-		case restored:
-			p.mu.Lock()
-			defer p.mu.Unlock()
-			c.since.Grow(p.house.Save(zones))
+	return func() func(bool, bool) {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		c.since.Zones = slices.DeleteFunc(slices.Clone(c.since.Zones), func(z house.SavedZone) bool { return receiverOf(z.ID) == receiverID })
+		c.since.Parties = slices.DeleteFunc(slices.Clone(c.since.Parties), func(s house.SavedParty) bool { return s.ReceiverID == receiverID })
+		return func(restored, used bool) {
+			switch {
+			case used:
+				p.dropLinks(c, zones)
+			case restored:
+				p.mu.Lock()
+				defer p.mu.Unlock()
+				c.since.Grow(p.house.Save(zones))
+			}
 		}
 	}
 }
@@ -348,11 +364,13 @@ func (p *Player) linkAgain(ctx context.Context, c *comeback) {
 		}
 		p.house.LookAgain(a.ctx, (&Moment{saved: back}).zones()) //nolint:contextcheck // a.ctx comes from ctx.
 		p.mu.Lock()
+		since := c.since
+		since.Zones = p.house.Save(c.zones()).Zones // Or the house skips zones that judge allows. What people do from now on counts.
 		declined, unclear := p.judge(c)
 		back = c.except(append(declined, unclear...))
 		m := &Moment{saved: back}
-		since := c.since
-		since.Zones = p.house.Save(m.zones()).Zones // Or the house skips zones that judge allows.
+		// Those that are offline now stay as they are, also if they come back in the middle.
+		since.Grow(house.Saved{Zones: slices.Concat(c.since.Zones, back.Zones)})
 		p.mu.Unlock()
 		p.dropLinks(c, append(declined, unclear...))
 		p.tellLost(unclear, nil)

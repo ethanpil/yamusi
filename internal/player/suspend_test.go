@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -422,7 +423,7 @@ func TestSuspendWhenLateReceiversAreRestored(t *testing.T) {
 			if test.off {
 				l.sims["b"].SetPowerByRemote("main", false)
 			}
-			done := l.Restoring(t.Context(), l.id("b"))
+			done := l.Restoring(t.Context(), l.id("b"))()
 			if test.linked {
 				l.sims["b"].SetInputByRemote("main", "hdmi2")
 				l.eventually("yamusi sees the old input", func() bool {
@@ -453,7 +454,7 @@ func TestSuspendWhenRestoringBreaksOff(t *testing.T) {
 			must(t, l.Suspend(t.Context(), false, m.keep))
 			l.chooseByRemote() // This is what the test left.
 			l.Returned()
-			done := l.Restoring(t.Context(), l.id("b"))
+			done := l.Restoring(t.Context(), l.id("b"))()
 			l.sims["b"].SetPowerByRemote("main", false)
 			l.sims["b"].SetOffline(true)
 			l.wantOnline("b", false)
@@ -496,7 +497,7 @@ func TestSuspendWhenALeaderIsRestored(t *testing.T) {
 			}
 			l.eventually("yamusi sees the link of the test", hears(l.id("a")))
 			l.Returned()
-			done := l.Restoring(t.Context(), l.id("a"))
+			done := l.Restoring(t.Context(), l.id("a"))()
 			must(t, leader.StopDistribution(ctx))
 			l.eventually("yamusi sees that the link is gone", hears(""))
 			done(true, false)
@@ -666,7 +667,7 @@ func TestSuspendForgetsSilentLinks(t *testing.T) {
 	l.play("one", "a.main", "b.main")
 	l.eventually("the album is over", func() bool {
 		b, _ := zoneIn(l.house.Save(l.ids("b.main")), l.id("b.main"))
-		return l.owned() == 0 && isOver(b)
+		return l.owned() == 0 && isOurs(b)
 	})
 	if n := len(l.house.LinkedZones()); n != 1 {
 		t.Fatalf("%d links are left", n)
@@ -729,4 +730,188 @@ func TestSuspendDuringAnAction(t *testing.T) {
 		t.Errorf("%d streams", n)
 	}
 	l.Continue()
+}
+
+// A late receiver can't be restored, because yamusi changes it right then. What is known about its zones stays, so what people
+// do next still counts as their choice.
+func TestSuspendWhenRestoringDoesntBegin(t *testing.T) {
+	l, m := newLab(t, labOptions{}, sim.RXA6A, sim.RXS602), &memo{}
+	l.tuner("a.main", "b.main")
+	must(t, l.Suspend(t.Context(), false, m.keep))
+	l.chooseByRemote() // This is what the test left.
+	l.Returned()
+	l.Restoring(t.Context(), l.id("b"))
+	l.sims["b"].SetPowerByRemote("main", false)
+	l.eventually("yamusi sees that b is off", func() bool { z, err := l.house.Zone(l.id("b.main")); return err == nil && !z.Power })
+	l.Continue()
+	l.wantNoLinks(m)
+	if l.zone("b.main").On {
+		t.Error("the zone is on again")
+	}
+}
+
+// Somebody starts music in one of the zones right before the links come back. The other one gets its link.
+func TestSuspendLeavesNewMusicAlone(t *testing.T) {
+	l, m := newLab(t, labOptions{songs: []float64{4000}}, sim.RXA6A, sim.RXS602, sim.RXS602), &memo{}
+	l.tuner("a.main", "b.main", "c.main")
+	must(t, l.Suspend(t.Context(), false, m.keep))
+	l.sims["b"].SetOffline(true) // So nobody knows how it was.
+	l.wantOnline("b", false)
+	l.Returned()
+	l.sims["b"].SetOffline(false)
+	l.wantOnline("b", true)
+	l.mu.Lock()
+	l.suspended = false // As Continue does, whose links can come after the next request.
+	l.mu.Unlock()
+	out := l.play("one", "b.main")
+	l.Continue()
+	l.wantHears("input:tuner", "a.main", "c.main")
+	l.wantNoLinks(m)
+	l.wantHears("one", "b.main")
+	l.wantState(out.StreamID, model.StatePlaying, "one")
+}
+
+// A zone is away when the links begin to come back. It is there again before its turn, but somebody chose another input by then.
+func TestSuspendWhenAZoneReturnsWhileLinking(t *testing.T) {
+	for name, known := range map[string]bool{"away later": true, "away all the time": false} {
+		t.Run(name, func(t *testing.T) {
+			slow := func(name string, o *sim.Options) {
+				if name == "b" {
+					o.PowerOnDelay = 2 * time.Second
+				}
+			}
+			l, m := newLab(t, labOptions{change: slow}, sim.RXA6A, sim.RXS602, sim.RXS602, sim.RXA6A), &memo{}
+			l.tuner("a.main", "b.main")
+			_, err := l.Play(t.Context(), PlayRequest{ZoneIDs: l.ids("d.main", "c.main"), Item: model.PlayItem{Kind: "input", ID: l.id("d") + ".av1"}})
+			must(t, err)
+			l.eventually("yamusi sees both links", func() bool { return len(l.house.LinkedZones()) == 2 })
+			must(t, l.Suspend(t.Context(), false, m.keep))
+			if known {
+				l.Returned()
+			}
+			l.sims["c"].SetOffline(true)
+			l.wantOnline("c", false)
+			l.Returned()
+			l.sims["b"].ForgetCalls()
+			l.Continue()
+			l.eventually("b wakes for its link", func() bool { return len(l.sims["b"].CallsTo("main/setPower")) > 0 })
+			l.sims["c"].SetPowerByRemote("main", true)
+			l.sims["c"].SetInputByRemote("main", "hdmi1")
+			l.sims["c"].SetOffline(false)
+			l.wantOnline("c", true)
+			if l.zone("b.main").Hears != "" {
+				t.Fatal("b was too fast")
+			}
+			l.wantLost(m, "c.main")
+			l.wantHears("input:tuner", "a.main", "b.main")
+			l.wantHears("input:hdmi1", "c.main")
+		})
+	}
+}
+
+// Every state that b can have when a link should come back to it, for everything that can be known about it since the test.
+func TestSuspendJudgesEveryState(t *testing.T) {
+	l := newLab(t, labOptions{songs: []float64{4000, 3}}, sim.RXA6A, sim.RXS602)
+	a, b, main := l.id("a"), l.id("b"), l.id("b.main")
+	at := func(receiverID, source string) house.SavedZone {
+		return house.SavedZone{ID: main, On: true, ReceiverID: receiverID, Source: source}
+	}
+	theirs := at(b, yxc.InputServer)
+	theirs.Theirs = true
+	type state struct {
+		name string
+		zone house.SavedZone
+	}
+	known := []state{
+		{"nothing", house.SavedZone{}},
+		{"off", house.SavedZone{ID: main}},
+		{"ended link", at("", "")},
+		{"stopped station", at(b, "net_radio")},
+		{"wanted link", at(a, yxc.InputTuner)},
+		{"other link", at(a, "av1")},
+		{"yamusi", at(b, yxc.InputServer)},
+		{"link to yamusi", at(a, yxc.InputServer)},
+		{"other app", theirs},
+		{"cable", at(b, "hdmi1")},
+	}
+	both, remote := []string{"a.main", "b.main"}, l.sims["b"]
+	turn := func(input string) func() {
+		return func() {
+			remote.SetPowerByRemote("main", true)
+			remote.SetInputByRemote("main", input)
+		}
+	}
+	input := func(name string) func() {
+		return func() {
+			_, err := l.Play(t.Context(), PlayRequest{ZoneIDs: l.ids(both...), Item: model.PlayItem{Kind: "input", ID: a + "." + name}})
+			must(t, err)
+		}
+	}
+	finish := func(zones ...string) func() {
+		return func() {
+			id := l.play("two", zones...).StreamID
+			l.eventually("the album is over", func() bool {
+				return !slices.ContainsFunc(l.streams(), func(s model.Stream) bool { return s.ID == id })
+			})
+		}
+	}
+	const always = "DDDDDDDDDD"
+	for _, c := range []struct {
+		name string
+		do   func()
+		is   string // One of known, or "" if the receiver is away.
+		// want has a letter for each of known: the link comes back (+), is declined (D), or is unclear (?).
+		want string
+	}{
+		{"off", func() { remote.SetPowerByRemote("main", false) }, "off", "++DDDDDDDD"},
+		{"ended link", turn(yxc.InputMCLink), "ended link", "+D+D++D+DD"},
+		{"stopped station", turn("net_radio"), "stopped station", "+DD+DDDDDD"},
+		{"cable", turn("hdmi1"), "cable", "?DDDDDDDD+"},
+		{"wanted link", input(yxc.InputTuner), "wanted link", "+D+D++D+DD"},
+		{"other link", input("av1"), "other link", "?D?D?+D?DD"},
+		{"link to music that is over", finish(both...), "link to yamusi", "+D+D++D+DD"},
+		{"link to music", func() { l.play("one", both...) }, "link to yamusi", always},
+		{"music", func() { l.play("one", "b.main") }, "yamusi", always},
+		{"paused music", func() { l.control("pause", "b.main") }, "yamusi", always},
+		{"music, away", func() { remote.SetOffline(true) }, "", always},
+		{"music that is over", func() {
+			remote.SetOffline(false)
+			l.wantOnline("b", true)
+			finish("b.main")()
+		}, "yamusi", "+DDDDD+D+D"},
+		{"other app", func() { remote.PlayByOtherApp("main", yxc.InputServer, "Theirs", time.Hour) }, "other app", "?DDDDDDD+D"},
+		{"away", func() { remote.SetOffline(true) }, "", "++++++++++"},
+	} {
+		c.do()
+		l.eventually(c.name, func() bool {
+			now, online := zoneIn(l.house.Save([]string{main}), main)
+			if c.is == "" {
+				return !online
+			}
+			is := known[slices.IndexFunc(known, func(k state) bool { return k.name == c.is })].zone
+			return online && now.On == is.On && now.ReceiverID == is.ReceiverID && now.Source == is.Source && now.Theirs == is.Theirs &&
+				(now.Quiet || c.is != "stopped station")
+		})
+		for i, k := range known {
+			links := &comeback{Saved: house.Saved{Zones: []house.SavedZone{at(a, yxc.InputTuner)}}}
+			if k.zone.ID != "" {
+				links.since.Zones = []house.SavedZone{k.zone}
+			}
+			l.mu.Lock()
+			declined, unclear := l.judge(links)
+			l.mu.Unlock()
+			got := "+"
+			switch {
+			case len(declined) > 0 && len(unclear) > 0:
+				got = "both"
+			case len(declined) > 0:
+				got = "D"
+			case len(unclear) > 0:
+				got = "?"
+			}
+			if want := c.want[i : i+1]; got != want {
+				t.Errorf("now %s, known %s: got %s, want %s", c.name, k.name, got, want)
+			}
+		}
+	}
 }

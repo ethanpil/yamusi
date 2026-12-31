@@ -183,3 +183,5 @@ Self-hosted MusicCast server and controller. Go server with an embedded Svelte a
   start then finishes, and nothing may play before that, or an alarm would be turned off after a minute.
 - **A receiver that was away at the end of a test is restored only if its volumes and inputs are still those of the test or from
   before**, because people may have used it since. A zone that is off by then stays off.
+- **`house.Saved` can't tell yamusi's live music from finished music.** Ask the player's streams (`hasMusic`), or a link that comes
+  back after a receiver test takes the zone away from new music.

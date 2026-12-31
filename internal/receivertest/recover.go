@@ -197,9 +197,10 @@ func (s *Service) restoreLate(one late) {
 	case err != nil || !receiver.Online:
 		return
 	}
-	restored := s.Player.Restoring(s.base, one.ID)
+	begin := s.Player.Restoring(s.base, one.ID)
 	lent, giveBack, err := s.House.Borrow(s.base, one.ID)
 	if err == nil {
+		restored := begin()
 		s.Log.Info("restoring a receiver that was away when its test ended", "receiver", one.ID)
 		parts := check.Parts{Receivers: []check.Target{{ID: lent.ID, Host: lent.Host, Model: lent.Model}}, Hurry: s.base}
 		err = check.RestoreLate(s.base, one.Before, s.options(), parts)
