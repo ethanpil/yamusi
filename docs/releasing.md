@@ -27,8 +27,8 @@ Do one of these:
   The workflow creates the tag.
 - Push a tag: `git tag v0.0.1 && git push origin v0.0.1`.
 
-After the very first release, the image is private. Open the package `yamusi` on your GitHub
-profile, then **Package settings** > **Change visibility** > **Public**. This can't be undone.
+The image is public, like the repository. If people can't download it without signing in, open the package `yamusi` on your
+GitHub profile, then **Package settings** > **Change visibility** > **Public**. This can't be undone.
 
 ## Repeat a failed release
 
