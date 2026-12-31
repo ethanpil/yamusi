@@ -89,7 +89,7 @@ func newLab(t *testing.T, o labOptions, fixtures ...string) *lab {
 		name := string(rune('a' + i))
 		options := sim.Options{
 			Fixture: fixture, Name: "Receiver " + name, DeviceID: fmt.Sprintf("00A0DE0000%[1]x%[1]x", i%6+10),
-			Addr: fmt.Sprintf("127.0.%d.%d:0", network, i+2), Speed: o.speed,
+			Addr: fmt.Sprintf("127.%d.%d.%d:0", network/256, network%256, i+2), Speed: o.speed,
 		}
 		if i >= 6 { // There are no more letters for an ID.
 			options.DeviceID = fmt.Sprintf("00A0DE0001%02x", i)

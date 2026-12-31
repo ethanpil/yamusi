@@ -147,6 +147,33 @@ func TestSleepTimerDuringALoan(t *testing.T) {
 	l.eventually("the zone is off", func() bool { return !l.zone("a.main").On })
 }
 
+// The timer was up long before the test, but waited for a song that the test ended.
+func TestSleepTimerForASongDuringALoan(t *testing.T) {
+	var ahead atomic.Int64
+	var over atomic.Bool
+	now := func() time.Time { return time.Now().Add(time.Duration(ahead.Load())) }
+	begin := time.Now()
+	l := newLab(t, labOptions{now: now, options: Options{SongEnds: func(zones []string) map[string]time.Time {
+		if over.Load() {
+			return nil
+		}
+		return map[string]time.Time{zones[0]: begin.Add(50 * time.Minute)}
+	}}}, sim.RXS602)
+	l.turnOn("a.main")
+	must(t, l.SleepAfterSong(t.Context(), l.ids("a.main"), 0))
+	l.eventually("the end of the song is known", func() bool {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		return !l.memory.SleepSongs[l.id("a.main")].Ends.IsZero()
+	})
+	ahead.Store(int64(40 * time.Minute))
+	loan := l.lend()
+	over.Store(true)
+	ahead.Store(int64(85 * time.Minute))
+	loan.Return(t.Context())
+	l.eventually("the zone is off", func() bool { return !l.zone("a.main").On })
+}
+
 func TestLendWaitsForChanges(t *testing.T) {
 	l := newLab(t, labOptions{change: func(_ string, o *sim.Options) { o.PowerOnDelay = 700 * time.Millisecond }}, sim.RXS602)
 	l.sims["a"].SetPowerByRemote("main", false)

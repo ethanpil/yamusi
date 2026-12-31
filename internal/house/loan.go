@@ -205,8 +205,16 @@ func (h *House) postponeTimers(ctx context.Context, since time.Time) {
 	now := h.now()
 	h.remember(ctx, func(m *memory) {
 		for id, at := range m.Sleep {
-			if at.Before(now) && at.After(since.Add(-sleepGrace)) {
+			if !at.Before(now) {
+				continue
+			}
+			// The test ended the song that a timer waited for, which can have been up for long.
+			if ends := m.SleepSongs[id].Ends; ends.After(at) {
+				at = ends
+			}
+			if at.After(since.Add(-sleepGrace)) {
 				m.Sleep[id] = now
+				delete(m.SleepSongs, id)
 			}
 		}
 	})

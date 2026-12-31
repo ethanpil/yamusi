@@ -138,7 +138,10 @@ func (p *Player) goHome(a *action, m *Moment, rejoins []rejoin, req house.Restor
 		p.mu.Unlock()
 		// Somebody can have moved it there since. The house can't tell, because the lead changes also when a zone leaves.
 		theirs := m.after != nil && len(without(now, m.after[r.stream.id])) > 0
-		if theirs || overlap(now, r.zones) || len(without(now, m.zones())) > 0 {
+		// Or it never moved: it only went on without some zones, and others that heard it then still do.
+		past := slices.IndexFunc(m.streams, func(was *stream) bool { return was.id == r.stream.id })
+		stayed := past >= 0 && overlap(now, m.streams[past].route.ZoneIDs)
+		if theirs || stayed || overlap(now, r.zones) || len(without(now, m.zones())) > 0 {
 			continue // It goes on by itself.
 		}
 		result, err := p.house.Connect(a.ctx, house.ConnectRequest{

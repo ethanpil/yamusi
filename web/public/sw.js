@@ -4,7 +4,8 @@
 // Change the name of the cache when one of the files changes.
 const cacheName = 'offline-1';
 const page = '/offline.html';
-const files = [page, '/offline.css', '/icon.svg', '/theme.js'];
+// The app itself asks for some of these files without the "?offline", and gets them from the server.
+const files = ['/offline.css?offline', '/icon.svg?offline', '/theme.js?offline'];
 /** Away from home, a request to an address there can hang for minutes. */
 const patienceMs = 10_000;
 
@@ -12,7 +13,7 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
       .open(cacheName)
-      .then((cache) => cache.addAll(files.map((file) => new Request(file, { cache: 'reload' }))))
+      .then((cache) => cache.addAll([page, ...files].map((file) => new Request(file, { cache: 'reload' }))))
       .then(() => self.skipWaiting()),
   );
 });
@@ -28,15 +29,19 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   const { request } = event;
-  const { pathname, origin } = new URL(request.url);
+  const { pathname, search, origin } = new URL(request.url);
   if (request.method !== 'GET' || origin !== self.location.origin) return;
+  if (files.includes(pathname + search)) event.respondWith(saved(request));
   // Downloads and pictures that open by themselves are navigations, too.
-  if (pathname.startsWith('/api/') || pathname.startsWith('/media/')) return;
-  if (request.mode === 'navigate') event.respondWith(answer(request, page));
-  else if (files.includes(pathname)) event.respondWith(answer(request, pathname));
+  else if (request.mode === 'navigate' && !/^\/(api|media)\//.test(pathname)) event.respondWith(visit(request));
 });
 
-async function answer(request, file) {
+/** The page is on the screen because the server doesn't answer, so its files must not wait for that. */
+async function saved(request) {
+  return (await caches.match(request)) ?? fetch(request);
+}
+
+async function visit(request) {
   let timer;
   const late = new Promise((_, reject) => {
     timer = setTimeout(() => reject(new Error('no answer')), patienceMs);
@@ -44,8 +49,8 @@ async function answer(request, file) {
   try {
     return await Promise.race([fetch(request), late]);
   } catch (error) {
-    const saved = await caches.match(file);
-    if (saved) return saved;
+    const instead = await caches.match(page);
+    if (instead) return instead;
     throw error;
   } finally {
     clearTimeout(timer);

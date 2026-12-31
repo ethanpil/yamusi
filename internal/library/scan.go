@@ -184,7 +184,7 @@ func (s *Service) look(ctx context.Context, folder model.MusicFolder, want folde
 			s.watch.renew(folder.Path, root)
 		}
 	}
-	known, gone, err := s.walkFolder(ctx, w, folder, want, len(unreadable) > 0)
+	known, gone, err := s.walkFolder(ctx, w, folder, want)
 	if err != nil {
 		return plan{}, err
 	}
@@ -226,8 +226,8 @@ func (s *Service) look(ctx context.Context, folder model.MusicFolder, want folde
 }
 
 // walkFolder walks what was asked for, and returns the songs that the library knows there, and the
-// track IDs of those that are gone. unreadable says that the folder had songs that can't be read.
-func (s *Service) walkFolder(ctx context.Context, w *walk, folder model.MusicFolder, want folderRequest, unreadable bool) (known map[string]store.KnownFile, gone []string, err error) {
+// track IDs of those that are gone.
+func (s *Service) walkFolder(ctx context.Context, w *walk, folder model.MusicFolder, want folderRequest) (known map[string]store.KnownFile, gone []string, err error) {
 	directories := want.starts()
 	if want.whole {
 		err = w.all(ctx)
@@ -257,7 +257,7 @@ func (s *Service) walkFolder(ctx context.Context, w *walk, folder model.MusicFol
 		if err != nil {
 			return nil, nil, err
 		}
-		if dir == "" && emptied(w, files, unreadable) {
+		if dir == "" && emptied(w, files) {
 			root, _ := s.openRoot(ctx, folder.Path) // Only to notice later that it changed.
 			return nil, nil, away(root, nil, "%s is empty. Check that the share is connected.", folder.Path)
 		}
@@ -280,8 +280,9 @@ func tidyIDs(ids []string) []string {
 
 // emptied reports whether a music folder that had songs suddenly holds nothing. That is what the
 // empty directory under a disconnected share looks like, so it must not count as deleting
-// everything.
-func emptied(w *walk, known map[string]store.KnownFile, unreadable bool) bool {
+// everything. The list of unreadable songs doesn't count, because the next scan makes it again. Otherwise, people
+// couldn't delete the last damaged songs.
+func emptied(w *walk, known map[string]store.KnownFile) bool {
 	if len(w.files) > 0 || len(w.unknown) > 0 {
 		return false
 	}
@@ -290,9 +291,6 @@ func emptied(w *walk, known map[string]store.KnownFile, unreadable bool) bool {
 		if state != read && dir != "" {
 			return false
 		}
-	}
-	if unreadable {
-		return true
 	}
 	for _, file := range known {
 		if !file.Missing {

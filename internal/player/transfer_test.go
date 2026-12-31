@@ -345,6 +345,30 @@ func TestUndoTakesNoMovedMusicAway(t *testing.T) {
 	l.wantAgreement()
 }
 
+// Undo leaves music in zones that heard it all the time, although it had to change receivers since.
+func TestUndoLeavesMusicThatStayed(t *testing.T) {
+	l := newLab(t, long(), sim.RXS602, sim.RXS602, sim.RXS602)
+	id := l.play("one", "a.main", "b.main", "c.main").StreamID
+	l.wantHears("one", "a.main", "b.main", "c.main")
+	out := l.play("two", "a.main")
+	l.wantHears("two", "a.main")
+	l.wantHears("one", "b.main", "c.main")
+	l.mu.Lock()
+	leader := l.find(id).route.LeaderZoneID
+	l.mu.Unlock()
+	left, stays := "b.main", "c.main"
+	if leader == l.id("c.main") {
+		left, stays = stays, left
+	}
+	_, err := l.Stop(t.Context(), StopRequest{ZoneIDs: l.ids(left)})
+	must(t, err)
+	l.wantHears("one", stays)
+	_, err = l.Undo(t.Context(), out.UndoID)
+	must(t, err)
+	l.wantHears("one", "a.main", stays)
+	l.wantAgreement()
+}
+
 // The music goes back completely, although it had to change receivers since.
 func TestUndoOfATransferAfterItsLeaderLeft(t *testing.T) {
 	l := newLab(t, long(), sim.RXA6A, sim.RXS602, sim.RXS602)

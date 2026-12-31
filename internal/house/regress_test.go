@@ -241,6 +241,32 @@ func TestSleepTimerWaitsForSongs(t *testing.T) {
 	})
 }
 
+// Whoever lets paused music go on is awake. But if the timer waits for the end of that song, it still does.
+func TestResumedMusicEndsLateTimers(t *testing.T) {
+	l := newLab(t, labOptions{options: Options{SongEnds: func(zones []string) map[string]time.Time {
+		ends := map[string]time.Time{}
+		for _, id := range zones {
+			ends[id] = time.Now().Add(time.Hour)
+		}
+		return ends
+	}}}, sim.RXS602, sim.RXS602)
+	l.turnOn("a.main")
+	l.turnOn("b.main")
+	l.sims["a"].Refuse("main/setPower", yxc.CodeInternalError, -1)
+	must(t, l.SleepAfterSong(t.Context(), l.ids("b.main"), 0))
+	l.remember(t.Context(), func(m *memory) { m.Sleep[l.id("a.main")] = time.Now() })
+	signal(l.sleepers)
+	l.eventually("the zone can't go off", func() bool { return len(l.sims["a"].CallsTo("main/setPower")) > 0 })
+	if l.timer("a.main") == nil {
+		t.Fatal("the timer is over already")
+	}
+	l.Resumed(l.ids("a.main", "b.main"))
+	l.eventually("the timer is over", func() bool { return l.timer("a.main") == nil })
+	if l.timer("b.main") == nil {
+		t.Error("the timer doesn't wait for the song anymore")
+	}
+}
+
 // movingFinder finds no UPnP service at first, and then one at another address.
 type movingFinder struct {
 	quietFinder

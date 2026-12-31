@@ -218,44 +218,54 @@ func TestRetryLeavesFilesAloneThatAreStillRead(t *testing.T) {
 }
 
 func TestUnreadableSongsOfAShareThatIsAway(t *testing.T) {
-	for name, empty := range map[string]bool{"nothing there": false, "an empty directory there": true} {
-		t.Run(name, func(t *testing.T) {
-			b := newBench(t)
-			b.add()
-			b.noise("Album/one.wav") // There is no other song, so only the list tells that something is missing.
-			b.scanNow()
-			aside := b.music + "-aside"
-			rename(t, b.music, aside)
-			if empty {
-				if err := os.Mkdir(b.music, 0o755); err != nil {
-					t.Fatal(err)
-				}
-			}
-			b.retryNow()
-			b.scanNow()
-			b.wantUnread("Album/one.wav: damaged")
-			if b.problem() == "" {
-				t.Error("the folder counts as available")
-			}
-			if empty {
-				if err := os.Remove(b.music); err != nil {
-					t.Fatal(err)
-				}
-			}
-			rename(t, aside, b.music)
-
-			// It drops while songs are read, which says nothing about them.
-			b.song("Album/two.wav", "Two")
-			b.readTags = func(context.Context, string) (tags.Info, error) {
-				if _, err := os.Stat(b.music); err == nil {
-					rename(t, b.music, aside)
-				}
-				return tags.Info{}, errors.New("input/output error")
-			}
-			b.scanNow()
-			b.wantUnread("Album/one.wav: damaged")
-		})
+	b := newBench(t)
+	b.add()
+	b.noise("Album/one.wav")
+	b.scanNow()
+	aside := b.music + "-aside"
+	rename(t, b.music, aside)
+	b.retryNow()
+	b.scanNow()
+	b.wantUnread("Album/one.wav: damaged")
+	if b.problem() == "" {
+		t.Error("the folder counts as available")
 	}
+	rename(t, aside, b.music)
+
+	// It drops while songs are read, which says nothing about them.
+	b.song("Album/two.wav", "Two")
+	b.readTags = func(context.Context, string) (tags.Info, error) {
+		if _, err := os.Stat(b.music); err == nil {
+			rename(t, b.music, aside)
+		}
+		return tags.Info{}, errors.New("input/output error")
+	}
+	b.scanNow()
+	b.wantUnread("Album/one.wav: damaged")
+}
+
+// A folder with nothing but damaged songs can be emptied. If it was a share that is away, they are listed again later.
+func TestLastUnreadableSongsCanBeDeleted(t *testing.T) {
+	b := newBench(t)
+	b.add()
+	b.noise("Album/one.wav")
+	b.scanNow()
+	aside := b.music + "-aside"
+	rename(t, b.music, aside)
+	if err := os.Mkdir(b.music, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	b.retryNow()
+	b.wantUnread()
+	if problem := b.problem(); problem != "" {
+		t.Errorf("the folder has a problem: %s", problem)
+	}
+	if err := os.Remove(b.music); err != nil {
+		t.Fatal(err)
+	}
+	rename(t, aside, b.music)
+	b.scanNow()
+	b.wantUnread("Album/one.wav: damaged")
 }
 
 // The retry reads only some directories, but must not take the songs in them for deleted.

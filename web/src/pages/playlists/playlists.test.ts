@@ -136,6 +136,13 @@ describe('Add to playlist', () => {
       expect(add).toHaveBeenCalledTimes(3);
     });
 
+    it('waits for the second tap of a double tap before it asks', async () => {
+      const began = performance.now();
+      const dialog = await meet(several, 9);
+      expect(performance.now() - began).toBeGreaterThan(250);
+      await fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    });
+
     it("doesn't ask after someone closed the list", async () => {
       serve(list('1', 'Evening'));
       let answer = (_: Response) => {};
@@ -147,7 +154,7 @@ describe('Add to playlist', () => {
       await fireEvent.click(await screen.findByRole('button', { name: /^Evening/ }));
       playlists.close();
       answer(json(409, several));
-      await new Promise((done) => setTimeout(done, 20));
+      await new Promise((done) => setTimeout(done, 350));
       expect(questions.current).toBeNull();
     });
   });

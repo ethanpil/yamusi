@@ -65,12 +65,15 @@ export class Playlists {
         async (choice) => {
           const repeats = (choice ?? 'ask') as 'ask' | 'add' | 'skip';
           some = repeats === 'skip';
-          const added = call(
-            api.POST('/api/v1/playlists/{id}/tracks', { params, body: { ...asking.songs, repeats } }),
-          );
-          // The second tap of a double tap must not reach a song behind the dialog.
-          await Promise.all([added, settled()]);
-          return added;
+          // The second tap of a double tap must not reach a song behind the dialog, or answer a question.
+          const calm = settled();
+          try {
+            return await call(
+              api.POST('/api/v1/playlists/{id}/tracks', { params, body: { ...asking.songs, repeats } }),
+            );
+          } finally {
+            await calm;
+          }
         },
         // Someone can have closed the dialog meanwhile.
         async (conflict) => (this.asking === asking ? questions.ask(conflict) : null),

@@ -390,6 +390,11 @@ func (h *House) StayAwake(zones []string) {
 	}
 }
 
+// Resumed is StayAwake for zones where somebody lets paused music go on. Timers that wait for the end of the song still do.
+func (h *House) Resumed(zones []string) {
+	h.goRun(func(ctx context.Context) { h.stayAwake(ctx, zones, true) })
+}
+
 // endTimers forgets timers that did their job, unless someone set new ones meanwhile.
 func (h *House) endTimers(ctx context.Context, timers map[string]time.Time, zones []string) {
 	if len(zones) == 0 {

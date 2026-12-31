@@ -241,6 +241,7 @@ func (p *Player) command(s *stream, req ControlRequest) error {
 	if s.queue == nil && req.Command != CommandPause && req.Command != CommandResume {
 		return invalid("this source can't skip or seek")
 	}
+	paused := !s.goal.playing
 	switch req.Command {
 	case CommandPause:
 		if !s.goal.playing {
@@ -287,6 +288,9 @@ func (p *Player) command(s *stream, req ControlRequest) error {
 		}
 		s.sync(now, p.speed, at, status)
 		s.restart()
+	}
+	if paused && s.goal.playing {
+		p.house.Resumed(s.route.ZoneIDs)
 	}
 	s.problem, s.failures, s.retried, s.troubled, s.over = "", 0, false, time.Time{}, false
 	s.change(errChanged)
