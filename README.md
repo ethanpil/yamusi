@@ -72,6 +72,24 @@ docker compose up -d
 
 The image is for amd64, arm64, and armv7, so it also runs on a Raspberry Pi.
 
+### Install on Unraid
+
+The template [unraid/yamusi.xml](unraid/yamusi.xml) fills in Unraid's form for you.
+
+1. In Unraid, open the terminal and download the template:
+
+   ```bash
+   curl -fsSL -o /boot/config/plugins/dockerMan/templates-user/my-yamusi.xml https://raw.githubusercontent.com/ethanpil/yamusi/HEAD/unraid/yamusi.xml
+   ```
+
+1. Go to **Docker** > **Add Container**, and select **yamusi** as the template.
+1. In **Music**, enter the path of your music share, such as `/mnt/user/Music`.
+1. Optional: Enter an admin password. You can also set one later in yamusi.
+1. Click **Apply**, and then open `http://SERVER_IP:8480`.
+
+Yamusi runs as user 99 and group 100, which own Unraid's shares. Schedules use the time zone of your Unraid server. For HTTPS
+and other settings, turn on **Advanced View**.
+
 ### Install a program
 
 1. Install [FFmpeg](https://ffmpeg.org/download.html). Yamusi needs `ffmpeg` and `ffprobe`.

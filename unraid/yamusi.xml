@@ -1,0 +1,38 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>yamusi</Name>
+  <Repository>ghcr.io/ethanpil/yamusi:latest</Repository>
+  <Registry>https://github.com/ethanpil/yamusi/pkgs/container/yamusi</Registry>
+  <!-- Finding receivers uses multicast, which bridge networks don't pass on. -->
+  <Network>host</Network>
+  <Shell>sh</Shell>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/ethanpil/yamusi/issues</Support>
+  <Project>https://github.com/ethanpil/yamusi</Project>
+  <ReadMe>https://github.com/ethanpil/yamusi#install-on-unraid</ReadMe>
+  <Overview>Yamusi is a self-hosted server and web app for Yamaha MusicCast receivers. It plays your own music library, radio, and inputs in the zones you choose, and replaces Yamaha's app for everyday use. It also has scenes, schedules, sleep timers, and spoken announcements.</Overview>
+  <Category>MediaApp:Music MediaServer:Music HomeAutomation:</Category>
+  <ExtraSearchTerms>yamaha musiccast receiver multiroom player radio</ExtraSearchTerms>
+  <License>MIT</License>
+  <Requires>One or more Yamaha MusicCast receivers on the same network, already set up with Yamaha's app.</Requires>
+  <WebUI>http://[IP]:[PORT:8480]/</WebUI>
+  <Icon>https://raw.githubusercontent.com/ethanpil/yamusi/HEAD/web/public/icon-512.png</Icon>
+  <Screenshot>https://raw.githubusercontent.com/ethanpil/yamusi/HEAD/docs/images/desktop.webp</Screenshot>
+  <!-- User 99 and group 100 own Unraid's shares. Yamusi writes only to /data, and to /tmp for links to songs with old names. -->
+  <ExtraParams>--user=99:100 --restart=unless-stopped --read-only --tmpfs=/tmp --cap-drop=ALL --security-opt=no-new-privileges:true</ExtraParams>
+  <Config Name="Music" Target="/music" Default="" Mode="ro" Description="Your music share, such as /mnt/user/Music. Yamusi never changes your files." Type="Path" Display="always" Required="true" Mask="false"/>
+  <Config Name="Data" Target="/data" Default="/mnt/user/appdata/yamusi" Mode="rw" Description="Database, caches, and recordings. Keep it on this server, not on a remote share." Type="Path" Display="always" Required="true" Mask="false"/>
+  <Config Name="Admin password" Target="YAMUSI_ADMIN_PASSWORD" Default="" Mode="" Description="Used on first start only. Change it in yamusi's settings afterward. Without a password, everyone on your network can use and change yamusi." Type="Variable" Display="always" Required="false" Mask="true"/>
+  <Config Name="Find receivers" Target="YAMUSI_DISCOVERY" Default="true|false" Mode="" Description="Search the network for receivers." Type="Variable" Display="advanced" Required="false" Mask="false"/>
+  <Config Name="Receiver addresses" Target="YAMUSI_RECEIVERS" Default="" Mode="" Description="Receivers to add at start, separated by commas, such as 192.0.2.20,192.0.2.21. Only needed if yamusi doesn't find them." Type="Variable" Display="advanced" Required="false" Mask="false"/>
+  <Config Name="Web address" Target="YAMUSI_HTTP_ADDR" Default=":8480" Mode="" Description="Port of the web app, with a colon. If you change it, also change the port in WebUI." Type="Variable" Display="advanced" Required="false" Mask="false"/>
+  <Config Name="Event port" Target="YAMUSI_EVENT_PORT" Default="41100" Mode="" Description="UDP port on which receivers report changes." Type="Variable" Display="advanced" Required="false" Mask="false"/>
+  <Config Name="Media address" Target="YAMUSI_MEDIA_URL" Default="" Mode="" Description="Address that receivers fetch music from, such as http://192.0.2.10:8480. Found automatically if empty. Set it if the server has several addresses and receivers play nothing." Type="Variable" Display="advanced" Required="false" Mask="false"/>
+  <Config Name="Certificates" Target="/certs" Default="" Mode="ro" Description="Directory with a certificate and key for HTTPS. Browsers need HTTPS to record announcements." Type="Path" Display="advanced" Required="false" Mask="false"/>
+  <Config Name="HTTPS address" Target="YAMUSI_HTTPS_ADDR" Default="" Mode="" Description="Port for HTTPS, with a colon, such as :8443. Needs the certificate and key. Plain HTTP stays on, because receivers need it." Type="Variable" Display="advanced" Required="false" Mask="false"/>
+  <Config Name="Certificate file" Target="YAMUSI_TLS_CERT" Default="" Mode="" Description="Such as /certs/cert.pem." Type="Variable" Display="advanced" Required="false" Mask="false"/>
+  <Config Name="Key file" Target="YAMUSI_TLS_KEY" Default="" Mode="" Description="Such as /certs/key.pem. User 99 or group 100 must be able to read it." Type="Variable" Display="advanced" Required="false" Mask="false"/>
+  <Config Name="Allowed host names" Target="YAMUSI_ALLOWED_HOSTS" Default="" Mode="" Description="More host names to answer to while no password is set, such as music.example.com, separated by commas." Type="Variable" Display="advanced" Required="false" Mask="false"/>
+  <Config Name="Trusted proxies" Target="YAMUSI_TRUSTED_PROXIES" Default="" Mode="" Description="IP addresses or ranges of reverse proxies that report the client's address in X-Forwarded-For, separated by commas." Type="Variable" Display="advanced" Required="false" Mask="false"/>
+  <Config Name="Log level" Target="YAMUSI_LOG_LEVEL" Default="info|debug|warn|error" Mode="" Description="Least severe messages to log." Type="Variable" Display="advanced" Required="false" Mask="false"/>
+</Container>
