@@ -109,6 +109,9 @@ type Player struct {
 	changes chan struct{}
 	saving  chan struct{}
 
+	// keeping is held while returning changes, so that the database gets the changes in the same order. It comes before mu.
+	keeping sync.Mutex
+
 	// mu guards the rest, and the fields of all streams. It is never held during requests or database work. The
 	// house's methods that only look at its live state, and Own, are fine.
 	mu      sync.Mutex
@@ -120,8 +123,8 @@ type Player struct {
 	// suspended is true during a receiver test. With holds, it is only about to begin. room is how many streams can wait to be resumed.
 	suspended, holds bool
 	room             int
-	// returning are links that don't work again yet after a receiver test.
-	returning *Suspended
+	// returning are the links that come back after a receiver test. It is nil if there are none, or when they are back.
+	returning *comeback
 	// interruptions are announcements that aren't over, and their traces that aren't gone.
 	interruptions []*interruption
 	// reserved are zones where something begins that new announcements must wait for.

@@ -105,8 +105,8 @@ func (h *House) stopped(listener *receiver, s source) bool {
 	return play != nil && (play.Input != s.input || slices.Contains([]string{yxc.PlaybackStop, yxc.PlaybackPause}, play.Playback))
 }
 
-// grow adds the zones and tuners that s doesn't have yet. It reports whether there were any zones.
-func (s *Saved) grow(more Saved) bool {
+// Grow adds the zones and tuners that s doesn't have yet. It reports whether there were any zones.
+func (s *Saved) Grow(more Saved) bool {
 	known := len(s.Zones)
 	for _, z := range more.Zones {
 		if !slices.ContainsFunc(s.Zones, func(old SavedZone) bool { return old.ID == z.ID }) {

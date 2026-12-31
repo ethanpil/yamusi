@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -14,14 +15,22 @@ import (
 	"github.com/ethanpil/yamusi/internal/store"
 )
 
-func (l *lab) suspend() *Suspended {
+func (l *lab) suspend() {
 	l.t.Helper()
-	was, err := l.Suspend(l.t.Context(), false, nil)
-	must(l.t, err)
+	must(l.t, l.Suspend(l.t.Context(), false, nil))
 	if n := l.owned(); n > 0 {
 		l.t.Errorf("%d streams still play", n)
 	}
-	return was
+}
+
+// links are those that come back.
+func (l *lab) links() []house.SavedZone {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.returning == nil {
+		return nil
+	}
+	return l.returning.Zones
 }
 
 // Queues can be resumed where they were, whether they played or not.
@@ -36,11 +45,11 @@ func TestSuspend(t *testing.T) {
 	at := time.Minute
 	l.eventually("the song goes on", func() bool { return l.sims["a"].State().Player.Position > at })
 
-	was := l.suspend()
+	l.suspend()
 	l.wantHears("", "a.main", "b.main", "c.main")
 	// Zone b goes off, because yamusi woke it for the link.
-	if !l.zone("a.main").On || !l.zone("c.main").On || l.zone("b.main").On || len(was.Linked.Zones) > 0 {
-		t.Errorf("zones %+v and %+v, linked %+v", l.zone("a.main"), l.zone("c.main"), was.Linked)
+	if !l.zone("a.main").On || !l.zone("c.main").On || l.zone("b.main").On || len(l.links()) > 0 {
+		t.Errorf("zones %+v and %+v, linked %+v", l.zone("a.main"), l.zone("c.main"), l.links())
 	}
 	waiting := l.resumables()
 	if len(waiting) != 2 || waiting[0].Reason != stoppedByTest {
@@ -59,14 +68,14 @@ func TestSuspend(t *testing.T) {
 			return err
 		},
 		"interrupt": func() error { _, err := l.Interrupt(ctx, l.interruption(time.Second, "a.main")); return err },
-		"suspend":   func() error { _, err := l.Suspend(ctx, true, nil); return err },
+		"suspend":   func() error { return l.Suspend(ctx, true, nil) },
 	} {
 		if err := command(); !errors.Is(err, house.ErrTesting) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
 
-	l.Continue(was)
+	l.Continue()
 	l.wantHears("", "a.main", "b.main", "c.main") // Nothing starts by itself.
 	for _, r := range l.resumables() {
 		if r.Now.Title == "two" {
@@ -96,14 +105,16 @@ func TestSuspendManyStreams(t *testing.T) {
 	for name := range l.sims {
 		l.play("one", name+".main")
 	}
-	l.Continue(l.suspend())
+	l.suspend()
+	l.Continue()
 	if n := len(l.resumables()); n != len(fixtures) {
 		t.Errorf("%d can be resumed, want %d", n, len(fixtures))
 	}
 
 	// Later, there are only as many as ever, also after a restart.
 	l.play("one", "a.main", "b.main")
-	l.Continue(l.suspend())
+	l.suspend()
+	l.Continue()
 	if n := len(l.resumables()); n != maxParked {
 		t.Errorf("%d can be resumed, want %d", n, maxParked)
 	}
@@ -116,18 +127,18 @@ func TestSuspendManyStreams(t *testing.T) {
 // The start of the program can hold the music before it finishes a test.
 func TestSuspendAfterHold(t *testing.T) {
 	l := newLab(t, labOptions{songs: []float64{4000}}, sim.RXA6A)
-	l.Hold()
+	l.Hold(nil, nil)
 	if _, err := l.Play(t.Context(), PlayRequest{ZoneIDs: l.ids("a.main"), Item: l.album("one")}); !errors.Is(err, house.ErrTesting) {
 		t.Errorf("held: %v", err)
 	}
-	was := l.suspend()
-	if _, err := l.Suspend(t.Context(), true, nil); !errors.Is(err, house.ErrTesting) {
+	l.suspend()
+	if err := l.Suspend(t.Context(), true, nil); !errors.Is(err, house.ErrTesting) {
 		t.Errorf("a second one: %v", err)
 	}
-	l.Continue(was)
+	l.Continue()
 	l.play("one", "a.main")
-	l.Hold()
-	l.Continue(nil)
+	l.Hold(nil, nil)
+	l.Continue()
 	must(t, l.available())
 }
 
@@ -140,7 +151,7 @@ func TestSuspendBeforeAVolumeIsBack(t *testing.T) {
 	l.eventually("the zone is on", func() bool { z, _ := l.house.Zone(l.id("a.main")); return z.Power })
 	since := l.house.Save(l.ids("a.main"))
 	since.Zones[0].Volume = new(*since.Zones[0].Volume + 10)
-	left := l.suspend()
+	l.suspend()
 	loan, err := l.house.Lend(t.Context())
 	must(t, err)
 	alone := &Player{house: l.house, log: slog.New(slog.NewTextHandler(&log, &slog.HandlerOptions{Level: slog.LevelWarn}))}
@@ -148,25 +159,76 @@ func TestSuspendBeforeAVolumeIsBack(t *testing.T) {
 		t.Errorf("zones that wait: %v", zones)
 	}
 	loan.Return(t.Context())
-	l.Continue(left)
+	l.Continue()
 	if log.Len() > 0 {
 		t.Errorf("log:\n%s", log.String())
 	}
 }
 
+// memo is what the database would have.
+type memo struct {
+	mu    sync.Mutex
+	links house.Saved
+}
+
+func (m *memo) keep(links house.Saved) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.links = links
+	return nil
+}
+
+func (m *memo) zones() []house.SavedZone {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.links.Zones
+}
+
+// tuner plays the tuner of a in all zones.
+func (l *lab) tuner(zones ...string) {
+	l.t.Helper()
+	_, err := l.Play(l.t.Context(), PlayRequest{ZoneIDs: l.ids(zones...), Item: model.PlayItem{Kind: "input", ID: l.id("a") + ".tuner"}})
+	must(l.t, err)
+	l.wantHears("input:tuner", zones...)
+	l.eventually("yamusi sees the links", func() bool { return len(l.house.LinkedZones()) == len(zones)-1 })
+}
+
+// linksWait lets the links to b wait after a test, because another action has the receiver until end.
+func (l *lab) linksWait(m *memo) (end func()) {
+	l.t.Helper()
+	l.tuner("a.main", "b.main")
+	must(l.t, l.Suspend(l.t.Context(), false, m.keep))
+	a, err := l.begin(l.t.Context(), l.ids("b.main"), claim{polite: true, test: true})
+	must(l.t, err)
+	l.Continue()
+	l.eventually("the links wait", func() bool {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		return len(l.actions) == 2
+	})
+	if len(m.zones()) != 1 {
+		l.t.Errorf("kept %+v", m.zones())
+	}
+	return a.end
+}
+
+func (l *lab) wantNoLinks(m *memo) {
+	l.t.Helper()
+	l.eventually("nothing has to come back", func() bool { return len(l.links())+len(m.zones()) == 0 })
+	if n := l.Notices(); len(n) > 0 {
+		l.t.Errorf("notices %+v", n)
+	}
+}
+
 // A tuner that another receiver plays through a link comes back by itself.
 func TestSuspendLinksAgain(t *testing.T) {
-	l := newLab(t, labOptions{}, sim.RXA6A, sim.RXS602)
-	_, err := l.Play(t.Context(), PlayRequest{ZoneIDs: l.ids("a.main", "b.main"), Item: model.PlayItem{Kind: "input", ID: l.id("a") + ".tuner"}})
-	must(t, err)
-	l.wantHears("input:tuner", "a.main", "b.main")
-	l.eventually("yamusi sees the link", func() bool { return len(l.house.LinkedZones()) == 1 })
+	l, m := newLab(t, labOptions{}, sim.RXA6A, sim.RXS602), &memo{}
+	l.tuner("a.main", "b.main")
 	kept := false
-	was, err := l.Suspend(t.Context(), false, func(s *Suspended) error {
-		kept = l.sims["a"].State().Link.Group != "" && len(s.Linked.Zones) == 1
-		return nil
-	})
-	must(t, err)
+	must(t, l.Suspend(t.Context(), false, func(links house.Saved) error {
+		kept = kept || l.sims["a"].State().Link.Group != "" && len(links.Zones) == 1
+		return m.keep(links)
+	}))
 	if !kept {
 		t.Error("the link wasn't kept before it ended")
 	}
@@ -174,41 +236,145 @@ func TestSuspendLinksAgain(t *testing.T) {
 	loan, err := l.house.Lend(t.Context())
 	must(t, err)
 	loan.Return(t.Context())
-	done := make(chan struct{})
-	was.Done = func() { close(done) }
-	l.Continue(was)
+	l.Continue()
 	l.wantHears("input:tuner", "a.main", "b.main")
-	<-done
+	l.wantNoLinks(m)
+}
 
-	// Another test can begin before the link is back.
-	first := l.suspend()
-	l.mu.Lock()
-	l.returning = first
-	l.mu.Unlock()
-	l.Continue(nil)
-	second := l.suspend()
-	if len(second.Linked.Zones) != 1 {
-		t.Errorf("links %+v", second.Linked)
-	}
-	l.Continue(second)
-	l.wantHears("input:tuner", "a.main", "b.main")
-	l.eventually("it is over", func() bool {
-		l.mu.Lock()
-		defer l.mu.Unlock()
-		return l.returning == nil && len(l.actions) == 0
-	})
+// Before the links are back, somebody turns to something else with a remote control.
+func TestSuspendLinksAgainUnlessChanged(t *testing.T) {
+	l, m := newLab(t, labOptions{}, sim.RXA6A, sim.RXS602), &memo{}
+	end := l.linksWait(m)
+	l.sims["b"].SetPowerByRemote("main", true)
+	l.sims["b"].SetInputByRemote("main", "hdmi1")
+	end()
+	l.wantNoLinks(m)
+	l.wantHears("input:hdmi1", "b.main")
+}
 
-	// Unless somebody chose something else meanwhile.
-	was = l.suspend()
-	loan, err = l.house.Lend(t.Context())
+// The receiver with the tuner is away after the test. People hear of it, because nobody tries again.
+func TestSuspendTellsWhenLinksDontWork(t *testing.T) {
+	l, m := newLab(t, labOptions{}, sim.RXA6A, sim.RXS602), &memo{}
+	l.tuner("a.main", "b.main")
+	must(t, l.Suspend(t.Context(), false, m.keep))
+	loan, err := l.house.Lend(t.Context())
 	must(t, err)
-	l.sims["b"].SetPowerByRemote("main", false)
+	l.sims["a"].SetOffline(true)
 	loan.Return(t.Context())
-	l.Continue(was)
-	time.Sleep(300 * time.Millisecond)
-	if l.zone("b.main").On && l.zone("b.main").Hears == "" {
-		t.Errorf("zone %+v", l.zone("b.main"))
+	l.eventually("yamusi sees it", func() bool {
+		r, err := l.house.Receiver(l.id("a"))
+		return err == nil && !r.Online
+	})
+	l.Continue()
+	l.eventually("people hear of it", func() bool {
+		n := l.Notices()
+		return len(n) == 1 && strings.HasPrefix(n[0].Text, "Couldn't link ")
+	})
+	l.eventually("nothing has to come back", func() bool { return len(l.links())+len(m.zones()) == 0 })
+}
+
+// Another test begins before the links are back, but can't start. Then they still come back.
+func TestSuspendFailsBeforeLinksAreBack(t *testing.T) {
+	l, m := newLab(t, labOptions{}, sim.RXA6A, sim.RXS602), &memo{}
+	end := l.linksWait(m)
+	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	defer cancel()
+	if err := l.Suspend(ctx, false, m.keep); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("got %v", err)
 	}
+	if len(l.links()) != 1 || len(m.zones()) != 1 {
+		t.Errorf("links %+v, kept %+v", l.links(), m.zones())
+	}
+	end()
+	l.wantHears("input:tuner", "a.main", "b.main")
+	l.wantNoLinks(m)
+}
+
+// Another test begins before the links are back. It keeps them, but not those of zones that people changed since.
+func TestSuspendBeforeLinksAreBack(t *testing.T) {
+	for name, people := range map[string]bool{"nobody": false, "people": true} {
+		t.Run(name, func(t *testing.T) {
+			l, m := newLab(t, labOptions{}, sim.RXA6A, sim.RXS602), &memo{}
+			end := l.linksWait(m)
+			if people {
+				l.sims["b"].SetPowerByRemote("main", true)
+				l.sims["b"].SetInputByRemote("main", "hdmi1")
+				l.eventually("yamusi sees it", func() bool {
+					z, err := l.house.Zone(l.id("b.main"))
+					return err == nil && z.Power && z.Input == "hdmi1"
+				})
+			}
+			done := make(chan error)
+			go func() { done <- l.Suspend(t.Context(), false, m.keep) }()
+			l.eventually("the links give up for now", func() bool {
+				l.mu.Lock()
+				defer l.mu.Unlock()
+				return l.suspended && len(l.actions) == 1
+			})
+			end()
+			must(t, <-done)
+			if people {
+				l.wantNoLinks(m)
+				l.Continue()
+				l.wantHears("input:hdmi1", "b.main")
+				return
+			}
+			if len(l.links()) != 1 || len(m.zones()) != 1 {
+				t.Errorf("links %+v, kept %+v", l.links(), m.zones())
+			}
+			l.Continue()
+			l.wantHears("input:tuner", "a.main", "b.main")
+			l.wantNoLinks(m)
+		})
+	}
+}
+
+// People choose something else before the links are back. Then nobody wants those anymore, also after a restart.
+func TestSuspendWhenPeopleDontWantLinks(t *testing.T) {
+	l, m := newLab(t, labOptions{songs: []float64{4000}}, sim.RXA6A, sim.RXS602), &memo{}
+	end := l.linksWait(m)
+	played := make(chan error, 1)
+	go func() {
+		_, err := l.Play(t.Context(), PlayRequest{ZoneIDs: l.ids("b.main"), Item: l.album("one")})
+		played <- err
+	}()
+	l.wantNoLinks(m)
+	end()
+	must(t, <-played)
+	l.wantHears("one", "b.main")
+}
+
+// The same, while the links are being made.
+func TestSuspendWhenPeopleInterruptLinks(t *testing.T) {
+	slow := func(_ string, o *sim.Options) { o.PowerOnDelay = 500 * time.Millisecond }
+	l, m := newLab(t, labOptions{songs: []float64{4000}, change: slow}, sim.RXA6A, sim.RXS602), &memo{}
+	l.tuner("a.main", "b.main")
+	must(t, l.Suspend(t.Context(), false, m.keep))
+	l.eventually("b is off", func() bool { return !l.zone("b.main").On })
+	l.sims["b"].ForgetCalls()
+	l.Continue()
+	l.eventually("b wakes for the link", func() bool { return len(l.sims["b"].CallsTo("main/setPower")) > 0 })
+	l.play("one", "b.main")
+	l.wantHears("one", "b.main")
+	l.wantNoLinks(m)
+}
+
+// The program ended during a test, which had ended only some of the links.
+func TestSuspendKeepsLinksFromBeforeAStart(t *testing.T) {
+	l, m := newLab(t, labOptions{}, sim.RXA6A, sim.RXS602, sim.RXS602), &memo{}
+	l.tuner("a.main", "b.main", "c.main")
+	before := l.house.Save(l.ids("c.main"))
+	_, err := l.house.Release(t.Context(), house.ReleaseRequest{ZoneIDs: l.ids("c.main"), Off: true})
+	must(t, err)
+	l.eventually("only b is linked", func() bool { return len(l.house.LinkedZones()) == 1 })
+	l.Hold(&before, m.keep)
+	must(t, l.Suspend(t.Context(), true, m.keep))
+	if len(l.links()) != 2 || len(m.zones()) != 2 {
+		t.Errorf("links %+v, kept %+v", l.links(), m.zones())
+	}
+	l.Continue()
+	l.wantHears("input:tuner", "a.main", "b.main", "c.main")
+	l.wantNoLinks(m)
 }
 
 func TestSuspendRefuses(t *testing.T) {
@@ -216,13 +382,13 @@ func TestSuspendRefuses(t *testing.T) {
 	l.play("one", "a.main")
 	s := l.interrupt(l.interruption(4000*time.Second, "a.main"))
 	l.wantHears("two", "a.main")
-	_, err := l.Suspend(t.Context(), false, nil)
+	err := l.Suspend(t.Context(), false, nil)
 	if !errors.Is(err, store.ErrInvalid) || !strings.Contains(err.Error(), "an announcement is playing") {
 		t.Errorf("during an announcement: %v", err)
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
 	defer cancel()
-	if _, err := l.Suspend(ctx, true, nil); !errors.Is(err, context.DeadlineExceeded) {
+	if err := l.Suspend(ctx, true, nil); !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("a patient one: %v", err)
 	}
 	must(t, l.available())
@@ -249,8 +415,7 @@ func TestSuspendDuringAnAction(t *testing.T) {
 		defer l.mu.Unlock()
 		return len(l.interruptions) > 0 || len(l.actions) > 0
 	})
-	was, err := l.Suspend(t.Context(), true, nil)
-	must(t, err)
+	must(t, l.Suspend(t.Context(), true, nil))
 	if err := <-first; err != nil && !errors.Is(err, house.ErrTesting) {
 		t.Errorf("the first: %v", err)
 	}
@@ -260,5 +425,5 @@ func TestSuspendDuringAnAction(t *testing.T) {
 	if n := l.owned(); n > 0 {
 		t.Errorf("%d streams", n)
 	}
-	l.Continue(was)
+	l.Continue()
 }

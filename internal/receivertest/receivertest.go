@@ -233,7 +233,8 @@ func named(receivers []model.Receiver) []model.TestReceiver {
 
 // begin is called with mu held.
 func (s *Service) begin(receivers []model.TestReceiver, state string) (*run, context.Context) {
-	started := time.Now().Truncate(time.Second)
+	now := time.Now()
+	started := now.Truncate(time.Second)
 	r := &run{answers: make(chan string, 1), names: map[string]string{}}
 	for _, one := range receivers {
 		r.names[one.ID] = one.Name
@@ -241,7 +242,7 @@ func (s *Service) begin(receivers []model.TestReceiver, state string) (*run, con
 	ctx, stop := context.WithCancelCause(s.base)
 	r.stop = stop
 	s.holder, s.run = aTest, r
-	s.now = model.ReceiverTest{ID: "t" + strconv.FormatInt(started.UnixNano()/int64(time.Second), 36), State: state, StartedAt: &started, Receivers: receivers}
+	s.now = model.ReceiverTest{ID: "t" + strconv.FormatInt(now.UnixNano(), 36), State: state, StartedAt: &started, Receivers: receivers}
 	return r, ctx
 }
 
@@ -294,7 +295,7 @@ func (s *Service) work(ctx context.Context, r *run) {
 		}
 	}()
 	var tested error
-	err = s.alone(ctx, func(loan *house.Loan) {
+	err = s.alone(ctx, r, func(loan *house.Loan) {
 		targets := s.lent(loan)
 		ctx, cancel := context.WithTimeoutCause(ctx, limit+time.Duration(len(targets))*limitEach, errTooLong)
 		defer cancel()
@@ -313,17 +314,17 @@ func (s *Service) work(ctx context.Context, r *run) {
 }
 
 // alone calls f while nothing else uses the receivers.
-func (s *Service) alone(ctx context.Context, f func(*house.Loan)) error {
+func (s *Service) alone(ctx context.Context, r *run, f func(*house.Loan)) error {
 	resume, err := s.Schedules.Pause(ctx)
 	if err != nil {
 		return err
 	}
 	defer resume()
-	music, err := s.Player.Suspend(ctx, false, s.keepLinks)
-	if err != nil {
+	if err := s.Player.Suspend(ctx, false, s.keepLinks); err != nil {
 		return err
 	}
-	defer s.Player.Continue(music)
+	defer s.Player.Continue()
+	defer s.leave(r) //nolint:contextcheck // The test is over, and this must still be done.
 	loan, err := s.House.Lend(ctx)
 	if err != nil {
 		return err
@@ -414,7 +415,6 @@ func (s *Service) ask(ctx context.Context, r *run, text string) (check.Answer, e
 
 // finish notes how the test ended. Only now, others can start one.
 func (s *Service) finish(ctx context.Context, r *run, report *check.Report, err error) {
-	s.leave(r) //nolint:contextcheck // The test is over, and this must still be saved.
 	outcome, problem := model.TestPassed, ""
 	switch {
 	case errors.Is(err, errTooLong):

@@ -114,7 +114,7 @@ type ZoneBefore struct {
 	Input  string
 	Volume *int
 	Mute   *bool
-	// Tested is the volume during the tests. Another one means that somebody changed it since.
+	// Tested is the volume during the tests, except for single steps. Another one means that somebody changed it since.
 	Tested *int
 }
 
@@ -238,7 +238,7 @@ func RestoreLate(ctx context.Context, before Before, options Options, parts Part
 		if now.IsOn() && !(d.testInput(now.Input) || now.Input == was.Input || was.Input == "") {
 			return ErrInUse
 		}
-		if v := now.Volume; v != nil && !samePointer(v, was.Volume) && !samePointer(v, was.Tested) {
+		if v := now.Volume; v != nil && !isNear(*v, was.Volume) && !isNear(*v, was.Tested) {
 			return ErrInUse
 		}
 		if !now.IsOn() {
@@ -260,6 +260,11 @@ func RestoreLate(ctx context.Context, before Before, options Options, parts Part
 		return errors.New(c.report.results[0].detail)
 	}
 	return nil
+}
+
+// isNear also accepts one step more or less, because testEvents and testPartyVolume change the volume that much.
+func isNear(volume int, was *int) bool {
+	return was != nil && volume >= *was-1 && volume <= *was+1
 }
 
 // testInput reports whether the tests select an input.

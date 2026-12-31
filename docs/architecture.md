@@ -237,11 +237,14 @@ other installations and later versions.
 - **`house.Lend` is the gate.** It waits for what has begun. Then, each request to a receiver fails with `ErrTesting`, which is
   status 423 in the API, and the state stays as it was. `Return` reads all receivers before the gate opens.
 - **Queues become `model.Resumable`.** Nothing starts again by itself, except links to inputs such as TV.
+- **Only the player knows which links still have to come back** (`Player.returning`). It tells `receivertest` each change, for the
+  database. If another test begins first, that one brings them back. If people choose something else, nobody does.
 - **Before the test changes a receiver, `receivertest.before` in the settings has its state**, and the links that come back. If the
   program is killed, the next start restores both, for an hour at most. `New` pauses schedules and music for that, before
   they run. It waits only 5 seconds for the receivers.
 - **A receiver that is away then, or drops out during a test, is late.** `receivertest` restores it alone when it answers
-  (`house.Borrow`), and nothing else pauses. If somebody has used it since, it stays as it is, and people get a notice.
+  (`house.Borrow`), and nothing else pauses. If it answers at the end of the test, this comes before the links, because
+  yamusi doesn't touch receivers that it uses. If somebody has used it since, it stays as it is, and people get a notice.
 - **Limits of zones count, but do not disturb doesn't.** Somebody starts a test on purpose, and the page says so.
 - **The end of the program shortens restoring to 6 seconds.** `runMusic` waits for that before it ends the house.
 - **A test and a restore of a backup exclude each other** (`receivertest.Block`, `backup.Options.Hold`).

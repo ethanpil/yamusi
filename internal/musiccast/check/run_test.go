@@ -288,6 +288,16 @@ func TestRestoreLate(t *testing.T) {
 	}
 	same()
 
+	// Two tests change the volume by a step, also in zones that kept their own.
+	for _, volume := range []int{*saved.Zones[yxc.ZoneMain].Tested - 1, *saved.Zones[yxc.ZoneMain].Tested + 1, 91} {
+		leave()
+		a6a.SetVolumeByRemote(yxc.ZoneMain, volume)
+		if err := late(); err != nil {
+			t.Errorf("volume %d: %v", volume, err)
+		}
+		same()
+	}
+
 	// Somebody listens to something else, or changed the volume.
 	leave()
 	a6a.SetInputByRemote(yxc.ZoneMain, "hdmi3")

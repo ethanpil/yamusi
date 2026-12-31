@@ -199,6 +199,20 @@ describe('the page', () => {
     expect(await screen.findByRole('button', { name: 'Start test' })).toBeVisible();
   });
 
+  it('shows a test that fails at once, such as during an announcement', async () => {
+    now = done;
+    render(ReceiverTest);
+    await userEvent.click(await screen.findByRole('button', { name: 'Test again' }));
+    const problem = 'An announcement is playing. Try again when it ends.';
+    post.mockImplementationOnce(() => {
+      now = { ...idle, id: 't2', state: 'done', outcome: 'failed', problem };
+      return json(200, running);
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Start test' }));
+    expect(await screen.findByText(problem)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Start test' })).toBeNull();
+  });
+
   it('copies the report without the clipboard, which needs HTTPS', async () => {
     now = done;
     render(ReceiverTest);

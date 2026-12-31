@@ -19,6 +19,7 @@ import (
 	"github.com/ethanpil/yamusi/internal/house"
 	"github.com/ethanpil/yamusi/internal/library/audiotest"
 	"github.com/ethanpil/yamusi/internal/model"
+	"github.com/ethanpil/yamusi/internal/musiccast/check"
 	"github.com/ethanpil/yamusi/internal/musiccast/sim"
 	"github.com/ethanpil/yamusi/internal/store"
 )
@@ -473,6 +474,12 @@ func (h *testedHome) kill() {
 		r.SetVolumeByRemote("main", z.volume)
 		r.SetPowerByRemote("main", z.power)
 	}
+	h.setLeft(left)
+}
+
+// setLeft changes what left returns, while the program doesn't run.
+func (h *testedHome) setLeft(left string) {
+	h.t.Helper()
 	db, err := store.Open(h.t.Context(), filepath.Join(h.cfg.DataDir, store.FileName))
 	if err != nil {
 		h.t.Fatal(err)
@@ -562,19 +569,109 @@ func TestReceiverIsUsedAfterATest(t *testing.T) {
 	h.wantSame("receiver a", was, look(h.a))
 }
 
-// Zones that heard the TV through a link hear it again, also if the program ends during the test.
-func TestReceiverTestLinksAgainAfterARestart(t *testing.T) {
-	h := newTestedHome(t, 31)
+// watchTV lets Main of both receivers hear the TV at the first one. tv reports whether they still do.
+func (h *testedHome) watchTV() (tv func() bool) {
+	h.t.Helper()
 	h.a.SetPowerByRemote("main", true)
 	aMain, bMain := h.zone(h.a, "main"), h.zone(h.b, "main")
 	h.wait("Main is on", func(s model.State) bool { return zoneOf(s, aMain).Power })
 	content := fmt.Sprintf(`{"zoneIds":[%q,%q],"receiverId":%q,"input":"hdmi2"}`, aMain, bMain, h.a.DeviceID())
-	call(t, http.StatusOK, "PUT", h.base+"/api/v1/zones/input", []byte(content), nil)
-	tv := func() bool {
+	call(h.t, http.StatusOK, "PUT", h.base+"/api/v1/zones/input", []byte(content), nil)
+	tv = func() bool {
 		return h.a.State().Zone("main").Hears == "input:hdmi2" && h.b.State().Zone("main").Hears == "input:hdmi2"
 	}
 	h.eventually("both hear the TV", tv)
 	h.wait("yamusi sees the link", func(model.State) bool { return len(h.app.tests.House.LinkedZones()) == 1 })
+	return tv
+}
+
+// A receiver drops out, and is back when yamusi links it again. It must be restored first, because yamusi uses it after that.
+func TestReceiverTestRestoresBeforeItLinks(t *testing.T) {
+	h := newTestedHome(t, 33)
+	tv := h.watchTV()
+	h.b.SetVolumeByRemote("main", 88)
+	h.app.tests.OnChange = func() {
+		for _, r := range h.app.tests.Now().Results {
+			if r.Test == check.StepRestore && r.Outcome == "failed" {
+				h.b.SetOffline(false)
+			}
+		}
+	}
+	h.begin(`{}`)
+	q := h.question("")
+	for q != nil && !strings.Contains(q.Text, "RX-S602") {
+		h.answer(q.ID, "yes")
+		q = h.question(q.ID)
+	}
+	if q == nil {
+		t.Fatal("no question about the second receiver")
+	}
+	h.b.SetOffline(true)
+	call(t, http.StatusNoContent, "DELETE", h.base+"/api/v1/receiver-test", nil, nil)
+	h.finish("yes")
+	h.eventually("both hear the TV again", tv)
+	h.eventually("nothing is left", func() bool {
+		left := h.left()
+		return !strings.Contains(left, "hdmi2") && !strings.Contains(left, h.b.DeviceID())
+	})
+	if v := h.b.State().Zone("main").Volume; v != 88 {
+		t.Errorf("volume %d", v)
+	}
+	if s := h.state(); len(s.Notices) > 0 {
+		t.Errorf("notices %+v", s.Notices)
+	}
+}
+
+// The program was killed during a test, and a receiver was late already. That one is restored before the links, too.
+func TestReceiverTestRestoresLateOnesBeforeItLinks(t *testing.T) {
+	h := newTestedHome(t, 34)
+	tv := h.watchTV()
+	h.b.SetVolumeByRemote("main", 88)
+	h.begin(`{}`)
+	for q := h.question(""); q != nil && !strings.Contains(q.Text, "RX-S602"); q = h.question(q.ID) {
+		h.answer(q.ID, "yes")
+	}
+	left := h.left()
+	h.kill()
+	var saved struct {
+		At              time.Time
+		Receivers, Late []map[string]any
+		Links           json.RawMessage
+	}
+	if err := json.Unmarshal([]byte(left), &saved); err != nil {
+		t.Fatal(err)
+	}
+	saved.Receivers = slices.DeleteFunc(saved.Receivers, func(r map[string]any) bool {
+		if r["ID"] != h.b.DeviceID() {
+			return false
+		}
+		r["At"] = saved.At
+		saved.Late = append(saved.Late, r)
+		return true
+	})
+	content, err := json.Marshal(saved)
+	if err != nil || len(saved.Late) != 1 {
+		t.Fatalf("late %v, %v", saved.Late, err)
+	}
+	h.setLeft(string(content))
+	h.startAlone(t)
+	h.eventually("both hear the TV again", tv)
+	h.eventually("nothing is left", func() bool {
+		left := h.left()
+		return !strings.Contains(left, "hdmi2") && !strings.Contains(left, h.b.DeviceID())
+	})
+	if v := h.b.State().Zone("main").Volume; v != 88 {
+		t.Errorf("volume %d", v)
+	}
+	if s := h.state(); len(s.Notices) > 0 {
+		t.Errorf("notices %+v", s.Notices)
+	}
+}
+
+// Zones that heard the TV through a link hear it again, also if the program ends during the test.
+func TestReceiverTestLinksAgainAfterARestart(t *testing.T) {
+	h := newTestedHome(t, 31)
+	tv := h.watchTV()
 	h.begin(`{}`)
 	if h.question("") == nil {
 		t.Fatal("no question")
@@ -694,15 +791,14 @@ func TestReceiverTestRefusals(t *testing.T) {
 	resume()
 
 	// A step of the preparation fails. Then everything goes on, so the next test works.
-	music, err := services.Player.Suspend(t.Context(), false, nil)
-	if err != nil {
+	if err := services.Player.Suspend(t.Context(), false, nil); err != nil {
 		t.Fatal(err)
 	}
 	start()
 	if test := h.finish("yes"); test.Outcome != model.TestFailed || test.Problem != "Yamusi had a problem. Check the server log." {
 		t.Errorf("failed early: %+v", test)
 	}
-	services.Player.Continue(music)
+	services.Player.Continue()
 
 	// The other way round, too.
 	start()

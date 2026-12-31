@@ -32,7 +32,7 @@ type unfinished struct {
 	At        time.Time
 	Receivers []check.Before
 	// Links come back after the test.
-	Links *player.Suspended `json:",omitempty"`
+	Links *house.Saved `json:",omitempty"`
 	// Late are receivers that didn't answer when they should have been restored.
 	Late []late
 }
@@ -92,33 +92,35 @@ func (s *Service) keep(r *run, change func([]check.Before) []check.Before) error
 	})
 }
 
-// keepLinks notes which links come back after the test.
-func (s *Service) keepLinks(links *player.Suspended) error {
-	links.Done = s.forgetLinks
-	return s.update(func(value *unfinished) { value.Links = links })
+// keepLinks copies to the database which links come back after the test. The player decides that.
+func (s *Service) keepLinks(links house.Saved) error {
+	return s.update(func(value *unfinished) {
+		value.Links = nil
+		if len(links.Zones) > 0 {
+			value.Links = &links
+		}
+	})
 }
 
-func (s *Service) forgetLinks() {
-	if err := s.update(func(value *unfinished) { value.Links = nil }); err != nil {
-		s.Log.Warn("couldn't forget the links from before a receiver test", "error", err)
-	}
-}
-
-// leave hands over the receivers that couldn't be restored to lookAfterLate. If the program ends, the next start tries again.
+// leave hands over the receivers that couldn't be restored to lookAfterLate. All late ones that answer are restored now, before
+// links come back and use them. If the program ends, the next start tries again.
 func (s *Service) leave(r *run) {
 	s.mu.Lock()
 	left := len(r.left)
 	s.mu.Unlock()
-	if left == 0 || s.base.Err() != nil {
+	if s.base.Err() != nil {
 		return
 	}
-	err := s.update(func(value *unfinished) {
-		s.late = append(s.late, asLate(r.left, value.At, s.late)...)
-		r.left, value.Receivers, value.Late = nil, nil, s.late
-	})
-	if err != nil {
-		s.Log.Warn("couldn't save which receivers aren't restored yet", "error", err)
+	if left > 0 {
+		err := s.update(func(value *unfinished) {
+			s.late = append(s.late, asLate(r.left, value.At, s.late)...)
+			r.left, value.Receivers, value.Late = nil, nil, s.late
+		})
+		if err != nil {
+			s.Log.Warn("couldn't save which receivers aren't restored yet", "error", err)
+		}
 	}
+	s.tryLate()
 	s.wakeLate()
 }
 
@@ -144,22 +146,31 @@ func (s *Service) wakeLate() {
 func (s *Service) lookAfterLate() {
 	for {
 		s.mu.Lock()
-		list, tests := slices.Clone(s.late), s.holder != nobody
+		waits, tests := len(s.late) > 0, s.holder != nobody
 		s.mu.Unlock()
 		var next <-chan time.Time
-		if len(list) > 0 {
+		if waits {
 			next = time.After(lateLook)
 		}
-		for _, one := range list {
-			if !tests && s.base.Err() == nil {
-				s.restoreLate(one)
-			}
+		if !tests {
+			s.tryLate()
 		}
 		select {
 		case <-next:
 		case <-s.lateCame:
 		case <-s.base.Done():
 			return
+		}
+	}
+}
+
+func (s *Service) tryLate() {
+	s.mu.Lock()
+	list := slices.Clone(s.late)
+	s.mu.Unlock()
+	for _, one := range list {
+		if s.base.Err() == nil {
+			s.restoreLate(one)
 		}
 	}
 }
@@ -187,8 +198,8 @@ func (s *Service) restoreLate(one late) {
 	switch {
 	case err == nil:
 		s.dropLate(one.ID)
-	case s.base.Err() != nil, errors.Is(err, house.ErrTesting):
-		// The next start, or the end of the test, tries it again.
+	case s.base.Err() != nil, errors.Is(err, house.ErrTesting), errors.Is(err, house.ErrChanging):
+		// The next start or the next look tries it again.
 	case errors.Is(err, house.ErrInUse), errors.Is(err, check.ErrInUse), one.Tries+1 >= maxTries:
 		s.Log.Info("a receiver stays as it is after a test", "receiver", one.ID, "error", err)
 		s.giveUp(one.ID, receiver.Name)
@@ -243,7 +254,7 @@ func (s *Service) restoreLeft(r *run, targets []check.Target) {
 type recovery struct {
 	ctx   context.Context //nolint:containedctx // It waits for Run.
 	r     *run
-	links *player.Suspended
+	links *house.Saved
 	// open lets people command the house, and resume lets schedules start again.
 	open, resume func()
 }
@@ -274,10 +285,7 @@ func (s *Service) prepare(ctx context.Context) *recovery {
 		s.Log.Warn("couldn't pause the schedules", "error", err)
 		resume = func() {}
 	}
-	s.Player.Hold()
-	if last.Links != nil {
-		last.Links.Done = s.forgetLinks
-	}
+	s.Player.Hold(last.Links, s.keepLinks)
 	r, testing := s.begin(nil, model.TestRestoring)
 	r.left = last.Receivers
 	return &recovery{testing, r, last.Links, s.House.Hold(), resume}
@@ -287,7 +295,6 @@ func (s *Service) prepare(ctx context.Context) *recovery {
 func (s *Service) recoverLast(last *recovery) {
 	r := last.r
 	defer func() {
-		s.leave(r)
 		s.change(func() { s.holder, s.run, s.now = nobody, nil, model.ReceiverTest{State: model.TestIdle} })
 		r.stop(nil)
 	}()
@@ -297,18 +304,14 @@ func (s *Service) recoverLast(last *recovery) {
 	defer cancel()
 	s.awaitReceivers(ctx, last)
 	last.open()
-	links := last.links
-	defer func() { s.Player.Continue(links) }()
+	defer s.Player.Continue()
+	defer s.leave(r)
 	if len(r.left) == 0 {
 		return
 	}
-	music, err := s.Player.Suspend(ctx, true, s.keepLinks)
-	if err != nil {
+	if err := s.Player.Suspend(ctx, true, s.keepLinks); err != nil {
 		s.Log.Warn("couldn't stop the music to restore the receivers", "error", err)
 		return
-	}
-	if links == nil || len(music.Linked.Zones) > 0 {
-		links = music
 	}
 	loan, err := s.House.Lend(ctx)
 	if err != nil {
@@ -329,7 +332,7 @@ func (s *Service) awaitReceivers(ctx context.Context, last *recovery) {
 		wanted = append(wanted, b.ID)
 	}
 	if last.links != nil {
-		for _, z := range last.links.Linked.Zones {
+		for _, z := range last.links.Zones {
 			id, _, _ := strings.Cut(z.ID, ".")
 			wanted = append(wanted, id, z.ReceiverID)
 		}

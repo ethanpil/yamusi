@@ -370,7 +370,7 @@ func (h *House) change(ctx context.Context, zones []string, resolve string, how 
 		if how.wakes {
 			h.stayAwake(ctx, union(zones, c.add))
 		}
-		if total.Before.grow(h.Save(d.involved())) && how.before != nil {
+		if total.Before.Grow(h.Save(d.involved())) && how.before != nil {
 			how.before(total.Before)
 		}
 		r := a.runner()

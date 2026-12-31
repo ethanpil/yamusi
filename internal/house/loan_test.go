@@ -254,6 +254,16 @@ func TestBorrow(t *testing.T) {
 		t.Error("the state is old")
 	}
 
+	// An action is over soon, so it isn't the same as music.
+	changing := l.begin(ctx, l.ids("a.zone2"), true)
+	if _, _, err := l.Borrow(ctx, a); !errors.Is(err, ErrChanging) {
+		t.Errorf("during an action: %v", err)
+	}
+	changing.finish()
+	_, giveBack, err = l.Borrow(ctx, a)
+	must(t, err)
+	giveBack()
+
 	// Not while yamusi plays there, or through a link.
 	l.play("one", ConnectRequest{ZoneIDs: l.ids("a.main", "b.main")})
 	for _, name := range []string{"a", "b"} {

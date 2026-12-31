@@ -275,11 +275,16 @@ func (h *House) whileOpen(ctx context.Context) (context.Context, context.CancelF
 	return ctx, cancel
 }
 
-// ErrInUse means that yamusi itself uses a receiver.
-var ErrInUse = errors.New("yamusi uses the receiver")
+var (
+	// ErrInUse means that yamusi itself uses a receiver.
+	ErrInUse = errors.New("yamusi uses the receiver")
+	// ErrChanging means that yamusi changes a receiver at this moment.
+	ErrChanging = errors.New("yamusi changes the receiver")
+)
 
 // Borrow is Lend for a single receiver, a short one that nobody notices: requests to it only wait until giveBack, which
-// also reads it again. It fails with ErrInUse if yamusi plays there or changes something.
+// also reads it again. It fails with ErrInUse if yamusi plays there, and with
+// ErrChanging during an action.
 func (h *House) Borrow(ctx context.Context, id string) (_ Lent, giveBack func(), err error) {
 	done, err := h.job()
 	if err != nil {
@@ -303,10 +308,16 @@ func (h *House) Borrow(ctx context.Context, id string) (_ Lent, giveBack func(),
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if h.uses(d) {
+	switch {
+	case h.isChanging(d):
+		err = ErrChanging
+	case h.uses(d):
+		err = ErrInUse
+	}
+	if err != nil {
 		d.turn.release()
 		d.claim.release()
-		return Lent{}, nil, ErrInUse
+		return Lent{}, nil, err
 	}
 	return Lent{d.id, d.saved.Model, d.host}, func() {
 		d.turn.release()
@@ -317,15 +328,20 @@ func (h *House) Borrow(ctx context.Context, id string) (_ Lent, giveBack func(),
 	}, nil
 }
 
-// uses reports whether yamusi plays on a receiver, links it, or changes it now. mu is held.
-func (h *House) uses(d *device) bool {
-	if h.owned[d.id] {
-		return true
-	}
+// isChanging reports whether an action has zones of a receiver. mu is held.
+func (h *House) isChanging(d *device) bool {
 	for a := range h.actions {
 		if slices.ContainsFunc(a.zones, func(zone string) bool { return strings.HasPrefix(zone, d.id+".") }) {
 			return true
 		}
+	}
+	return false
+}
+
+// uses reports whether yamusi plays on a receiver or links it. mu is held.
+func (h *House) uses(d *device) bool {
+	if h.owned[d.id] {
+		return true
 	}
 	w := h.world()
 	return len(w.zoneIDs(func(r *receiver, z *zone) bool {

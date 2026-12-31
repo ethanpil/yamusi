@@ -40,18 +40,14 @@
   );
 
   let listening = $state(true);
-  /** Whether someone wants another test, and so no longer sees the last one. */
-  let again = $state(false);
+  /** The last test that someone is done with, because they want another one. */
+  let seen = $state('');
   let busy = $state(false);
   /** The question that has an answer, until the server knows. */
   let answered = $state('');
   /** What shows now: the start, the test, or its end. */
   let panel = $state<HTMLElement>();
   let report = $state<HTMLTextAreaElement>();
-
-  $effect(() => {
-    if (running) again = false; // Somebody can start it in another browser.
-  });
 
   // The panel no longer stays in view then, so someone who reads the results would miss the end.
   $effect(() => {
@@ -61,7 +57,7 @@
   // Another browser can answer or stop the test while the focus is on a button here, which goes away then.
   $effect.pre(() => {
     void test.data;
-    void again;
+    void seen;
     if (!untrack(() => panel)?.contains(document.activeElement)) return;
     void tick().then(() => {
       if (document.activeElement === document.body) panel?.focus({ preventScroll: true });
@@ -107,7 +103,7 @@
 
 <Loaded resource={test}>
   {#snippet children(now)}
-    {#if !running && (again || phase === 'idle')}
+    {#if !running && (phase === 'idle' || seen === now.id)}
       <div class="intro arriving" tabindex="-1" role="group" aria-label="Receiver test" bind:this={panel}>
         <p>
           Quiet beeps play on each receiver for several minutes. Music stops, and nobody can control the zones.
@@ -171,7 +167,7 @@
                 Download report
               </Button>
             {/if}
-            <Button onclick={() => (again = true)}>Test again</Button>
+            <Button onclick={() => (seen = now.id)}>Test again</Button>
           </div>
         {/if}
       </div>
