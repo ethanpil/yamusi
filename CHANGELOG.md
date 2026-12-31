@@ -6,6 +6,8 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.0.2] - 2026-12-31
+
 ### Added
 
 - Menu on albums, artists, and playlists, and for all songs: shuffle, play next, add to queue, or add to playlist (f7563b2).
@@ -24,6 +26,10 @@ All notable changes to this project are documented in this file. The format is b
 
 - The menu of albums, artists, and playlists is on the cover, and its dots are upright (2bc2939).
 - API: moving, removing, and clearing in the queue answer 200 with an outcome instead of 204 (57149db).
+
+### Fixed
+
+- The menu for more pages was cut off on narrow phones (2bc2939).
 
 ## [0.0.1] - 2026-12-31
 
