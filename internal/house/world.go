@@ -331,6 +331,17 @@ func (s step) touches() []string {
 	return append(ids, s.leaves...)
 }
 
+// named lists the zones that a step names.
+func (s step) named() []string {
+	var ids []string
+	for _, j := range append([]join{{receiver: s.receiver, zones: s.zones}}, s.joins...) {
+		for _, key := range j.zones {
+			ids = append(ids, store.ZoneID(j.receiver, key))
+		}
+	}
+	return ids
+}
+
 // apply predicts what a step does. Where nobody knows how real receivers behave, it assumes what is
 // harder on yamusi, like the simulator does.
 func (w *world) apply(s step) {

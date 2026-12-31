@@ -201,8 +201,8 @@ func (r *runner) giveUp(ctx context.Context, leader *device, zone string, client
 	for _, c := range clients {
 		if !taken {
 			r.giveUpClient(ctx, c, err)
-		} else if err := r.clearClient(ctx, c.device); err != nil {
-			r.h.log.Warn("couldn't take a receiver out of a group", "receiver", c.id, "error", err)
+		} else {
+			r.clearClient(ctx, c.device)
 		}
 		leaves = append(leaves, c.id)
 	}
@@ -219,9 +219,7 @@ func (r *runner) giveUpClient(ctx context.Context, c joining, err error) {
 	if errors.Is(err, yxc.ErrUnreachable) {
 		return
 	}
-	if err := r.clearClient(ctx, c.device); err != nil {
-		r.h.log.Warn("couldn't take a receiver out of a group", "receiver", c.id, "error", err)
-	}
+	r.clearClient(ctx, c.device)
 	w := r.h.snapshot()
 	for _, key := range zones {
 		_, z := w.zone(c.id + "." + key)
@@ -243,14 +241,37 @@ func (r *runner) giveUpClient(ctx context.Context, c joining, err error) {
 	}
 }
 
+// sendHome is giveUpClient for zones whose music can't go on. before is how they were. Those that yamusi woke count as that
+// again, also if they were about to play by themselves.
+func (r *runner) sendHome(ctx context.Context, before *world, zones []string) {
+	for _, owner := range before.receivers {
+		d, err := r.h.find(owner.id)
+		keys := owner.keys(zones)
+		if err != nil || len(keys) == 0 {
+			continue
+		}
+		r.h.remember(ctx, func(m *memory) {
+			for _, key := range keys {
+				if z := owner.zone(key); z.woken {
+					m.Woken = add(m.Woken, z.id)
+				}
+			}
+		})
+		r.giveUpClient(ctx, joining{device: d, zones: keys}, errNoWay)
+	}
+}
+
 func (r *runner) answers(d *device) bool {
 	r.h.mu.Lock()
 	defer r.h.mu.Unlock()
 	return d.online && !slices.Contains(r.silent, d.id)
 }
 
-func (r *runner) clearClient(ctx context.Context, d *device) error {
-	return r.distribute(ctx, d, func(ctx context.Context, c *yxc.Client) error { return c.ClearClientInfo(ctx) })
+func (r *runner) clearClient(ctx context.Context, d *device) {
+	err := r.distribute(ctx, d, func(ctx context.Context, c *yxc.Client) error { return c.ClearClientInfo(ctx) })
+	if err != nil {
+		r.h.log.Warn("couldn't take a receiver out of a group", "receiver", d.id, "error", err)
+	}
 }
 
 func (r *runner) addresses(receivers []string) []string {
@@ -273,11 +294,7 @@ func (r *runner) unlink(ctx context.Context, s step) {
 		if err != nil || !r.answers(d) {
 			continue
 		}
-		running.Go(func() {
-			if err := r.clearClient(ctx, d); err != nil {
-				r.h.log.Warn("couldn't take a receiver out of a group", "receiver", d.id, "error", err)
-			}
-		})
+		running.Go(func() { r.clearClient(ctx, d) })
 	}
 	running.Wait()
 	leader, err := r.h.find(s.receiver)

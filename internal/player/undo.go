@@ -165,6 +165,7 @@ func (p *Player) restore(ctx context.Context, m *Moment, since *house.Saved) (*O
 // restoreIn is restore within an action for the zones. over is that of house.RestoreRequest.
 func (p *Player) restoreIn(a *action, m *Moment, since *house.Saved, over string) (*Outcome, error) {
 	req := house.RestoreRequest{To: house.Saved{At: m.saved.At, Tuners: m.saved.Tuners, Parties: m.saved.Parties}, Since: since, Over: over}
+	req.Return = p.house.NewReturn(m.zones())
 	// Zones go back to streams that still play elsewhere. The others begin again.
 	var rejoins []rejoin
 	p.mu.Lock()
@@ -209,7 +210,7 @@ func (p *Player) restoreIn(a *action, m *Moment, since *house.Saved, over string
 			return nil, err
 		}
 		waiting := len(rejoins)
-		if rejoins, err = p.rejoin(a, rejoins, over, out); err != nil {
+		if rejoins, err = p.rejoin(a, rejoins, req, out); err != nil {
 			return nil, err
 		}
 		if len(rejoins) == waiting || len(restored.Skipped)+len(rejoins) == 0 {
@@ -230,7 +231,7 @@ type rejoin struct {
 }
 
 // rejoin connects zones with their streams again. It returns those for which that would change others now.
-func (p *Player) rejoin(a *action, list []rejoin, over string, out *Outcome) (blocked []rejoin, err error) {
+func (p *Player) rejoin(a *action, list []rejoin, req house.RestoreRequest, out *Outcome) (blocked []rejoin, err error) {
 	for _, r := range list {
 		p.mu.Lock()
 		keep, alive := r.stream.route.ReceiverID, p.has(r.stream)
@@ -238,7 +239,7 @@ func (p *Player) rejoin(a *action, list []rejoin, over string, out *Outcome) (bl
 		if !alive {
 			continue
 		}
-		result, err := p.house.Connect(a.ctx, house.ConnectRequest{ZoneIDs: r.zones, Keep: keep, Over: over})
+		result, err := p.house.Connect(a.ctx, house.ConnectRequest{ZoneIDs: r.zones, Keep: keep, Over: req.Over, Return: req.Return})
 		if result != nil {
 			a.settle(result, r.stream, nil)
 			out.Failed = append(out.Failed, result.Failed...)

@@ -104,9 +104,19 @@ Self-hosted MusicCast server and controller. Go server with an embedded Svelte a
   and steps look again right before they change a zone that nobody selected. Any other input there is a person's choice, also
   for zones that follow Main. `Result.Before` forgets such a zone, or an undo or the end of an announcement would overwrite the
   choice. If it was the new leader, `rescue` finds another one for the rest.
+- **`conclude` compares one look at the house with all moves of the action** (`action.moves`), also those of earlier attempts, and
+  looks again after each `rescue`. So `Moves`, `Ended`, and what counts as yamusi's always describe the same moment. A second
+  attempt is only for selected zones, because it interrupts their music and can't help silent ones.
+- **Zones that `rescue` gives up on can have been leaders by then**, and yamusi forgot that it woke them (`Woken`). So `sendHome` gets
+  the world from before the plan, or it would switch them to the TV instead of turning them off.
+- **A zone on `mc_link` isn't always waiting for yamusi.** Another app can have linked it to something else, so look at what it hears.
 - **The `watch` lasts for all attempts of an action.** Each plan needs `notice` before `expect`, or it takes what somebody just
   chose for how things were. What yamusi does itself after a problem needs `allow`, or it looks like a person's choice.
-  Zones in `theirs` are no problem to report and no reason for another attempt, which would interrupt music.
+  Zones in `theirs` are no problem to report and no reason for another attempt, which would interrupt music. A plan that includes
+  such a zone again takes it out of `theirs`.
+- **Zones that go back are watched, too**, although a person asked for an undo. A `house.Return` lasts for all requests of a restore,
+  and a zone that somebody took in between stays out (`taken`). The watch of any other action ends when it lets go of receivers,
+  because another action can change them then.
 - **An answer that was on its way when the music failed says nothing about the error** (`live.keepError`). Otherwise, the error
   gets lost, and the stop looks as if somebody had paused.
 - **`player.Reserve` keeps new announcements out of the zones** until the schedule has started. Otherwise, the next announcement in the

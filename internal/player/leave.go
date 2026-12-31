@@ -269,7 +269,7 @@ func (p *Player) rejoinLost(s *stream, o house.Observation) {
 		}
 		z, err := p.house.Zone(zone)
 		alone := z.Input == yxc.InputServer && p.playsAlone(s, r.ID)
-		waits := z.Input == yxc.InputMCLink || z.Input == yxc.InputServer && z.StreamID == "" || alone
+		waits := (z.Input == yxc.InputMCLink || z.Input == yxc.InputServer) && z.StreamID == "" || alone
 		if err != nil || !z.Power || !waits {
 			delete(s.lost, zone) // Somebody uses it for something else.
 			continue

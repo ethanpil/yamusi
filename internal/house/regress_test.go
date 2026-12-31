@@ -506,3 +506,17 @@ func TestLinkStaysForOthers(t *testing.T) {
 	l.wantHears("song", "a.main", "a.zone3", "b.main")
 	l.wantHears("input:hdmi1", "a.zone4")
 }
+
+// TestAnotherInputLeavesTheMusicOurs: Main goes on with the TV of its receiver, and Zone 2 with yamusi's music from the same
+// receiver, which still counts as yamusi's.
+func TestAnotherInputLeavesTheMusicOurs(t *testing.T) {
+	l := newLab(t, labOptions{}, sim.RXA6A)
+	l.play("song", ConnectRequest{ZoneIDs: l.ids("a.main", "a.zone2")})
+	l.wantHears("song", "a.main", "a.zone2")
+	result, err := l.Connect(t.Context(), ConnectRequest{ZoneIDs: l.ids("a.main"), Input: "hdmi1", Keep: l.id("a")})
+	must(t, err)
+	l.wantHears("song", "a.zone2")
+	if len(result.Moves)+len(result.Ended) > 0 || !l.snapshot().owned[l.id("a")] {
+		t.Errorf("moves %+v, ended %v, owned %v", result.Moves, result.Ended, l.snapshot().owned)
+	}
+}

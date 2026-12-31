@@ -1022,3 +1022,31 @@ func TestReserveDuringAnAction(t *testing.T) {
 		free()
 	}
 }
+
+// TestRemoteDuringAnUndo: a zone is about to go back to music that still plays, but somebody chooses something else there.
+func TestRemoteDuringAnUndo(t *testing.T) {
+	l := newLab(t, labOptions{songs: []float64{2000, 2000}}, sim.RXS602, sim.RXS602, sim.RXS602)
+	l.play("one", "a.main", "b.main", "c.main")
+	l.wantHears("one", "a.main", "b.main", "c.main")
+	out := l.play("two", "b.main", "c.main")
+	l.wantHears("two", "b.main", "c.main")
+	for _, r := range l.sims {
+		r.ForgetCalls()
+		r.ChangeQuirks(func(q *sim.Quirks) { q.Delay = 50 * time.Millisecond }) // Or it comes too late.
+	}
+	var pressed sync.WaitGroup
+	defer pressed.Wait()
+	pressed.Go(func() {
+		for t.Context().Err() == nil { // The group of the second song ends before b and c join the first one again.
+			if len(l.sims["b"].CallsTo("dist/stopDistribution"))+len(l.sims["c"].CallsTo("dist/stopDistribution")) > 0 {
+				l.sims["b"].SetInputByRemote("main", "hdmi1")
+				return
+			}
+			time.Sleep(time.Millisecond)
+		}
+	})
+	_, err := l.Undo(t.Context(), out.UndoID)
+	must(t, err)
+	l.wantHears("one", "a.main", "c.main")
+	l.wantHears("input:hdmi1", "b.main")
+}

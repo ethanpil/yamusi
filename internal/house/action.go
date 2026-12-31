@@ -33,7 +33,12 @@ type action struct {
 	silent []string
 	// exact lets it look at the receivers again even if they answered a moment ago.
 	exact bool
-	watch
+	*watch
+	// moves is the music of others that went on from another receiver in the attempts so far.
+	moves []move
+	// before is what the zones that were part of this did before, without what somebody took. tell gets it when it changes.
+	before Saved
+	tell   func(Saved)
 }
 
 // awake returns the claimed receivers that answer.
@@ -43,7 +48,7 @@ func (a *action) awake() []*device {
 
 // begin ends older actions for the same zones, unless the new one is polite.
 func (h *House) begin(ctx context.Context, zones []string, polite bool) *action {
-	a := &action{h: h, zones: zones, rush: make(chan struct{})}
+	a := &action{h: h, zones: zones, rush: make(chan struct{}), watch: &watch{}}
 	a.hurry = sync.OnceFunc(func() { close(a.rush) })
 	a.ctx, a.cancel = context.WithCancelCause(ctx)
 	a.stop = context.AfterFunc(h.base, func() { a.cancel(context.Canceled) }) //nolint:contextcheck // Run ends it, too.
@@ -124,7 +129,11 @@ func (a *action) claim(ids []string) (grew bool, err error) {
 	if len(want) == len(a.claimed) {
 		return false, nil
 	}
+	a.notice(a.h.snapshot())
 	a.letGo()
+	if !a.lasts {
+		a.usual = nil // From now on, a change can also come from another action.
+	}
 	slices.SortFunc(want, func(x, y *device) int { return cmp.Compare(x.id, y.id) })
 	for _, d := range want {
 		if err := d.claim.take(a.ctx); err != nil {

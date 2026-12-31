@@ -70,6 +70,8 @@ type move struct {
 	from, to source
 	lead     string
 	zones    []string
+	// again is true once rescue made another plan with the same leader.
+	again bool
 }
 
 // trouble is why a plan can't be carried out without asking.
@@ -180,7 +182,9 @@ func connectFrom(w *world, task connectTask, zones, stop []string, lead string) 
 	d.endOurParty(r.id, nil)
 
 	d.target, d.lead, d.zones, d.stopped = source{r.id, task.input}, lead, reached, stop
-	d.kept = task.keep
+	if task.input == yxc.InputServer { // Otherwise, yamusi's music can go on there in another zone.
+		d.kept = task.keep
+	}
 	d.restart = task.keep != r.id || d.receiver(r.id).cut
 	// Party mode wakes zones, also those that were to be stopped.
 	d.turnOff(slices.DeleteFunc(slices.Clone(stop), func(id string) bool {

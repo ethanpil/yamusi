@@ -104,14 +104,21 @@ func (r *runner) step(ctx context.Context, s step) {
 type watch struct {
 	// selected are the zones that it doesn't look after.
 	selected []string
-	mu       sync.Mutex
+	// lasts keeps it while others can change the receivers, too.
+	lasts bool
+	mu    sync.Mutex
 	// usual are the inputs that zones can have because of the plans so far, by zone ID. An empty one is for a zone that is off.
 	usual map[string][]string
-	// theirs are the zones that somebody took.
-	theirs []string
-	// before is what the zones that were part of this did before, without what somebody took. tell gets it when it changes.
-	before Saved
-	tell   func(Saved)
+	// theirs are the zones that somebody took, and that no plan has changed since. taken has all that ever were in theirs.
+	theirs, taken []string
+}
+
+// plays is the input of a zone, or "" if it is off.
+func (z *zone) plays() string {
+	if !z.on {
+		return ""
+	}
+	return z.input
 }
 
 // expect adds what a plan explains. Whoever calls it calls notice with the same world first.
@@ -119,34 +126,34 @@ func (a *action) expect(d *draft) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	w := d.before.clone()
-	usual := map[string][]string{}
-	unknown := append(w.zoneIDs(func(_ *receiver, z *zone) bool { return z.input == "" || z.guessed }), a.selected...)
-	note := func() {
+	if a.usual == nil {
+		a.usual = map[string][]string{}
+	}
+	// Nobody knows for sure with which input a zone wakes.
+	unknown := append(w.zoneIDs(func(_ *receiver, z *zone) bool { return !z.on || z.input == "" || z.guessed }), a.selected...)
+	planned := d.involved()
+	for i := range len(d.steps) + 1 {
+		if i > 0 {
+			w.apply(d.steps[i-1])
+			planned = append(planned, d.steps[i-1].named()...)
+		}
 		for _, owner := range w.receivers {
 			if !a.has([]string{owner.id}) {
 				continue // Others can change it at any time.
 			}
 			for i := range owner.zones {
 				z := &owner.zones[i]
-				usual[z.id] = add(usual[z.id], z.input)
-				if !z.on || owner.inParty(z) { // Receivers report Main's input in party mode.
+				a.usual[z.id] = add(a.usual[z.id], z.plays())
+				if owner.inParty(z) { // Receivers report Main's input in party mode.
 					unknown = add(unknown, z.id)
 				}
 			}
 		}
 	}
-	note()
-	for _, s := range d.steps {
-		w.apply(s)
-		note()
-	}
-	for id := range usual {
-		usual[id] = union(a.usual[id], usual[id])
-	}
 	for _, id := range unknown {
-		delete(usual, id)
+		delete(a.usual, id)
 	}
-	a.usual = usual
+	a.theirs = without(a.theirs, planned)
 }
 
 // allow is for what yamusi does itself after a problem: a zone gets another input, or is turned off if that is empty.
@@ -173,27 +180,23 @@ func (t *watch) takenIn(w *world, id string) bool {
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	return slices.ContainsFunc([]*zone{z, owner.decides(z)}, func(z *zone) bool {
-		now := z.input
-		if !z.on {
-			now = ""
-		}
+	return slices.Contains(t.theirs, id) || slices.ContainsFunc([]*zone{z, owner.decides(z)}, func(z *zone) bool {
 		usual, watched := t.usual[z.id]
-		return watched && !slices.Contains(usual, now)
+		return watched && !slices.Contains(usual, z.plays())
 	})
 }
 
 // notice leaves the zones that somebody took out of what goes back later. What they do now is where the next plan begins.
-func (t *watch) notice(w *world) {
-	taken := w.zoneIDs(func(_ *receiver, z *zone) bool { return t.takenIn(w, z.id) })
-	t.mu.Lock()
+func (a *action) notice(w *world) {
+	taken := w.zoneIDs(func(_ *receiver, z *zone) bool { return a.takenIn(w, z.id) })
+	a.mu.Lock()
 	for _, id := range taken {
-		delete(t.usual, id)
+		delete(a.usual, id)
 	}
-	t.mu.Unlock()
-	t.theirs = union(t.theirs, taken)
-	if t.before.forget(taken) && t.tell != nil {
-		t.tell(t.before)
+	a.theirs, a.taken = union(a.theirs, taken), union(a.taken, taken)
+	a.mu.Unlock()
+	if a.before.forget(taken) && a.tell != nil {
+		a.tell(a.before)
 	}
 }
 
@@ -204,21 +207,12 @@ func (t *watch) forgive(problems map[string]string) {
 
 // takenAlready looks at the zones that the steps will change, right before the first one.
 func (r *runner) takenAlready(ctx context.Context, steps []step) bool {
-	zones := map[string][]string{}
-	for _, s := range steps {
-		if s.kind == stepInput || s.kind == stepLink {
-			zones[s.receiver] = union(zones[s.receiver], s.zones)
-		}
-		for _, j := range s.joins {
-			zones[j.receiver] = union(zones[j.receiver], j.zones)
-		}
-	}
 	var taken atomic.Bool
 	var running sync.WaitGroup
-	for id, keys := range zones {
-		if d, err := r.h.find(id); err == nil {
+	for _, s := range steps {
+		for _, id := range s.named() {
 			running.Go(func() {
-				if slices.ContainsFunc(keys, func(key string) bool { return r.takenNow(ctx, d, key) }) {
+				if d, key, err := r.h.findZone(id); err == nil && r.takenNow(ctx, d, key) {
 					taken.Store(true)
 				}
 			})
@@ -228,22 +222,22 @@ func (r *runner) takenAlready(ctx context.Context, steps []step) bool {
 	return taken.Load()
 }
 
-// takenNow is takenIn after a look at the zone, and at Main if the zone follows it.
+// takenNow is takenIn after a look at the zone, and at Main if that shows nothing and the zone still follows it.
 func (r *runner) takenNow(ctx context.Context, d *device, key string) bool {
 	id := d.id + "." + key
-	owner, z := r.h.snapshot().zone(id)
-	if z == nil {
-		return false // The receiver was removed.
-	}
-	main := owner.decides(z)
-	if !r.watches(id) && !r.watches(main.id) || r.h.look(ctx, d, key) != nil || main != z && r.h.look(ctx, d, main.key) != nil {
+	if owner, z := r.h.snapshot().zone(id); z == nil || !r.watches(id) && !r.watches(owner.decides(z).id) {
 		return false
 	}
-	if !r.takenIn(r.h.snapshot(), id) {
-		return false
+	for i, look := range []string{key, yxc.ZoneMain} {
+		if owner, z := r.h.snapshot().zone(id); z == nil || i > 0 && owner.decides(z) == z || r.h.look(ctx, d, look) != nil {
+			return false
+		}
+		if r.takenIn(r.h.snapshot(), id) {
+			r.h.log.Info("somebody chose something else in a zone", "receiver", d.id, "zone", key)
+			return true
+		}
 	}
-	r.h.log.Info("somebody chose something else in a zone", "receiver", d.id, "zone", key)
-	return true
+	return false
 }
 
 // fine returns the zones without problems so far.
@@ -266,6 +260,9 @@ func (r *runner) fail(d *device, key string, err error, text string) {
 
 // errNotDone means that a receiver accepted a request, but didn't do it in time.
 var errNotDone = errors.New("the receiver accepted this, but didn't do it")
+
+// errNoWay means that music can't go on in a zone.
+var errNoWay = errors.New("there is no receiver from which it can go on")
 
 // insist repeats a request while the receiver says that it is busy, or once if it didn't answer.
 func (h *House) insist(ctx context.Context, limit time.Duration, send func() error) error {
@@ -313,15 +310,11 @@ func (h *House) await(ctx context.Context, d *device, key string, limit time.Dur
 }
 
 func (r *runner) power(ctx context.Context, d *device, s step) {
-	limit := r.h.pace.react
+	limit, text := r.h.pace.react, "didn't turn off"
 	if s.on {
-		limit = r.h.pace.power
+		limit, text = r.h.pace.power, "didn't turn on"
 	}
-	text := "didn't turn off"
-	if s.on {
-		text = "didn't turn on"
-	}
-	keys := r.fine(d, s.zones)
+	keys := slices.DeleteFunc(r.fine(d, s.zones), func(key string) bool { return !s.on && r.takenNow(ctx, d, key) })
 	for _, key := range keys {
 		if err := r.h.setPower(ctx, d, key, s.on); err != nil {
 			r.fail(d, key, err, text)

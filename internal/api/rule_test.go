@@ -708,15 +708,29 @@ func (v *ruleVisit) meddle(before map[string]zoneFact, d deed) {
 			return now.on && now.hears == "input:"+input && (now.volume == before[id].volume || v.waited(id, now))
 		}
 	case r.State().Zone(key).On && r.State().Zone(key).MaxVolume > 0: // Some zones have no volume.
-		v.note("remote: %s volume 3", id)
-		r.SetVolumeByRemote(key, 3)
-		want = func(now zoneFact) bool { return !now.on || now.volume == 3 }
+		volume := v.unheard(before[id].volume, r.State().Zone(key).Volume, d.content["volume"])
+		v.note("remote: %s volume %d", id, volume)
+		r.SetVolumeByRemote(key, volume)
+		want = func(now zoneFact) bool { return !now.on || now.volume == volume }
 	}
 	after := v.settle()
 	if id != "" && !want(after[id]) {
 		v.t.Errorf("%d: somebody used the remote of %s, but it is %+v", v.step, id, after[id])
 	}
 	v.wantBack(before, id)
+}
+
+// unheard returns a raw volume that is neither that of a zone before or during an announcement, nor what the percentage for
+// the announcement comes to. Otherwise, nobody could tell the remote from yamusi. Receivers have 100 to 200 steps.
+func (v *ruleVisit) unheard(before, now int, percent any) int {
+	announced, _ := percent.(int)
+	for volume := range 10 {
+		if volume > 0 && volume != before && volume != now && (volume < announced || volume > 2*announced) {
+			return volume
+		}
+	}
+	v.t.Fatal("there is no other volume")
+	return 0
 }
 
 // follower reports whether a receiver has a zone that can only follow Main.

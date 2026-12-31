@@ -92,8 +92,11 @@ Dependencies point downward only. `house` never imports `player`. Features never
 1. The steps run, at the same time for different receivers. A zone that fails is left out, and
    the rest goes on. If yamusi woke it, it is turned off again, because its old input could make a sound.
    If somebody chooses something else with the remote in a zone that nobody selected, that zone isn't part of this anymore.
-   The same goes for zones that follow it, and for all attempts.
-1. The house looks at what came of it and returns a `house.Route`. `player` starts the music there.
+   The same goes for zones that follow it, for all attempts, and for zones that go back after an undo or an announcement.
+1. The house looks at what came of it (`conclude`). If other music that had to move didn't arrive, because somebody took its new
+   leader or a link failed, it goes on from another receiver or tries once more. Where it can't go on, zones go back to what they
+   did before the link. Selected zones that didn't join get a second attempt of the whole action.
+1. The house returns a `house.Route`. `player` starts the music there.
 
 A newer action for the same zones ends an older one, but only between steps, so no group stays half
 linked. `house` knows which receivers play yamusi's music (`Own`), because only that music can go on

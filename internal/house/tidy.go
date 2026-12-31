@@ -115,7 +115,7 @@ func (w *world) sounds(group string) bool {
 
 // tidyUp carries out one step, if nobody else is busy with the receivers, and if it is still wrong.
 func (h *House) tidyUp(ctx context.Context, s step, wrong func() []step) {
-	a := &action{h: h, ctx: ctx, rush: make(chan struct{})}
+	a := &action{h: h, ctx: ctx, rush: make(chan struct{}), watch: &watch{}}
 	defer a.letGo()
 	done, err := h.job()
 	if err != nil {

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ethanpil/yamusi/internal/house"
 	"github.com/ethanpil/yamusi/internal/media"
 	"github.com/ethanpil/yamusi/internal/model"
 	"github.com/ethanpil/yamusi/internal/musiccast/sim"
@@ -286,6 +287,28 @@ func TestReceiverGoesOffline(t *testing.T) {
 		l.eventually("it is back", func() bool { return len(l.stream(out.StreamID).ZoneIDs) == 2 })
 		l.wantHears("one", "a.main", "b.main")
 	})
+}
+
+// TestLostZoneHearsSomethingElse: a zone that lost its network was linked to another receiver since, so it doesn't wait anymore.
+func TestLostZoneHearsSomethingElse(t *testing.T) {
+	l := newLab(t, labOptions{}, sim.RXA6A, sim.RXS602, sim.RXS602)
+	out := l.play("one", "a.main")
+	l.wantHears("one", "a.main")
+	_, err := l.house.Connect(t.Context(), house.ConnectRequest{ZoneIDs: l.ids("b.main", "c.main"), Input: yxc.InputTuner, ReceiverID: l.id("c")})
+	must(t, err)
+	if input := l.zone("b.main").Input; input != yxc.InputMCLink {
+		t.Fatalf("b is on %q, want a link", input)
+	}
+	receiver, err := l.house.Player(l.id("a"))
+	must(t, err)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	s := l.find(out.StreamID)
+	s.miss(l.id("b.main"), l.now().Add(-3*l.pace.tick))
+	l.rejoinLost(s, receiver.Last())
+	if s.busy > 0 || len(s.lost) > 0 {
+		t.Error("yamusi takes the zone back")
+	}
 }
 
 func TestRestart(t *testing.T) {

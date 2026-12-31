@@ -45,6 +45,8 @@ type ConnectRequest struct {
 	Resolve string
 	// Over is that of the RestoreRequest.
 	Over string
+	// Return says that the zones go back to something. What somebody chooses there meanwhile then stays. It may be nil.
+	Return *Return
 	// plain is that of the connectTask, for Restore.
 	plain []string
 }
@@ -56,9 +58,10 @@ type ReleaseRequest struct {
 	Off bool
 	// Resolve is like in ConnectRequest.
 	Resolve string
-	// hush and party are those of the releaseTask, for Restore, and over that of the RestoreRequest.
+	// hush and party are those of the releaseTask, for Restore, and over and back that of the RestoreRequest.
 	hush, party []string
 	over        string
+	back        *Return
 }
 
 // Route is where to play something so that zones hear it.
@@ -141,7 +144,7 @@ func (h *House) Connect(ctx context.Context, req ConnectRequest) (*Result, error
 }
 
 func (req ConnectRequest) manner() manner {
-	how := manner{unasked: req.Unasked, wakes: !req.Unasked, avoid: req.Avoid, before: req.Before, over: req.Over}
+	how := manner{unasked: req.Unasked, wakes: !req.Unasked, avoid: req.Avoid, before: req.Before, over: req.Over, back: req.Return}
 	if (req.Fresh || req.Quiet) && req.Input != yxc.InputTuner { // Only network inputs know the mode.
 		how.quiet = req.Input // Or the old station would play for a moment.
 	}
@@ -166,7 +169,7 @@ func (req ConnectRequest) task(w *world, ready []string) connectTask {
 //
 // It returns a *model.Conflict if other zones can't go on.
 func (h *House) Release(ctx context.Context, req ReleaseRequest) (*Result, error) {
-	return h.change(ctx, req.ZoneIDs, req.Resolve, manner{over: req.over}, func(w *world, zones []string) planner {
+	return h.change(ctx, req.ZoneIDs, req.Resolve, manner{over: req.over, back: req.back}, func(w *world, zones []string) planner {
 		return func(c choices) *draft {
 			return planRelease(w, releaseTask{zones: zones, off: req.Off, hush: req.hush, party: req.party}, c)
 		}
@@ -192,7 +195,11 @@ func (h *House) CheckConnect(req ConnectRequest) error {
 // PowerOn turns zones on. Nothing starts to play. Unlike the others, it doesn't supersede older actions. It returns a
 // *model.Conflict if zones that are on, but silent, would begin to sound because they follow one of these.
 func (h *House) PowerOn(ctx context.Context, zoneIDs []string, resolve string) (*Result, error) {
-	return h.change(ctx, zoneIDs, resolve, manner{polite: true, wakes: true}, func(w *world, zones []string) planner {
+	return h.powerOn(ctx, zoneIDs, resolve, nil)
+}
+
+func (h *House) powerOn(ctx context.Context, zoneIDs []string, resolve string, back *Return) (*Result, error) {
+	return h.change(ctx, zoneIDs, resolve, manner{polite: true, wakes: true, back: back}, func(w *world, zones []string) planner {
 		return func(c choices) *draft { return planPowerOn(w, zones, c) }
 	})
 }
@@ -285,7 +292,7 @@ func decide(w *world, p planner, c choices) (*draft, error) {
 }
 
 // manner says how an action treats others. A polite one doesn't end older actions. One that wakes zones for somebody ends
-// their sleep timers whose time was up. quiet is an input that must not begin to play by itself. avoid and before are
+// their sleep timers whose time was up. quiet is an input that must not begin to play by itself. avoid, before, and back are
 // those of ConnectRequest.
 type manner struct {
 	polite, unasked, wakes bool
@@ -293,6 +300,7 @@ type manner struct {
 	avoid                  []string
 	before                 func(Saved)
 	over                   string
+	back                   *Return
 }
 
 // change plans and carries out an action. If the leader fails, it plans again without it. If zones didn't get where they
@@ -301,8 +309,10 @@ func (h *House) change(ctx context.Context, zones []string, resolve string, how 
 	c := parseChoices(resolve).avoiding(how.avoid)
 	all := union(zones, c.add, c.stop)
 	a := h.begin(ctx, all, how.polite)
-	a.exact, a.tell = how.unasked, how.before
-	if !how.unasked {
+	a.exact, a.tell = how.unasked || how.back != nil, how.before
+	if how.back != nil {
+		a.watch = &how.back.watch
+	} else if !how.unasked {
 		a.selected = without(all, c.skip)
 	}
 	defer a.finish()
@@ -347,8 +357,10 @@ func (h *House) change(ctx context.Context, zones []string, resolve string, how 
 			}
 		}
 		maps.Copy(out, problems)
-		ready = slices.DeleteFunc(ready, func(id string) bool { return out[id] != "" })
-		if len(ready) == 0 {
+		ready = slices.DeleteFunc(ready, func(id string) bool { return out[id] != "" || how.back != nil && slices.Contains(a.taken, id) })
+		if len(ready)+len(out) == 0 {
+			break
+		} else if len(ready) == 0 {
 			return total.orNil(), w.nothingLeft(out)
 		}
 		var d *draft
@@ -397,10 +409,10 @@ func (h *House) change(ctx context.Context, zones []string, resolve string, how 
 			return total.orNil(), err
 		}
 		result := r.conclude(a.ctx, d) //nolint:contextcheck // As above.
-		r.rescue(a.ctx, d, result)     //nolint:contextcheck // As above.
 		a.notice(h.snapshot())
+		a.forgive(r.failed)
 		a.forgive(r.missed) // Or another attempt interrupts music for zones that aren't part of this anymore.
-		total.add(result)
+		total.Route, total.Moves, total.Ended = result.Route, result.Moves, union(total.Ended, result.Ended)
 		if route := result.Route; route != nil && !w.owned[route.ReceiverID] {
 			tried = add(tried, route.ReceiverID)
 		}
@@ -424,24 +436,13 @@ func (h *House) change(ctx context.Context, zones []string, resolve string, how 
 	maps.Copy(out, missed)
 	a.forgive(out)
 	total.Failed = h.problems(out)
+	if how.back != nil && len(without(zones, a.taken)) == 0 {
+		total.Route = nil // Somebody chose something else in all of them.
+	}
 	if total.Route != nil && len(total.Route.ZoneIDs) == 0 {
 		return total.orNil(), h.snapshot().nothingLeft(out)
 	}
 	return total, nil
-}
-
-// add takes over what another attempt did.
-func (t *Result) add(next *Result) {
-	t.Route = next.Route
-	t.Ended = union(t.Ended, next.Ended)
-	for _, m := range next.Moves {
-		i := slices.IndexFunc(t.Moves, func(old Move) bool { return old.Route.ReceiverID == m.From })
-		if i >= 0 {
-			t.Moves[i].Route = m.Route
-			continue
-		}
-		t.Moves = append(t.Moves, m)
-	}
 }
 
 // orNil is the result next to an error: nil if there is nothing in it that the caller must look after.
@@ -454,8 +455,10 @@ func (t *Result) orNil() *Result {
 
 // waits reports whether a zone, or Main if the zone follows it, is still where yamusi's music comes from.
 func (w *world) waits(r *receiver, z *zone) bool {
-	z = r.decides(z)
-	return z.on && (z.input == yxc.InputMCLink || z.input == yxc.InputServer)
+	if z != nil { // The receiver can be removed at any time.
+		z = r.decides(z)
+	}
+	return z != nil && z.on && (z.input == yxc.InputMCLink || z.input == yxc.InputServer)
 }
 
 // touched lists the receivers that the steps change.
@@ -522,133 +525,142 @@ func (h *House) rememberInputs(ctx context.Context, w *world, d *draft) {
 	})
 }
 
-// conclude looks at what became of the plan.
+// conclude looks at what became of the plan, and of the music that this action moved so far.
 func (r *runner) conclude(ctx context.Context, d *draft) *Result {
-	h := r.h
-	result := &Result{}
-	expected := map[string]hope{}
-	for _, id := range d.zones {
-		expected[id] = hope{d.target, d.lead}
-	}
-	for _, m := range d.moves {
-		for _, id := range m.zones {
-			expected[id] = hope{m.to, m.lead}
+	moves := slices.Clone(d.moves)
+	for _, old := range r.moves {
+		if i := slices.IndexFunc(d.moves, func(m move) bool { return m.from == old.to }); i >= 0 {
+			moves[i].from = old.from
+		} else if len(old.zones) > 0 {
+			moves = append(moves, old)
 		}
 	}
-	w := r.settled(ctx, expected)
-	arrived := func(zones []string, s source, lead string) []string {
-		var there []string
-		for _, id := range zones {
-			switch owner, z := w.zone(id); {
-			case z != nil && w.source(owner, z) == s:
-				there = append(there, id)
-			case r.takenIn(w, id):
-				// It isn't part of this anymore.
-			case r.failed[id] == "" && r.failed[lead] == "":
+	r.moves = moves
+	for {
+		w := r.settled(ctx, d)
+		if result := r.outcome(ctx, d, w); !r.rescue(ctx, d, w) {
+			return result
+		}
+	}
+}
+
+// outcome compares w with the plan and the moves. The house then owns the music that arrived, also in w.
+func (r *runner) outcome(ctx context.Context, d *draft, w *world) *Result {
+	h, result := r.h, &Result{}
+	arrived := func(zones []string, s source) []string {
+		return slices.DeleteFunc(slices.Clone(zones), func(id string) bool {
+			owner, z := w.zone(id)
+			return z == nil || w.source(owner, z) != s
+		})
+	}
+	if d.lead != "" {
+		zones := arrived(d.zones, d.target)
+		clear(r.missed)
+		for _, id := range without(d.zones, zones) {
+			if r.failed[id] == "" && r.failed[d.lead] == "" && !r.takenIn(w, id) {
 				r.missed[id] = "couldn't join"
 			}
 		}
-		return there
-	}
-	if d.lead != "" {
-		result.Route = h.route(w, d.target, d.lead, arrived(d.zones, d.target, d.lead), r.late)
+		result.Route = h.route(w, d.target, d.lead, zones, r.late)
 		result.Route.Restart = d.restart && d.target.input == yxc.InputServer
-		h.capVolumes(ctx, result.Route.ZoneIDs)
+		h.capVolumes(ctx, zones)
 	}
-	for _, m := range d.moves {
-		zones := arrived(m.zones, m.to, "")
-		if len(zones) == 0 {
+	for _, m := range r.moves {
+		if zones := arrived(m.zones, m.to); len(zones) > 0 {
+			route := h.route(w, m.to, m.lead, zones, r.late)
+			route.Restart = true
+			result.Moves = append(result.Moves, Move{From: m.from.receiver, Route: *route})
+		} else {
 			result.Ended = append(result.Ended, m.from.receiver)
-			continue
 		}
-		route := h.route(w, m.to, m.lead, zones, r.late)
-		route.Restart = true
-		result.Moves = append(result.Moves, Move{From: m.from.receiver, Route: *route})
-	}
-	for _, s := range d.ended {
-		result.Ended = append(result.Ended, s.receiver)
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	for _, id := range result.Ended {
-		delete(h.owned, id)
+	delete(h.owned, d.kept)
+	for _, s := range d.ended {
+		result.Ended = append(result.Ended, s.receiver)
+		delete(h.owned, s.receiver)
 	}
-	for _, m := range result.Moves {
-		delete(h.owned, m.From)
+	for _, m := range d.moves {
+		delete(h.owned, m.from.receiver)
+	}
+	for _, m := range r.moves {
+		delete(h.owned, m.to.receiver)
 	}
 	for _, m := range result.Moves {
 		h.owned[m.Route.ReceiverID] = true
 	}
-	if d.kept != "" {
-		delete(h.owned, d.kept)
+	if route := result.Route; route != nil && route.Input == yxc.InputServer && len(route.ZoneIDs) > 0 {
+		h.owned[route.ReceiverID] = true
 	}
-	if result.Route != nil && result.Route.Input == yxc.InputServer && len(result.Route.ZoneIDs) > 0 {
-		h.owned[result.Route.ReceiverID] = true
-	}
+	w.owned = maps.Clone(h.owned)
 	return result
 }
 
-// rescue looks after music that was to go on from another receiver, if somebody switched the very zone there that the others
-// get it from. They go on without that zone, because nobody selected them. result is what conclude made of the plan.
-func (r *runner) rescue(ctx context.Context, d *draft, result *Result) {
-	for _, m := range d.moves {
-		for lead, to := m.lead, m.to; ; { // Somebody can take the next one, too.
-			w := r.h.snapshot()
-			r.notice(w)
-			rest := slices.DeleteFunc(slices.Clone(m.zones), func(id string) bool {
-				return r.failed[id] != "" || slices.Contains(r.theirs, id) || !w.waits(w.zone(id))
-			})
-			lost := slices.ContainsFunc(rest, func(id string) bool { return w.source(w.zone(id)) != to })
-			if !lost || !slices.Contains(r.theirs, lead) {
-				break
+// rescue looks after zones whose music should go on from another receiver, but that don't hear it: somebody took the zone there
+// that they get it from, or they didn't get into the group, which is worth one more try. Zones without a way go back to what
+// they did before the link. It returns true if something else is to be expected now.
+func (r *runner) rescue(ctx context.Context, d *draft, w *world) bool {
+	r.notice(w)
+	for i := range r.moves {
+		m := &r.moves[i]
+		var stuck []string
+		m.zones = slices.DeleteFunc(slices.Clone(m.zones), func(id string) bool {
+			if slices.Contains(r.theirs, id) || !w.waits(w.zone(id)) {
+				return true
 			}
-			next := planner(func(c choices) *draft { return planConnect(w, connectTask{zones: rest, input: to.input}, c) }).unasked()
-			if next == nil || len(next.moves) > 0 || !r.has(next.touched()) {
-				break // They stay silent, and people can resume the music.
+			heard := w.sound(w.zone(id))
+			if r.failed[id] != "" && heard == (source{}) {
+				stuck = append(stuck, id)
 			}
-			another := r.runner()
-			another.expect(next)
-			if another.run(ctx, next.steps) != nil {
-				return
-			}
-			route := another.conclude(ctx, next).Route
-			lead, to = next.lead, next.target
-			if len(route.ZoneIDs) == 0 {
-				continue
-			}
-			route.Restart = true
-			result.Moves = slices.DeleteFunc(result.Moves, func(old Move) bool { return old.From == m.from.receiver })
-			result.Moves = append(result.Moves, Move{From: m.from.receiver, Route: *route})
-			result.Ended = remove(result.Ended, m.from.receiver)
-			for _, id := range route.ZoneIDs {
-				delete(r.missed, id)
-			}
-			if route.ReceiverID != m.to.receiver {
-				r.h.Own(m.to.receiver, false)
-			}
+			// Another app can link a zone to something else, too.
+			return r.failed[id] != "" || heard != source{} && heard.receiver != m.from.receiver && heard.receiver != m.to.receiver
+		})
+		r.sendHome(context.WithoutCancel(ctx), d.before, stuck)
+		alone := !slices.Contains(m.zones, m.lead)
+		lost := slices.DeleteFunc(slices.Clone(m.zones), func(id string) bool {
+			return w.source(w.zone(id)) == m.to || !alone && slices.Contains(r.late, id)
+		})
+		if len(lost) == 0 {
+			continue
 		}
+		var next *draft
+		if alone || !m.again {
+			next = planner(func(c choices) *draft { return planConnect(w, connectTask{zones: m.zones, input: m.to.input}, c) }).unasked()
+		}
+		if next == nil || len(next.moves) > 0 || !r.has(next.touched()) {
+			m.zones = without(m.zones, lost)
+			r.sendHome(context.WithoutCancel(ctx), d.before, lost)
+			continue
+		}
+		r.h.log.Info("music of others didn't arrive, looking for another way", "from", m.to.receiver, "to", next.target.receiver, "zones", lost)
+		r.expect(next)
+		r.h.rememberInputs(ctx, w, next)
+		r.late = without(r.late, m.zones)
+		if r.run(ctx, next.steps) != nil {
+			return false
+		}
+		r.h.Own(m.to.receiver, false)
+		m.to, m.lead, m.again = next.target, next.lead, !alone
+		return true
 	}
-}
-
-// hope is what a zone should hear, and from which zone it gets that.
-type hope struct {
-	source
-	lead string
+	return false
 }
 
 // settled reads the claimed receivers until all zones hear what they should, or for a moment at most. Zones without their
-// leader wait for nothing.
-func (r *runner) settled(ctx context.Context, expected map[string]hope) *world {
+// leader wait for nothing, and neither do those that an earlier look missed.
+func (r *runner) settled(ctx context.Context, d *draft) *world {
 	h := r.h
 	for begin := h.now(); ; {
 		h.refresh(context.WithoutCancel(ctx), r.awake(), 0, h.pace.power)
 		w := h.snapshot()
-		gone := func(id string) bool { return r.failed[id] != "" || r.takenIn(w, id) }
+		gone := func(id string) bool { return r.failed[id] != "" || r.missed[id] != "" || r.takenIn(w, id) }
 		done := true
-		for id, s := range expected {
-			if owner, z := w.zone(id); z != nil && w.source(owner, z) != s.source && !gone(id) && !gone(s.lead) {
-				done = false
-			}
+		for _, m := range append(slices.Clone(r.moves), move{to: d.target, lead: d.lead, zones: d.zones}) {
+			done = done && (gone(m.lead) || !slices.ContainsFunc(m.zones, func(id string) bool {
+				owner, z := w.zone(id)
+				return z != nil && w.source(owner, z) != m.to && !gone(id)
+			}))
 		}
 		if done || h.now().Sub(begin) > h.pace.react || pause(ctx, h.pace.step) != nil {
 			return w
@@ -657,6 +669,9 @@ func (r *runner) settled(ctx context.Context, expected map[string]hope) *world {
 }
 
 func (h *House) route(w *world, s source, lead string, zones, late []string) *Route {
+	if len(zones) > 0 && !slices.Contains(zones, lead) {
+		lead = zones[0] // Somebody took the leader, but others on its receiver go on.
+	}
 	route := &Route{ReceiverID: s.receiver, LeaderZoneID: lead, Input: s.input, ZoneIDs: zones}
 	for _, id := range zones {
 		if slices.Contains(late, id) {
