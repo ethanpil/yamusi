@@ -162,7 +162,8 @@ timers that are due during the test come after it. A schedule that is more than 
 
 At the end, copy or download the report. It hides names, addresses, and serial numbers.
 
-If yamusi isn't installed or doesn't start, run the test as a command. Stop yamusi first, because both use the same ports.
+If yamusi isn't installed or doesn't start, run the test as a command. Stop yamusi first, because both use the same ports. The
+test skips receivers that are still linked, so stop the music in all zones before that.
 
 ```sh
 docker compose stop
