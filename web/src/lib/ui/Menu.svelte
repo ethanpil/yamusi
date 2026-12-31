@@ -28,9 +28,11 @@
     icon?: string;
     /** Shows this and an arrow instead of the icon. */
     text?: string;
+    /** Narrower, for rows where the text needs the room. */
+    slim?: boolean;
   }
 
-  let { label, items, icon = glyphs.more, text }: Props = $props();
+  let { label, items, icon = glyphs.more, text, slim = false }: Props = $props();
 
   const gap = 4;
   let opened = $state.raw<{ label: string; items: MenuItem[] } | null>(null);
@@ -133,6 +135,7 @@
   <IconButton
     {label}
     {icon}
+    class={slim ? 'slim' : undefined}
     bind:element={button}
     aria-haspopup="menu"
     aria-expanded={open}
@@ -171,6 +174,19 @@
 {/if}
 
 <style>
+  :global(button.icon-button.slim) {
+    position: relative;
+    width: 30px;
+    border-radius: 15px;
+  }
+
+  /* Fingers can hit it as easily as others. */
+  :global(button.icon-button.slim)::after {
+    content: '';
+    position: absolute;
+    inset: 0 -2px 0 -12px;
+  }
+
   .named {
     flex: none;
     display: flex;

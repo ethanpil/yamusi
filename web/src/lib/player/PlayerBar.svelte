@@ -9,6 +9,7 @@
   import { selection } from '$lib/selection.svelte';
   import Button from '$lib/ui/Button.svelte';
   import Cover from '$lib/ui/Cover.svelte';
+  import FavoriteButton from '$lib/ui/FavoriteButton.svelte';
   import { glyphs } from '$lib/ui/glyphs';
   import Icon from '$lib/ui/Icon.svelte';
   import Line from '$lib/ui/Line.svelte';
@@ -50,6 +51,13 @@
   const spoken = $derived([total && spokenTime(total), place && `song ${place}`, format].filter(Boolean));
 </script>
 
+{#snippet heart()}
+  <!-- Its room stays while the next song loads. -->
+  {#if stream?.now.trackId && !now.starting}
+    <span class="heart">{#if details.current}<FavoriteButton track={details.current} />{/if}</span>
+  {/if}
+{/snippet}
+
 <div class={['bar', { compact, on: selection.ids.length }]}>
   {#if selection.ids.length}
     {#if total}
@@ -80,6 +88,7 @@
         </span>
         <span class="visually-hidden">, open player</span>
       </button>
+      {#if !compact}{@render heart()}{/if}
       <Transport short={compact} />
       {#if !compact}<QueueButton />{/if}
     </div>
@@ -105,6 +114,7 @@
       <button type="button" class="zones clip" onclick={openZones}>
         {#if selection.ids.length}<ZonesLabel {selection} />{:else}Choose zones{/if}
       </button>
+      {@render heart()}
       <QueueButton />
       {#if canAnnounce}<AnnounceButton />{/if}
     </div>
@@ -122,7 +132,7 @@
     justify-content: flex-end; /* What has no room in the first row stays below its usual place. */
     gap: 10px 24px;
     min-height: 84px;
-    padding: 12px 24px;
+    padding: 12px 24px max(12px, env(safe-area-inset-bottom));
     background: var(--raised);
   }
 
@@ -223,6 +233,12 @@
     vertical-align: -2px;
   }
 
+  .heart {
+    flex: none;
+    width: var(--tap);
+    --heart: currentColor;
+  }
+
   .volume {
     flex: 1 1 200px;
     display: flex;
@@ -248,7 +264,7 @@
     justify-content: flex-start;
     gap: 6px 16px;
     min-height: 0;
-    padding: 12px 14px 14px;
+    padding: 12px 14px max(14px, env(safe-area-inset-bottom));
   }
 
   .compact .now,

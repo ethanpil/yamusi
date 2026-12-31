@@ -118,7 +118,7 @@
       </span>
     </button>
     <span class="heart"><FavoriteButton {track} /></span>
-    <Menu label={`More for ${isolated(track.title)}`} {items} />
+    <Menu slim label={`More for ${isolated(track.title)}`} {items} />
   </div>
 {:else}
   <div class="song"></div>

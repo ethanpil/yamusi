@@ -33,7 +33,7 @@
     </span>
   </a>
   <IconButton label={`Play ${isolated(item.title)}`} icon={solids.play} solid size={18} onclick={() => play(item)} />
-  <Menu label={`More for ${isolated(item.title)}`} items={cardMenu(item)} />
+  <Menu slim label={`More for ${isolated(item.title)}`} items={cardMenu(item)} />
 </div>
 
 <style>

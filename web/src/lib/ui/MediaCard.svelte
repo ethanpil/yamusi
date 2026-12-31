@@ -20,7 +20,7 @@
     onplay?: () => void;
     /** The selected zones hear it. */
     current?: boolean;
-    /** Adds a menu at the end of the text. */
+    /** Adds a menu to the corner of the cover. */
     menu?: MenuItem[];
   }
 
@@ -28,7 +28,7 @@
 </script>
 
 <!-- The height is fixed for long lists: the cover, and cardText from CardGrid. -->
-<article class={['card', { ended: menu }]}>
+<article class="card">
   <Cover src={art} name={title} {round} pixels={220} />
   {#if href}
     <a {href} class="title clip" dir="auto" {title}>{title}</a>
@@ -49,7 +49,7 @@
       <IconButton label={`Play ${isolated(title)}`} icon={solids.play} solid size={18} onclick={onplay} />
     </div>
   {/if}
-  {#if menu}<div class="end"><Menu label={`More for ${isolated(title)}`} items={menu} /></div>{/if}
+  {#if menu}<div class="menu"><Menu label={`More for ${isolated(title)}`} items={menu} /></div>{/if}
 </article>
 
 <style>
@@ -129,16 +129,26 @@
     color: var(--on-accent);
   }
 
-  .ended .title,
-  .ended .detail {
-    margin-right: 40px;
+  /* The upper right corner, so that the title has the whole width. */
+  .menu {
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    display: flex;
   }
 
-  .end {
-    position: absolute;
-    right: -8px;
-    bottom: 9px; /* In line with the title. */
-    display: flex;
+  /* Can be read on every cover. The circle is smaller than what fingers can hit. */
+  .menu > :global(button) {
+    border: 4px solid transparent;
+    background: rgb(15 9 13 / 0.62) padding-box;
+    color: #fff;
+    --focus: var(--accent);
+  }
+
+  @media (hover: hover) {
+    .menu > :global(button:hover:enabled) {
+      background: rgb(15 9 13 / 0.85) padding-box;
+    }
   }
 
   .play span:not(.current),

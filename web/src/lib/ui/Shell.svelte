@@ -128,6 +128,7 @@
       {#if more.length}
         <span class={['more', { current: more.some(isCurrent) }]}>
           <Menu
+            slim
             label="More pages"
             items={more.map(({ label, href }) => ({ label, run: () => router.go(href) }))}
           />
@@ -268,9 +269,9 @@
     color: var(--muted);
   }
 
+  /* The bar itself leaves room for the line at the bottom of phones, so that its color goes to the edge. */
   .player {
     flex: none;
-    padding-bottom: env(safe-area-inset-bottom);
   }
 
   @media (max-width: 999px) {
@@ -321,6 +322,12 @@
 
   /* Otherwise, the menu at the end is cut off. */
   @media (max-width: 379px) {
+    nav {
+      gap: 2px;
+      padding-right: 6px;
+      padding-left: 6px;
+    }
+
     nav a {
       padding: 0 5px;
     }
