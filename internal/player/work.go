@@ -62,9 +62,12 @@ func (p *Player) endStep(s *stream) {
 // step does the next thing and returns when to look again. 0 means: only when something changes.
 func (p *Player) step(ctx context.Context, s *stream) time.Duration {
 	p.mu.Lock()
+	wait := p.nod(s)
 	goal, done := s.goal, s.done
 	p.mu.Unlock()
 	switch {
+	case wait > 0:
+		return wait
 	case !goal.playing && done.playing:
 		return p.halt(ctx, s)
 	case goal.playing && (!done.playing || done.load != goal.load):
@@ -559,7 +562,14 @@ func (p *Player) act(s *stream, v verdict, o house.Observation) time.Duration {
 	case plays:
 		return p.playsOn(s, o)
 	case wentOn:
+		began := now
+		if o.Position != nil {
+			began = o.At.Add(-p.inTime(*o.Position))
+		}
+		// It should have stopped, but a timer came too late, or the receiver didn't listen.
+		tired := p.house.SleepsAfterSong(s.withLost(), began.Add(-house.SongSoon))
 		p.advance(s)
+		p.house.SongOver(tired)
 		return time.Millisecond // Judge again, with the new song.
 	case ended:
 		p.countPlay(s)
@@ -574,14 +584,19 @@ func (p *Player) act(s *stream, v verdict, o house.Observation) time.Duration {
 			if s.busy > 0 {
 				return p.pace.loading
 			}
+			p.songOver(s)
 			p.finish(s)
 			return 0
 		}
 		s.goTo(next, now, p.speed)
+		p.songOver(s)
 		p.save(s, false)
 		p.changed()
 		return time.Millisecond
 	case wrongSong, interrupted:
+		if v == wrongSong && s.overdue(now, p.speed) > -nearEnd(s.length) && p.endsForSome(s) {
+			return p.act(s, ended, o) // The receiver plays the next song, although it was told to forget it.
+		}
 		if s.busy > 0 {
 			s.disturbed = true
 			return p.pace.loading
@@ -685,7 +700,6 @@ func (p *Player) playsOn(s *stream, o house.Observation) time.Duration {
 
 // nextCheck returns when something is due.
 func (p *Player) nextCheck(s *stream, now time.Time) time.Duration {
-	inTime := func(music time.Duration) time.Duration { return time.Duration(float64(music) / p.speed) }
 	wait := p.pace.tick
 	soon := func(in time.Duration) {
 		if in > 0 {
@@ -697,11 +711,11 @@ func (p *Player) nextCheck(s *stream, now time.Time) time.Duration {
 		if left <= 0 {
 			return min(p.pace.loading, p.pace.tick)
 		}
-		soon(inTime(left))
-		soon(inTime(left - p.pace.ahead))
+		soon(p.inTime(left))
+		soon(p.inTime(left - p.pace.ahead))
 	}
 	if !s.counted {
-		soon(inTime(s.countsAfter() - s.heard - s.passed(now, p.speed)))
+		soon(p.inTime(s.countsAfter() - s.heard - s.passed(now, p.speed)))
 	}
 	return wait
 }
@@ -758,11 +772,14 @@ func (p *Player) finish(s *stream) {
 // prepareNext gives the receiver the song that follows, shortly before the end. It does one part at a time in the
 // background. mu is held.
 func (p *Player) prepareNext(s *stream) {
-	if s.queue == nil || s.length == 0 || !s.goal.playing || s.done != s.goal {
+	if s.queue == nil || s.length == 0 || !s.goal.playing || s.done != s.goal || s.telling {
 		return
 	}
 	want := ""
 	index, ok := s.queue.following()
+	if ok && p.endsForSome(s) {
+		ok = false
+	}
 	if ok {
 		want = s.queue.entries[index].ID
 	}
@@ -827,6 +844,7 @@ func (p *Player) sendNext(s *stream, q order, mark *preparation) {
 		s.next = &next.load
 		s.tell(next.load)
 	}
+	s.telling = true
 	p.mu.Unlock()
 	if next != nil {
 		err = receiver.SetNext(p.base, next.media) // A canceled request would overlap with others.
@@ -835,6 +853,10 @@ func (p *Player) sendNext(s *stream, q order, mark *preparation) {
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	s.telling = false
+	if next != nil || err == nil { // Otherwise, it is tried again with the next look, and not without a pause.
+		signal(s.kick) // Something else can be wanted by now.
+	}
 	if s.ready != mark {
 		return
 	}

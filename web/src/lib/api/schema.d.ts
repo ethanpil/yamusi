@@ -3091,9 +3091,11 @@ export interface components {
             scanEvery?: "hourly" | "daily" | "weekly" | "monthly" | "manual";
         };
         SleepInput: {
+            /** @description Zones hear the song to the end that plays when the time is up, for up to 30 more minutes. With 0 minutes, they hear this one to the end, however long it is. If it is paused for 5 minutes or something without an end plays, they go off */
+            finishSong?: boolean;
             /**
              * Format: int64
-             * @description 0 ends the timer
+             * @description 0 ends the timer, or means the end of this song with finishSong
              */
             minutes: number;
         };
@@ -3465,6 +3467,8 @@ export interface components {
             name: string;
             power: boolean;
             receiverId: string;
+            /** @description The zone goes off when the song ends that plays at sleepAt */
+            sleepAfterSong?: boolean;
             /** Format: date-time */
             sleepAt?: string;
             /**
@@ -3507,9 +3511,11 @@ export interface components {
             zoneIds: string[];
         };
         ZonesSleepInput: {
+            /** @description Zones hear the song to the end that plays when the time is up, for up to 30 more minutes. With 0 minutes, they hear this one to the end, however long it is. If it is paused for 5 minutes or something without an end plays, they go off */
+            finishSong?: boolean;
             /**
              * Format: int64
-             * @description 0 ends the timer
+             * @description 0 ends the timer, or means the end of this song with finishSong
              */
             minutes: number;
             zoneIds: string[];

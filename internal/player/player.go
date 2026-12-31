@@ -9,6 +9,7 @@
 //   - work.go is the goroutine of each stream. Nothing else sends music to a receiver.
 //   - leave.go deals with zones that others switched, and with receivers that vanish.
 //   - action.go lets one change of zones at a time reach the streams that it can affect.
+//   - sleep.go ends the music with a song when a sleep timer wants that.
 //   - play.go, control.go, edit.go, and undo.go are what people ask for. receiver.go is about
 //     what receivers bring themselves. view.go is what they see.
 //   - save.go keeps all of it for the next start.

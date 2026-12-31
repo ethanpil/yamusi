@@ -72,6 +72,11 @@
   const withSound = $derived(player.zones.filter((zone) => zone.soundVersion).map((zone) => zone.id));
   const album = $derived(stream?.now.album ?? '');
   const asleepIn = $derived(player.sleepAt ? (player.sleepAt - clock.now) / 1000 : null);
+  const sleepLabel = $derived.by(() => {
+    if (asleepIn === null) return 'Sleep timer';
+    // The clock is only known to about a second.
+    return player.sleepAfterSong && asleepIn < 2 ? 'Off after song' : `Off in ${length(asleepIn)}`;
+  });
 
   $effect(() => {
     if (!selection.ids.length) onclose();
@@ -189,7 +194,7 @@
         {/if}
         {@render tool(
           glyphs.sleep,
-          asleepIn === null ? 'Sleep timer' : `Off in ${length(asleepIn)}`,
+          sleepLabel,
           () => (sleepOpen = true),
           false,
           asleepIn !== null,

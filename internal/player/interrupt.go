@@ -97,7 +97,7 @@ func (p *Player) Interrupt(ctx context.Context, req InterruptRequest) (*Outcome,
 	p.mu.Unlock()
 	changed := false
 	result, err := p.house.Connect(a.ctx, house.ConnectRequest{ //nolint:contextcheck // a.ctx comes from ctx.
-		ZoneIDs: req.ZoneIDs, Resolve: req.Resolve, Avoid: req.Avoid, Before: func(now house.Saved) {
+		ZoneIDs: req.ZoneIDs, Resolve: req.Resolve, Avoid: req.Avoid, Brief: true, Before: func(now house.Saved) {
 			changed = true
 			p.mu.Lock()
 			i.before.saved = now

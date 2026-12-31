@@ -16,7 +16,31 @@ const (
 	// sleepGrace is how late a timer may still turn a zone off, such as after a restart or when its receiver
 	// didn't answer.
 	sleepGrace = 30 * time.Minute
+	// maxSongWait is how much later a zone may go off because of its song. Whoever chose the end of this song means it,
+	// so then it is maxSleep.
+	maxSongWait = 30 * time.Minute
+	// songDrift is how far off the saved end of a song may be, to spare the database.
+	songDrift = 10 * time.Second
+	// SongSoon is how much later than a song a timer may end and still go with it. The end isn't known exactly, and
+	// nobody wants a moment of the next song.
+	SongSoon = 3 * time.Second
 )
+
+// songWait belongs to a timer that waits for the end of a song.
+type songWait struct {
+	// Latest is when the zone goes off in any case.
+	Latest time.Time `json:"latest"`
+	// Ends is when the song should end. After a restart, it says how late the timer is.
+	Ends time.Time `json:"ends"`
+}
+
+func (w songWait) equal(o songWait) bool { return w.Latest.Equal(o.Latest) && w.Ends.Equal(o.Ends) }
+
+// endSleep forgets the timer of a zone.
+func (m *memory) endSleep(zone string) {
+	delete(m.Sleep, zone)
+	delete(m.SleepSongs, zone)
+}
 
 // SetSleep turns zones off after a number of minutes. 0 ends the timer.
 //
@@ -25,6 +49,17 @@ const (
 // isn't running or a receiver doesn't answer when the time is up, the zones go off later, but not after half an hour.
 // Playing something there or turning them on in the meantime ends that.
 func (h *House) SetSleep(ctx context.Context, zoneIDs []string, minutes int) error {
+	return h.setSleep(ctx, zoneIDs, minutes, false)
+}
+
+// SleepAfterSong is SetSleep for zones that hear the song to the end that plays when the time is up, but for no more than
+// maxSongWait. 0 minutes mean the song that plays now, however long it is. Zones that hear nothing with an end, such as a
+// station or an input, go off when the time is up.
+func (h *House) SleepAfterSong(ctx context.Context, zoneIDs []string, minutes int) error {
+	return h.setSleep(ctx, zoneIDs, minutes, true)
+}
+
+func (h *House) setSleep(ctx context.Context, zoneIDs []string, minutes int, afterSong bool) error {
 	done, err := h.command()
 	if err != nil {
 		return err
@@ -43,18 +78,115 @@ func (h *House) SetSleep(ctx context.Context, zoneIDs []string, minutes int) err
 		}
 	}
 	at := h.now().Add(time.Duration(minutes) * time.Minute)
+	latest := at.Add(maxSongWait)
+	if minutes == 0 {
+		latest = at.Add(maxSleep * time.Minute)
+	}
 	h.remember(ctx, func(m *memory) {
 		for _, id := range zones {
-			delete(m.Sleep, id)
-			if minutes > 0 {
+			m.endSleep(id)
+			if minutes > 0 || afterSong {
 				m.Sleep[id] = at
+			}
+			if afterSong {
+				m.SleepSongs[id] = songWait{Latest: latest}
 			}
 		}
 	})
+	h.timersChanged()
 	signal(h.sleepers)
 	h.changed()
 	h.clearOwnTimers(ctx, zones)
 	return nil
+}
+
+func (h *House) timersChanged() {
+	if h.options.OnTimers != nil {
+		h.options.OnTimers()
+	}
+}
+
+// SleepsAfterSong returns the zones that go off with a song that ends at a time.
+func (h *House) SleepsAfterSong(zoneIDs []string, end time.Time) []string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return slices.DeleteFunc(slices.Clone(zoneIDs), func(id string) bool {
+		_, waits := h.memory.SleepSongs[id]
+		return !waits || h.memory.Sleep[id].After(end.Add(SongSoon))
+	})
+}
+
+// Sleepy returns the zones whose sleep timers are up, or will be in a moment, whether they wait for a song or not.
+func (h *House) Sleepy(zoneIDs []string) []string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	soon := h.now().Add(SongSoon)
+	return slices.DeleteFunc(slices.Clone(zoneIDs), func(id string) bool {
+		at, ok := h.memory.Sleep[id]
+		return !ok || at.After(soon)
+	})
+}
+
+// SongOver turns off zones whose timers waited for a song that ended now. It returns at once.
+func (h *House) SongOver(zoneIDs []string) {
+	if len(zoneIDs) == 0 {
+		return
+	}
+	h.goRun(func(ctx context.Context) {
+		now := h.now()
+		h.remember(ctx, func(m *memory) {
+			for _, id := range zoneIDs {
+				if _, waits := m.SleepSongs[id]; waits && !m.Sleep[id].After(now.Add(SongSoon)) {
+					m.Sleep[id] = now
+					delete(m.SleepSongs, id)
+				}
+			}
+		})
+		signal(h.sleepers)
+		h.changed()
+	})
+}
+
+// stopWaiting makes ordinary timers of those that wait for a song in vain: because it is over, was paused, or takes too
+// long. It reports whether there were any.
+func (h *House) stopWaiting(ctx context.Context, zones []string) bool {
+	var ends map[string]time.Time
+	if h.options.SongEnds != nil {
+		ends = h.options.SongEnds(zones)
+	}
+	now, stopped := h.now(), false
+	h.remember(ctx, func(m *memory) {
+		for _, id := range zones {
+			wait, waits := m.SleepSongs[id]
+			at := m.Sleep[id]
+			if !waits || at.After(now) {
+				continue // Someone ended or changed it.
+			}
+			if end, plays := ends[id]; plays && now.Before(wait.Latest) {
+				if end.After(wait.Latest) {
+					end = wait.Latest
+				}
+				if end.Sub(wait.Ends).Abs() > songDrift {
+					wait.Ends = end
+					m.SleepSongs[id] = wait
+				}
+				continue
+			}
+			// If the song ended long ago, while yamusi was off, it is too late to turn off the zone.
+			if wait.Ends.After(at) {
+				at = wait.Ends
+			}
+			if at.After(now) {
+				at = now
+			}
+			m.Sleep[id], stopped = at, true
+			delete(m.SleepSongs, id)
+		}
+	})
+	if stopped {
+		h.changed()
+	}
+	return stopped
 }
 
 // clearOwnTimers ends timers that were set with the remote control, so that there is only one.
@@ -90,6 +222,7 @@ func (h *House) runSleepTimers(ctx context.Context) {
 		now := h.now()
 		var next time.Time
 		up := map[string]time.Time{}
+		var waiting []string
 		h.mu.Lock()
 		for id, at := range h.memory.Sleep {
 			switch {
@@ -97,6 +230,8 @@ func (h *House) runSleepTimers(ctx context.Context) {
 				if next.IsZero() || at.Before(next) {
 					next = at
 				}
+			case h.waitsForSong(id):
+				waiting = append(waiting, id)
 			case !h.drowsy[id].Equal(at):
 				up[id], h.drowsy[id] = at, at
 			}
@@ -105,7 +240,13 @@ func (h *House) runSleepTimers(ctx context.Context) {
 		if len(up) > 0 {
 			h.goRun(func(ctx context.Context) { h.fallAsleep(ctx, up) })
 		}
+		if len(waiting) > 0 && h.stopWaiting(ctx, waiting) {
+			continue
+		}
 		wait := time.Hour
+		if len(waiting) > 0 {
+			wait = h.pace.active // The song can be paused, or make room for something else.
+		}
 		if !next.IsZero() {
 			wait = min(wait, next.Sub(now))
 		}
@@ -119,6 +260,12 @@ func (h *House) runSleepTimers(ctx context.Context) {
 		case <-timer.C:
 		}
 	}
+}
+
+// waitsForSong is called with mu held.
+func (h *House) waitsForSong(zone string) bool {
+	_, waits := h.memory.SleepSongs[zone]
+	return waits
 }
 
 // forgetTimers ends the timers of zones that somebody turned off. Otherwise, a zone that is on again by then would go
@@ -144,7 +291,7 @@ func (h *House) forgetTimers(ctx context.Context, on map[string]bool) {
 	}
 	h.remember(ctx, func(m *memory) {
 		for _, id := range off {
-			delete(m.Sleep, id)
+			m.endSleep(id)
 		}
 	})
 	h.changed()
@@ -218,18 +365,28 @@ func (h *House) drowsyZones(ctx context.Context, timers map[string]time.Time, ag
 }
 
 // stayAwake ends the timers of zones that should have gone off, but didn't yet, because somebody plays something there now.
-func (h *House) stayAwake(ctx context.Context, zones []string) {
+// If that is brief, timers that wait for the end of a song stay, because the song goes on afterward.
+func (h *House) stayAwake(ctx context.Context, zones []string, brief bool) {
 	now, ended := h.now(), false
 	h.remember(ctx, func(m *memory) {
 		for _, id := range zones {
-			if at, ok := m.Sleep[id]; ok && !at.After(now) {
-				delete(m.Sleep, id)
+			_, waits := m.SleepSongs[id]
+			if at, ok := m.Sleep[id]; ok && !at.After(now) && !(waits && brief) {
+				m.endSleep(id)
 				ended = true
 			}
 		}
 	})
 	if ended {
+		h.timersChanged()
 		h.changed()
+	}
+}
+
+// StayAwake is stayAwake for zones that somebody switched without yamusi while their timers waited for a song. It returns at once.
+func (h *House) StayAwake(zones []string) {
+	if len(zones) > 0 {
+		h.goRun(func(ctx context.Context) { h.stayAwake(ctx, zones, false) })
 	}
 }
 
@@ -241,7 +398,7 @@ func (h *House) endTimers(ctx context.Context, timers map[string]time.Time, zone
 	h.remember(ctx, func(m *memory) {
 		for _, id := range zones {
 			if m.Sleep[id].Equal(timers[id]) {
-				delete(m.Sleep, id)
+				m.endSleep(id)
 			}
 		}
 	})

@@ -96,6 +96,7 @@ func (p *Player) chooseSwitched(s *stream, o house.Observation, v verdict) {
 		})
 	}
 	p.choose(request{zones: zones, wanted: p.now()})
+	p.house.StayAwake(zones)
 }
 
 func later(a, b time.Time) time.Time {

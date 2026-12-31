@@ -373,9 +373,13 @@ class Actions {
     return this.#send(() => call(api.PUT('/api/v1/zones/mute', { body: { zoneIds, muted } })));
   }
 
-  /** Turns the selected zones off after a while. 0 ends the timer. */
-  sleep(minutes: number, zoneIds = selection.ids): Promise<boolean> {
-    return this.#send(() => call(api.PUT('/api/v1/zones/sleep', { body: { zoneIds, minutes } })));
+  /**
+   * Turns the selected zones off after a while. 0 ends the timer. With finishSong, the song that plays then goes on to
+   * its end, and 0 means the one that plays now.
+   */
+  sleep(minutes: number, finishSong = false, zoneIds = selection.ids): Promise<boolean> {
+    const body = { zoneIds, minutes, finishSong };
+    return this.#send(() => call(api.PUT('/api/v1/zones/sleep', { body })));
   }
 
   /** Sets shuffle or repeat. */

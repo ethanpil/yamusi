@@ -139,6 +139,8 @@ func (l *lab) open(o labOptions) {
 	ctx, cancel := context.WithCancel(context.Background())
 	options := house.Options{Store: db, Finder: quietFinder{upnp.NewFinder(log)}, Log: log, Speed: 20}
 	options.OnSleep = func(ctx context.Context, zones []string) []string { return l.Sleep(ctx, zones) }
+	options.SongEnds = func(zones []string) map[string]time.Time { return l.SongEnds(zones) }
+	options.OnTimers = func() { l.TimersChanged() }
 	if !o.deaf {
 		options.Events = events.Listen(ctx, 0, log)
 	}

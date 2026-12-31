@@ -66,11 +66,21 @@ export class Player {
   );
   /** Whether a selected zone is on. */
   on: boolean = $derived(this.#audible.length > 0);
-  /** When the first sleep timer of the selected zones ends. */
-  sleepAt: number | null = $derived.by(() => {
-    const times = this.zones.flatMap((zone) => (zone.sleepAt ? Date.parse(zone.sleepAt) : []));
-    return times.length ? Math.min(...times) : null;
-  });
+  /** The first sleep timer of the selected zones. */
+  #sleep = $derived.by(() =>
+    this.zones
+      .flatMap(({ sleepAt, sleepAfterSong = false }) =>
+        sleepAt ? { at: Date.parse(sleepAt), afterSong: sleepAfterSong } : [],
+      )
+      .reduce<{ at: number; afterSong: boolean } | null>(
+        (first, timer) => (!first || timer.at < first.at ? timer : first),
+        null,
+      ),
+  );
+  /** When it ends. */
+  sleepAt: number | null = $derived(this.#sleep?.at ?? null);
+  /** Whether the song that plays then goes on to its end. */
+  sleepAfterSong: boolean = $derived(this.#sleep?.afterSong ?? false);
 
   constructor(home: House, chosen: Selection) {
     this.#house = home;

@@ -311,6 +311,14 @@ func TestPowerVolumeMuteAndSleep(t *testing.T) {
 		t.Error("the sleep timer didn't end")
 	}
 	h.want(422, h.send("PUT", "zones/sleep", map[string]any{"zoneIds": both, "minutes": 721}))
+	if h.zone(main).SleepAfterSong {
+		t.Error("the timer waits for a song without being asked")
+	}
+	h.want(204, h.send("PUT", "zones/sleep", map[string]any{"zoneIds": both, "minutes": 45, "finishSong": true}))
+	h.want(204, h.send("PUT", "zones/"+other+"/sleep", map[string]any{"minutes": 45}))
+	if !h.zone(main).SleepAfterSong || h.zone(other).SleepAfterSong {
+		t.Error("the wrong timers wait for a song")
+	}
 
 	h.act("PUT", "zones/"+zone2+"/power", map[string]any{"on": true})
 	h.act("PUT", "zones/"+main+"/power", map[string]any{"on": false})

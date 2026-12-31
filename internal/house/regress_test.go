@@ -172,6 +172,75 @@ func TestSleepTimerTriesAgain(t *testing.T) {
 	})
 }
 
+// TestSleepTimerWaitsForSongs: the player says when songs end, and the house does the rest.
+func TestSleepTimerWaitsForSongs(t *testing.T) {
+	// asleep is a house that was off since the timer of its zone was up, with a player that says when the song ends.
+	asleep := func(t *testing.T, at time.Duration, wait songWait, end func() (time.Time, bool)) *lab {
+		l := newLab(t, labOptions{}, sim.RXS602)
+		l.turnOn("a.main")
+		l.stop()
+		db, err := store.Open(t.Context(), l.path)
+		must(t, err)
+		_, err = memorySetting.Update(t.Context(), db, func(m *memory) error {
+			m.Sleep = map[string]time.Time{l.id("a.main"): time.Now().Add(at)}
+			m.SleepSongs = map[string]songWait{l.id("a.main"): wait}
+			return nil
+		})
+		must(t, err)
+		must(t, db.Close())
+		l.open(labOptions{options: Options{SongEnds: func(zones []string) map[string]time.Time {
+			ends := map[string]time.Time{}
+			if at, plays := end(); plays {
+				ends[zones[0]] = at
+			}
+			return ends
+		}}})
+		return l
+	}
+	later := func() time.Time { return time.Now().Add(time.Hour) }
+	t.Run("until it is over", func(t *testing.T) {
+		var over atomic.Bool
+		l := asleep(t, -time.Hour, songWait{Latest: later()}, func() (time.Time, bool) { return later(), !over.Load() })
+		time.Sleep(4 * l.pace.active)
+		l.wantOn(true, "a.main")
+		over.Store(true)
+		l.eventually("the zone is off", func() bool { return !l.zone("a.main").On })
+		l.eventually("the timer ended", func() bool { return l.timer("a.main") == nil })
+	})
+	t.Run("not forever", func(t *testing.T) {
+		l := asleep(t, -time.Hour, songWait{Latest: time.Now().Add(-time.Minute), Ends: later()}, func() (time.Time, bool) { return later(), true })
+		l.eventually("the zone is off", func() bool { return !l.zone("a.main").On })
+	})
+	t.Run("a song that ended a moment ago", func(t *testing.T) {
+		l := asleep(t, -time.Hour, songWait{Latest: later(), Ends: time.Now().Add(-time.Minute)}, func() (time.Time, bool) { return time.Time{}, false })
+		l.eventually("the zone is off", func() bool { return !l.zone("a.main").On })
+	})
+	t.Run("too late", func(t *testing.T) {
+		l := asleep(t, -2*time.Hour, songWait{Latest: later(), Ends: time.Now().Add(-time.Hour)}, func() (time.Time, bool) { return time.Time{}, false })
+		l.eventually("it gives up", func() bool { return l.timer("a.main") == nil })
+		l.wantOn(true, "a.main")
+	})
+	t.Run("people and announcements", func(t *testing.T) {
+		l := asleep(t, -time.Hour, songWait{Latest: later()}, func() (time.Time, bool) { return later(), true })
+		_, err := l.Connect(t.Context(), ConnectRequest{ZoneIDs: l.ids("a.main"), Brief: true})
+		must(t, err)
+		if l.timer("a.main") == nil {
+			t.Error("an announcement ended the timer")
+		}
+		_, err = l.Connect(t.Context(), ConnectRequest{ZoneIDs: l.ids("a.main")})
+		must(t, err)
+		if l.timer("a.main") != nil {
+			t.Error("the timer goes on")
+		}
+		// A new timer leaves nothing of the old one.
+		must(t, l.SleepAfterSong(t.Context(), l.ids("a.main"), 0))
+		must(t, l.SetSleep(t.Context(), l.ids("a.main"), 30))
+		if z, _ := l.Zone(l.id("a.main")); z.SleepAfterSong || z.SleepAt == nil {
+			t.Errorf("zone: %+v", z)
+		}
+	})
+}
+
 // movingFinder finds no UPnP service at first, and then one at another address.
 type movingFinder struct {
 	quietFinder

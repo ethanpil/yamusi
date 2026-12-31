@@ -604,6 +604,39 @@ const steps = {
     assert.equal(await hears('Patio'), null);
   },
 
+  'turns off a zone after the song': async () => {
+    await entry('Den').click();
+    await button(`Play ${album.title}`).click();
+    await until(async () => (await hears('Den'))?.state === 'playing', 'the music');
+    await button(/open player/).click();
+    const tool = (name) => dialog('Player').getByRole('button', { name, exact: true });
+    const timer = dialog('Sleep timer');
+    await tool('Sleep timer').click();
+    const finish = timer.getByRole('switch', { name: 'Finish the song' });
+    assert.equal(await finish.isChecked(), false);
+    await finish.click();
+    await timer.getByRole('button', { name: '15 min' }).click();
+    await tool('Off in 15 min').click();
+    assert.equal(await finish.isChecked(), true);
+    assert.equal((await zone('Den')).sleepAfterSong, true);
+    await finish.click();
+    await page.waitForTimeout(400); // Dialogs ignore taps right after they open.
+    await timer.getByRole('button', { name: 'End of song' }).click();
+    await tool('Off after song').waitFor();
+    // All songs take 120 seconds.
+    const { id } = await zone('Den');
+    await request('POST', '/control', { zoneIds: [id], command: 'seek', position: 114 });
+    await until(async () => {
+      const den = await zone('Den');
+      const playing = await hears('Den');
+      assert(!playing || playing.now.title === songs[0] || playing.state === 'loading', 'the next song plays');
+      return !den.power;
+    }, 'the end of the song');
+    assert.equal((await zone('Den')).sleepAt, undefined);
+    await dialog('Player').getByRole('button', { name: 'Close' }).click();
+    await entry('Patio').click();
+  },
+
   'plays the tuner, saves a preset, and changes the sound': async () => {
     const patio = await zone('Patio');
     await page.getByRole('link', { name: 'Radio' }).click();

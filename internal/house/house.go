@@ -54,6 +54,11 @@ type Options struct {
 	// OnSleep turns off zones whose sleep timer ended. If it is nil, the house does that alone, which
 	// ends yamusi's music in zones that hear it from them. It returns the zones that didn't go off, to try them again.
 	OnSleep func(ctx context.Context, zoneIDs []string) (failed []string)
+	// SongEnds returns when the songs end for which sleep timers wait. It leaves out zones that hear nothing with an end,
+	// and those whose song is over. They go off at once. If it is nil, no timer waits.
+	SongEnds func(zoneIDs []string) map[string]time.Time
+	// OnTimers reports that people set or ended sleep timers. It must return quickly. It may be nil.
+	OnTimers func()
 
 	// Speed makes the house look at receivers this many times more often, for simulated ones. The default is 1.
 	Speed float64
@@ -155,6 +160,8 @@ type memory struct {
 	Woken []string `json:"woken,omitempty"`
 	// Sleep is when to turn zones off.
 	Sleep map[string]time.Time `json:"sleep,omitempty"`
+	// SleepSongs holds the zones that hear their song to the end after that time. Each has a time in Sleep, too.
+	SleepSongs map[string]songWait `json:"sleepSongs,omitempty"`
 	// Forgotten are receivers that people removed, so that discovery doesn't bring them back.
 	Forgotten []string `json:"forgotten,omitempty"`
 }
@@ -164,12 +171,15 @@ var memorySetting = store.Setting[memory]{Key: "house.memory"}
 func (m memory) clone() memory {
 	m.Groups, m.Party, m.Forgotten = slices.Clone(m.Groups), slices.Clone(m.Party), slices.Clone(m.Forgotten)
 	m.Woken = slices.Clone(m.Woken)
-	m.Earlier, m.Sleep = maps.Clone(m.Earlier), maps.Clone(m.Sleep)
+	m.Earlier, m.Sleep, m.SleepSongs = maps.Clone(m.Earlier), maps.Clone(m.Sleep), maps.Clone(m.SleepSongs)
 	if m.Earlier == nil {
 		m.Earlier = map[string]string{}
 	}
 	if m.Sleep == nil {
 		m.Sleep = map[string]time.Time{}
+	}
+	if m.SleepSongs == nil {
+		m.SleepSongs = map[string]songWait{}
 	}
 	return m
 }
@@ -281,7 +291,8 @@ func (h *House) remember(ctx context.Context, change func(*memory)) {
 func (m memory) equal(o memory) bool {
 	return slices.Equal(m.Groups, o.Groups) && slices.Equal(m.Party, o.Party) && slices.Equal(m.Forgotten, o.Forgotten) &&
 		slices.Equal(m.Woken, o.Woken) &&
-		maps.Equal(m.Earlier, o.Earlier) && maps.EqualFunc(m.Sleep, o.Sleep, time.Time.Equal)
+		maps.Equal(m.Earlier, o.Earlier) && maps.EqualFunc(m.Sleep, o.Sleep, time.Time.Equal) &&
+		maps.EqualFunc(m.SleepSongs, o.SleepSongs, songWait.equal)
 }
 
 // add and remove keep a list free of repeats.

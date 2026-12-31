@@ -139,6 +139,7 @@ func (h *House) zoneView(d *device, w *world, f *yxc.ZoneFeatures) model.Zone {
 	}
 	if at, ok := h.memory.Sleep[zone.ID]; ok {
 		zone.SleepAt = &at
+		_, zone.SleepAfterSong = h.memory.SleepSongs[zone.ID]
 	}
 	return zone
 }

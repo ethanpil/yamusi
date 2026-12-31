@@ -3042,8 +3042,12 @@
       "SleepInput": {
         "additionalProperties": false,
         "properties": {
+          "finishSong": {
+            "description": "Zones hear the song to the end that plays when the time is up, for up to 30 more minutes. With 0 minutes, they hear this one to the end, however long it is. If it is paused for 5 minutes or something without an end plays, they go off",
+            "type": "boolean"
+          },
           "minutes": {
-            "description": "0 ends the timer",
+            "description": "0 ends the timer, or means the end of this song with finishSong",
             "format": "int64",
             "maximum": 720,
             "minimum": 0,
@@ -4171,6 +4175,10 @@
           "receiverId": {
             "type": "string"
           },
+          "sleepAfterSong": {
+            "description": "The zone goes off when the song ends that plays at sleepAt",
+            "type": "boolean"
+          },
           "sleepAt": {
             "format": "date-time",
             "type": "string"
@@ -4321,8 +4329,12 @@
       "ZonesSleepInput": {
         "additionalProperties": false,
         "properties": {
+          "finishSong": {
+            "description": "Zones hear the song to the end that plays when the time is up, for up to 30 more minutes. With 0 minutes, they hear this one to the end, however long it is. If it is paused for 5 minutes or something without an end plays, they go off",
+            "type": "boolean"
+          },
           "minutes": {
-            "description": "0 ends the timer",
+            "description": "0 ends the timer, or means the end of this song with finishSong",
             "format": "int64",
             "maximum": 720,
             "minimum": 0,

@@ -47,6 +47,11 @@ type stream struct {
 	// ready is on its way to become next. noNext is the entry for which that didn't work.
 	ready  *preparation
 	noNext string
+	// telling is true while the receiver gets the next song, or forgets it. Two such requests could overtake each other.
+	telling bool
+	// nodding are zones that go off because their song is over. The next one waits for that, but not longer than nodUntil.
+	nodding  []string
+	nodUntil time.Time
 	// recheck is true when zones came or went, so that the format may have to change.
 	recheck bool
 

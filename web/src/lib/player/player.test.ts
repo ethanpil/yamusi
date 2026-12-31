@@ -14,6 +14,7 @@ import ZonesLabel from '../zones/ZonesLabel.svelte';
 import InputGrid from './InputGrid.svelte';
 import NowPlaying from './NowPlaying.svelte';
 import PlayerBar from './PlayerBar.svelte';
+import SleepDialog from './SleepDialog.svelte';
 import { playerView } from './view.svelte';
 
 beforeEach(() => {
@@ -197,4 +198,42 @@ it('shows the album, time, place in the queue, and format in the bar', async () 
   show({ now: { kind: 'station', title: 'Night Jazz', artist: 'Late Night Quartet' }, queue: undefined });
   await vi.waitFor(() => expect(bar()).toContain('Late Night Quartet'));
   expect(bar()).not.toMatch(/\d:\d\d| of |FLAC/);
+});
+
+it('waits for the end of a song, and remembers that for timed choices', async () => {
+  const set = vi.fn((_body: unknown) => new Response(null, { status: 204 }));
+  fakeServer({ 'PUT /api/v1/zones/sleep': set });
+  const choose = async (name: string) => {
+    const { unmount } = render(SleepDialog, { onclose: vi.fn() });
+    await userEvent.click(screen.getByRole('button', { name }));
+    unmount();
+    return set.mock.lastCall?.[0];
+  };
+  expect(await choose('15 min')).toEqual({ zoneIds: ['a.main'], minutes: 15, finishSong: false });
+  expect(await choose('End of song')).toEqual({ zoneIds: ['a.main'], minutes: 0, finishSong: true });
+  const { unmount } = render(SleepDialog, { onclose: vi.fn() });
+  await userEvent.click(screen.getByRole('switch', { name: 'Finish the song' }));
+  unmount();
+  expect(localStorage.getItem('yamusi-finish-song')).toBe('yes');
+  expect(await choose('15 min')).toEqual({ zoneIds: ['a.main'], minutes: 15, finishSong: true });
+  localStorage.clear();
+});
+
+it('offers no end of a song for a station', () => {
+  const now = { kind: 'station' as const, title: 'Night Jazz', stationId: '1' };
+  house.update(household({ streams: [stream('s1', ['a.main'], { now })] }));
+  render(SleepDialog, { onclose: vi.fn() });
+  expect(screen.queryByRole('button', { name: 'End of song' })).toBeNull();
+});
+
+it.each([
+  [-60, true, 'Off after song'],
+  [20 * 60, true, 'Off in 20 min'],
+  [20 * 60, undefined, 'Off in 20 min'],
+])('shows a sleep timer that ends in %s seconds', (seconds, sleepAfterSong, label) => {
+  const sleepAt = new Date(Date.now() + seconds * 1000).toISOString();
+  const main = zone('a.main', 'Living room', { sleepAt, sleepAfterSong });
+  house.update(household({ receivers: [receiver('a', 'RX-A6A', [main])], streams: [] }));
+  render(NowPlaying, { onclose: vi.fn() });
+  expect(screen.getByRole('button', { name: label })).toBeInTheDocument();
 });

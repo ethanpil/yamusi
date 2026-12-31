@@ -41,6 +41,8 @@ type ConnectRequest struct {
 	Fresh bool
 	// Quiet says that the input played nothing before, and must not begin to play by itself.
 	Quiet bool
+	// Brief is for something that is over soon, such as an announcement. Sleep timers that wait for the end of a song go on.
+	Brief bool
 	// Avoid are zones that no answer may add, not even ResolveAuto, such as those that announcements leave alone.
 	Avoid []string
 	// Before is called with what the zones do now, right before the first change. If more zones turn out to be involved, or
@@ -153,7 +155,7 @@ func (h *House) Connect(ctx context.Context, req ConnectRequest) (*Result, error
 }
 
 func (req ConnectRequest) manner() manner {
-	how := manner{unasked: req.Unasked, wakes: !req.Unasked, avoid: req.Avoid, before: req.Before, over: req.Over, back: req.Return}
+	how := manner{unasked: req.Unasked, wakes: !req.Unasked, brief: req.Brief || req.Return != nil, avoid: req.Avoid, before: req.Before, over: req.Over, back: req.Return}
 	if req.Leaves {
 		how.leaves, how.from = source{req.Keep, req.Input}, without(req.From, req.ZoneIDs)
 	}
@@ -212,7 +214,7 @@ func (h *House) PowerOn(ctx context.Context, zoneIDs []string, resolve string) (
 }
 
 func (h *House) powerOn(ctx context.Context, zoneIDs []string, resolve string, back *Return) (*Result, error) {
-	return h.change(ctx, zoneIDs, resolve, manner{polite: true, wakes: true, back: back}, func(w *world, zones []string) planner {
+	return h.change(ctx, zoneIDs, resolve, manner{polite: true, wakes: true, brief: back != nil, back: back}, func(w *world, zones []string) planner {
 		return func(c choices) *draft { return planPowerOn(w, zones, c) }
 	})
 }
@@ -320,15 +322,15 @@ func decide(w *world, p planner, c choices) (*draft, error) {
 }
 
 // manner says how an action treats others. A polite one doesn't end older actions. One that wakes zones for somebody ends
-// their sleep timers whose time was up. quiet is an input that must not begin to play by itself. avoid, before, and back are
-// those of ConnectRequest.
+// their sleep timers whose time was up, unless it is brief and they only wait for the end of a song. quiet is an input that must
+// not begin to play by itself. avoid, before, and back are those of ConnectRequest.
 type manner struct {
-	polite, unasked, wakes bool
-	quiet                  string
-	avoid                  []string
-	before                 func(Saved)
-	over                   string
-	back                   *Return
+	polite, unasked, wakes, brief bool
+	quiet                         string
+	avoid                         []string
+	before                        func(Saved)
+	over                          string
+	back                          *Return
 	// leaves is the music that leaves the zones in from, or nothing. See ConnectRequest.Leaves.
 	leaves source
 	from   []string
@@ -429,7 +431,7 @@ func (h *House) change(ctx context.Context, zones []string, resolve string, how 
 			continue
 		}
 		if how.wakes {
-			h.stayAwake(ctx, without(union(zones, c.add), how.from))
+			h.stayAwake(ctx, without(union(zones, c.add), how.from), how.brief)
 		}
 		if a.before.Grow(h.Save(d.involved())) && how.before != nil {
 			how.before(a.before)

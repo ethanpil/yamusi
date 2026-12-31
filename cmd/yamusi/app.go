@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"time"
 	_ "time/tzdata" // Schedules need the time zone in TZ, also on computers without a list of them.
 
 	"github.com/ethanpil/yamusi/internal/announce"
@@ -237,6 +238,8 @@ func newHouse(ctx context.Context, cfg *config.Config, db *store.Store, state *l
 		OnChange:  hub.StateChanged,
 		OnPresets: func() { hub.Changed(model.TopicPresets) },
 		OnSleep:   func(ctx context.Context, zoneIDs []string) []string { return state.player.Sleep(ctx, zoneIDs) },
+		SongEnds:  func(zoneIDs []string) map[string]time.Time { return state.player.SongEnds(zoneIDs) },
+		OnTimers:  func() { state.player.TimersChanged() },
 	})
 }
 

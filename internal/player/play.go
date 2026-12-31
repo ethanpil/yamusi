@@ -337,22 +337,6 @@ func (p *Player) AllOff(ctx context.Context) (*Outcome, error) {
 	return p.Stop(ctx, StopRequest{ZoneIDs: all, Off: true})
 }
 
-// Sleep turns off zones whose sleep timer ended. It returns those that didn't do it. It is for house.Options.OnSleep.
-func (p *Player) Sleep(ctx context.Context, zoneIDs []string) (failed []string) {
-	out, err := p.Stop(ctx, StopRequest{ZoneIDs: zoneIDs, Off: true, Resolve: house.ResolveAuto})
-	switch {
-	case errors.Is(err, ErrSuperseded):
-		return nil // Somebody wants something else there now.
-	case err != nil:
-		p.log.Warn("the sleep timer couldn't turn off zones", "zones", zoneIDs, "error", err)
-		return zoneIDs
-	}
-	for _, z := range out.Failed {
-		failed = append(failed, z.ZoneID)
-	}
-	return failed
-}
-
 // ResumeRequest asks to go on with a stream that gave way.
 type ResumeRequest struct {
 	// ID is that of a model.Resumable.

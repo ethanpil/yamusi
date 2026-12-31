@@ -49,6 +49,8 @@ type Zone struct {
 	StreamID string `json:"streamId,omitempty"`
 	// SleepAt is when the sleep timer turns the zone off.
 	SleepAt *time.Time `json:"sleepAt,omitempty"`
+	// SleepAfterSong is true if the zone hears the song to the end that plays at SleepAt.
+	SleepAfterSong bool `json:"sleepAfterSong,omitempty" doc:"The zone goes off when the song ends that plays at sleepAt"`
 }
 
 // Input is a source a zone can select.

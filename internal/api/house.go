@@ -450,7 +450,8 @@ type ZonesMuteInput struct {
 
 // SleepInput sets a sleep timer.
 type SleepInput struct {
-	Minutes int `json:"minutes" minimum:"0" maximum:"720" doc:"0 ends the timer"`
+	Minutes    int  `json:"minutes" minimum:"0" maximum:"720" doc:"0 ends the timer, or means the end of this song with finishSong"`
+	FinishSong bool `json:"finishSong,omitempty" doc:"Zones hear the song to the end that plays when the time is up, for up to 30 more minutes. With 0 minutes, they hear this one to the end, however long it is. If it is paused for 5 minutes or something without an end plays, they go off"`
 }
 
 // ZonesSleepInput sets the sleep timer of several zones.
@@ -492,10 +493,17 @@ func (s houseRoutes) soundRoutes(api huma.API) {
 			ItemInput
 			Body SleepInput
 		}) (*struct{}, error) {
-			return nil, s.House.SetSleep(ctx, []string{in.ID}, in.Body.Minutes)
+			return nil, s.setSleep(ctx, []string{in.ID}, in.Body)
 		})
 	huma.Register(api, zoneOp(http.MethodPut, "/sleep", "set-sleep", "Turn off several zones together after a time"),
 		func(ctx context.Context, in *body[ZonesSleepInput]) (*struct{}, error) {
-			return nil, s.House.SetSleep(ctx, in.Body.ZoneIDs, in.Body.Minutes)
+			return nil, s.setSleep(ctx, in.Body.ZoneIDs, in.Body.SleepInput)
 		})
+}
+
+func (s houseRoutes) setSleep(ctx context.Context, zoneIDs []string, in SleepInput) error {
+	if in.FinishSong {
+		return s.House.SleepAfterSong(ctx, zoneIDs, in.Minutes)
+	}
+	return s.House.SetSleep(ctx, zoneIDs, in.Minutes)
 }

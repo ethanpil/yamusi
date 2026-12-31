@@ -400,7 +400,7 @@ func (h *House) Forget(ctx context.Context, id string) error {
 		}
 		for zone := range m.Sleep {
 			if mine(zone) {
-				delete(m.Sleep, zone)
+				m.endSleep(zone)
 			}
 		}
 	})
