@@ -341,13 +341,17 @@ func (p *Player) Restoring(ctx context.Context, receiverID string) (begin func()
 }
 
 // Continue ends Suspend and Hold. In the background, zones hear other receivers through links again, unless somebody changed
-// them since Returned.
+// them since Returned. New announcements wait for that, or they would count as somebody's choice, and the links be lost.
 func (p *Player) Continue() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.suspended, p.holds = false, false
 	if c := p.returning; c != nil {
-		p.goRun(func(ctx context.Context) { p.linkAgain(ctx, c) })
+		free := p.reserve(c.zones())
+		p.goRun(func(ctx context.Context) {
+			defer free()
+			p.linkAgain(ctx, c)
+		})
 	}
 }
 

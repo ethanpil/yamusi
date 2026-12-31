@@ -771,6 +771,28 @@ func TestSuspendLeavesNewMusicAlone(t *testing.T) {
 	l.wantState(out.StreamID, model.StatePlaying, "one")
 }
 
+// An announcement would count as somebody's choice, and the link would be lost.
+func TestSuspendLinksBeforeAnnouncements(t *testing.T) {
+	l, m := newLab(t, labOptions{songs: []float64{60, 60}}, sim.RXA6A, sim.RXS602), &memo{}
+	end := l.linksWait(m)
+	var said said
+	var running sync.WaitGroup
+	running.Go(func() { said = l.interrupt(l.interruption(60*time.Second, "b.main")) })
+	time.Sleep(100 * time.Millisecond)
+	l.mu.Lock()
+	if len(l.interruptions) > 0 {
+		t.Error("the announcement doesn't wait for the links")
+	}
+	l.mu.Unlock()
+	end()
+	running.Wait()
+	l.wantDone(said, true)
+	l.wantHears("input:tuner", "a.main", "b.main")
+	if n := l.Notices(); len(m.zones())+len(n) > 0 {
+		t.Errorf("kept %+v, notices %+v", m.zones(), n)
+	}
+}
+
 // A zone is away when the links begin to come back. It is there again before its turn, but somebody chose another input by then.
 func TestSuspendWhenAZoneReturnsWhileLinking(t *testing.T) {
 	for name, known := range map[string]bool{"away later": true, "away all the time": false} {

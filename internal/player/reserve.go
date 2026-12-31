@@ -41,14 +41,19 @@ func (p *Player) Reserve(zoneIDs []string, since time.Time) (chosen []string, fr
 		}
 	}
 	slices.Sort(chosen)
+	return chosen, p.reserve(zoneIDs), true
+}
+
+// reserve keeps new announcements out of zones until free is called. mu is held.
+func (p *Player) reserve(zoneIDs []string) (free func()) {
 	r := &reservation{zoneIDs}
 	p.reserved = append(p.reserved, r)
-	return chosen, func() {
+	return func() {
 		p.mu.Lock()
 		defer p.mu.Unlock()
 		p.reserved = slices.DeleteFunc(p.reserved, func(o *reservation) bool { return o == r })
 		p.turned()
-	}, true
+	}
 }
 
 // choose notes that people chose something for zones, also silence. Automation doesn't count. Everything that people do in
