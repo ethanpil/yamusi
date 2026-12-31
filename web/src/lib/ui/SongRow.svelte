@@ -191,7 +191,9 @@
     font-variant-numeric: tabular-nums;
   }
 
-  .missing .main {
+  /* Not what says why, which would be too pale to read. */
+  .missing .lead,
+  .missing strong {
     opacity: 0.7;
   }
 

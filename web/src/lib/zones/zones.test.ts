@@ -2,12 +2,14 @@ import { fireEvent, render, screen } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { household } from '../../test/house';
+import { household, zone } from '../../test/house';
 import { Chooser } from '../chooser.svelte';
 import { house } from '../house.svelte';
 import { icons } from '../icons';
+import StorePreset from '../player/StorePreset.svelte';
 import { questions } from '../questions.svelte';
 import { selection } from '../selection.svelte';
+import SoundSheet from '../sound/SoundSheet.svelte';
 import ChooserDialog from './ChooserDialog.svelte';
 import ZoneList from './ZoneList.svelte';
 
@@ -84,6 +86,27 @@ describe('ZoneList', () => {
     expect(selection.title).toBe('Patio');
     await fireEvent.click(den!, { detail: 1, clientX: 52, clientY: 320 });
     expect(selection.title).toBe('Den');
+  });
+
+  it('keeps the brackets of names at their places', () => {
+    const salon = '\u05e1\u05dc\u05d5\u05df (2)';
+    const state = household({ resumable: [] });
+    const [first] = state.receivers;
+    house.update({
+      ...state,
+      receivers: [{ ...first!, name: 'A', zones: [zone('a.main', salon, { power: false, soundVersion: 1 })] }],
+      groups: [{ id: 'g', name: 'Party', icon: 'Party', zoneIds: ['a.main'] }],
+    });
+    render(ZoneList);
+    // The name of the zone, and what the group and the receiver hold.
+    const alone = screen.getAllByText(salon);
+    expect(alone).toHaveLength(3);
+    for (const name of alone) expect(name).toHaveAttribute('dir', 'auto');
+    render(SoundSheet, { zoneIds: ['a.main'], onclose() {} });
+    expect(screen.getByRole('button', { name: `Turn on \u2068${salon}\u2069` })).toBeVisible();
+    const sources = [{ id: 'tuner' as const, title: salon, count: 1, taken: [{ number: 1, name: salon }] }];
+    render(StorePreset, { receiverId: 'a', sources, onclose() {} });
+    expect(screen.getByRole('option')).toHaveTextContent(`1 · \u2068${salon}\u2069`);
   });
 
   it('explains a receiver that is offline', () => {

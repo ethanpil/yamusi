@@ -15,6 +15,7 @@
   import { untrack } from 'svelte';
   import { api, call } from '$lib/api/client';
   import { facts } from '$lib/format';
+  import { mounted } from '$lib/mounted';
   import { toasts } from '$lib/toasts.svelte';
   import Button from '$lib/ui/Button.svelte';
   import Dialog from '$lib/ui/Dialog.svelte';
@@ -36,6 +37,7 @@
   let number = $state(untrack(firstFree));
   let problem = $state('');
   let busy = $state(false);
+  const here = mounted();
 
   function firstFree(): number {
     return slots.find((slot) => !names.has(slot)) ?? 1;
@@ -57,7 +59,7 @@
           : api.PUT('/api/v1/receivers/{id}/presets/{number}', { params }),
       );
       toasts.show('Preset saved');
-      onclose();
+      if (here()) onclose();
     } catch (error) {
       problem = (error as Error).message;
     } finally {
@@ -79,12 +81,12 @@
         onchange={(value) => choose(value as Source['id'])}
       />
     {:else}
-      <p>{source?.title}</p>
+      <p dir="auto">{source?.title}</p>
     {/if}
     <Select
       label="Number"
       value={String(number)}
-      options={slots.map((slot) => ({ value: String(slot), label: `${slot} · ${names.get(slot) ?? 'Empty'}` }))}
+      options={slots.map((slot) => ({ value: String(slot), label: facts(slot, names.get(slot) ?? 'Empty') }))}
       onchange={(value) => (number = Number(value))}
     />
   </div>

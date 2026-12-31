@@ -39,6 +39,7 @@ export function resource<T>(load: () => Promise<T>, topics = ['library']): Resou
   const result = new Resource(load);
   $effect(() => {
     result.data = null;
+    result.problem = null; // It belongs to what was there before.
     void result.load();
   });
   $effect(() => live.onChanged(topics, () => void result.load()));

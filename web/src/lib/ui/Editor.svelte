@@ -1,7 +1,8 @@
 <script lang="ts">
   // A form that is too long for a Dialog. It covers a phone, and its button stays in view.
-  import type { Snippet } from 'svelte';
+  import { untrack, type Snippet } from 'svelte';
   import { questions } from '$lib/questions.svelte';
+  import { router } from '$lib/router.svelte';
   import { toasts } from '$lib/toasts.svelte';
   import Button from './Button.svelte';
   import Modal from './Modal.svelte';
@@ -35,11 +36,22 @@
     onclose();
   }
 
+  // The page behind it changed, such as with Back.
+  let visit = router.visits;
+  $effect(() => {
+    if (router.visits === visit) return;
+    visit = router.visits;
+    untrack(leave);
+  });
+
   function submit(event: SubmitEvent) {
     event.preventDefault();
     if (!busy && !disabled) onsave();
   }
 </script>
+
+<!-- Another Back can leave the app. -->
+<svelte:window onbeforeunload={(event) => changed && event.preventDefault()} />
 
 <Modal label={title} onclose={leave} class="editor">
   <!-- svelte-ignore a11y_autofocus (a field would open the keyboard of a phone) -->

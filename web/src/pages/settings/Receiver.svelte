@@ -1,6 +1,7 @@
 <script lang="ts">
   import { isolated } from '$lib/bidi';
   import { api, call } from '$lib/api/client';
+  import { automation } from '$lib/automation.svelte';
   import { facts } from '$lib/format';
   import { house } from '$lib/house.svelte';
   import { questions } from '$lib/questions.svelte';
@@ -11,7 +12,6 @@
   import { glyphs } from '$lib/ui/glyphs';
   import Icon from '$lib/ui/Icon.svelte';
   import PageHeader from '$lib/ui/PageHeader.svelte';
-  import EntryDialog from '$lib/zones/EntryDialog.svelte';
   import ZoneSettings from './ZoneSettings.svelte';
 
   let { params }: { params: Params } = $props();
@@ -20,10 +20,10 @@
   const id = $derived(params.id ?? '');
   const receiver = $derived(house.receiver(id));
   const entry = $derived(house.receiverEntries.find((entry) => entry.id === id));
-  let editing = $state(false);
   let removing = $state(false);
 
-  async function remove(name: string) {
+  /** With the ID from before the question, because Back can show another receiver behind it. */
+  async function remove(id: string, name: string) {
     const answer = await questions.ask({
       title: `Remove ${isolated(name)}?`,
       body: 'Its zones leave your groups. To bring it back, add it by address.',
@@ -55,8 +55,8 @@
     {back}
   >
     {#snippet actions()}
-      <Button onclick={() => (editing = true)}>Name and icon</Button>
-      <Button variant="danger" busy={removing} onclick={() => remove(receiver.name)}>
+      <Button onclick={() => (automation.entry = { entry })}>Name and icon</Button>
+      <Button variant="danger" busy={removing} onclick={() => remove(receiver.id, receiver.name)}>
         Remove receiver
       </Button>
     {/snippet}
@@ -71,8 +71,6 @@
   <PageHeader title="Receiver" {back} />
   <EmptyState text="This receiver is gone" />
 {/if}
-
-{#if editing && entry}<EntryDialog {entry} onclose={() => (editing = false)} />{/if}
 
 <style>
   p {

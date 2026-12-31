@@ -171,6 +171,7 @@
     display: flex;
     flex-direction: column;
     height: 100dvh;
+    padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left); /* A phone held sideways has its camera there. */
   }
 
   .columns {

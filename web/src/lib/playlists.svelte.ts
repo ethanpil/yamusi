@@ -70,13 +70,15 @@ export class Playlists {
 
   /** Puts the songs into a new playlist. Throws if that fails, so that the dialog can show why. */
   async save(name: string): Promise<void> {
-    if (!this.asking) return;
-    const { songs } = this.asking;
+    const asking = this.asking;
+    if (!asking) return;
+    const { songs } = asking;
     const { id } = await call(api.POST('/api/v1/playlists', { body: { name, ...songs } }));
-    this.close();
+    const here = this.asking === asking; // Or someone canceled meanwhile, and can be anywhere.
+    if (here) this.close();
     if (songs.items) toasts.show(`Added to ${isolated(name)}`);
     else if (songs.streamId) toasts.show('Playlist saved');
-    else router.go(`/playlists/${id}`);
+    else if (here) router.go(`/playlists/${id}`);
   }
 
   close(): void {

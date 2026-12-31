@@ -8,9 +8,11 @@ import { actions } from '../actions.svelte';
 import { chooser } from '../chooser.svelte';
 import { house } from '../house.svelte';
 import { questions } from '../questions.svelte';
+import { router } from '../router.svelte';
 import { selection } from '../selection.svelte';
 import { toasts } from '../toasts.svelte';
 import { Announcer } from './announcer.svelte';
+import { preview } from './preview.svelte';
 import { Recorder } from './recorder.svelte';
 
 const clip = {
@@ -181,6 +183,27 @@ describe('Announcer', () => {
     await vi.waitFor(() => expect(remove).toHaveBeenCalledOnce());
   });
 
+  it('keeps the recording for the form of its name when the dialog closes', async () => {
+    const { announcer } = setUp();
+    const patch = vi.fn((_: unknown) => json(200, clip));
+    fakeServer({ 'PATCH /api/v1/announcements/c1': patch, 'DELETE /api/v1/announcements/c1': remove });
+    await announcer.record({ quick: false });
+    await announcer.finish(false);
+    render(AnnounceDialog, { announcer });
+    announcer.naming = announcer.clip;
+    router.visits++; // Such as with Back.
+    await vi.waitFor(() => expect(announcer.step).toBe('closed'));
+    await announcer.save('Dinner');
+    expect(patch).toHaveBeenCalledWith({ name: 'Dinner' });
+    expect(remove).not.toHaveBeenCalled();
+  });
+
+  it('suggests no half of an emoji', async () => {
+    const { announcer } = setUp();
+    await announcer.upload(new File(['x'], `${'a'.repeat(99)}🔔.wav`));
+    expect(announcer.suggested).toBe('a'.repeat(99));
+  });
+
   it('refuses a file that is too large before it sends it', async () => {
     const { announcer, uploads } = setUp();
     const file = new File(['x'], 'Dinner bell.wav');
@@ -191,6 +214,21 @@ describe('Announcer', () => {
     await announcer.upload(new File(['x'], 'Dinner bell.wav'));
     expect([announcer.step, announcer.suggested]).toEqual(['review', 'Dinner bell']);
   });
+});
+
+it('ends the download of what someone stops', () => {
+  const load = vi.fn();
+  class FakeAudio {
+    src = 'x';
+    load = () => load(this.src);
+    play = () => Promise.resolve();
+    pause() {}
+    removeAttribute = () => (this.src = '');
+  }
+  vi.stubGlobal('Audio', FakeAudio);
+  preview.play(clip);
+  preview.stop();
+  expect(load).toHaveBeenCalledExactlyOnceWith('');
 });
 
 describe('Recorder', () => {

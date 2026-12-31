@@ -41,6 +41,7 @@
     border: 2px solid transparent;
     border-radius: 22px;
     font-weight: var(--bold);
+    overflow-wrap: break-word; /* Not "anywhere", which lets a narrow row break short words, too. */
   }
 
   .primary {

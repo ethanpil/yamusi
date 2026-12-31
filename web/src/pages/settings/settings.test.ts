@@ -2,14 +2,17 @@ import { render, screen } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ScanProgress } from '$lib/api/types';
-import { house } from '$lib/house.svelte';
+import { house, type Entry } from '$lib/house.svelte';
+import { questions } from '$lib/questions.svelte';
 import EntryDialog from '$lib/zones/EntryDialog.svelte';
 import { fakeServer, json } from '../../test/fakes';
 import { household } from '../../test/house';
 import { ago } from './ago';
+import FieldDialog from './FieldDialog.svelte';
 import FolderDialog from './FolderDialog.svelte';
 import MusicFolders from './MusicFolders.svelte';
 import { nameOf, parentOf } from './paths';
+import Receiver from './Receiver.svelte';
 import { scanText } from './scan';
 import Settings from './Settings.svelte';
 import ZoneSettings from './ZoneSettings.svelte';
@@ -25,7 +28,8 @@ it('says how long ago something was', () => {
   expect(at(59)).toBe('just now');
   expect(at(60)).toBe('1 minute ago');
   expect(at(3 * 3600 + 60)).toBe('3 hours ago');
-  expect(at(86_400)).toBe('yesterday');
+  expect(at(86_400)).toBe('1 day ago');
+  expect(at(47 * 3600)).toBe('1 day ago'); // It can be the day before yesterday.
 });
 
 it('says what the scan does', () => {
@@ -128,6 +132,19 @@ describe('the group form', () => {
     await vi.waitFor(() => expect(onclose).toHaveBeenCalled());
   });
 
+  it('renames a group whose zones are all gone at the moment', async () => {
+    const zoneIds = ['c.main'];
+    house.update(household({ groups: [{ id: 'g', name: 'Garden', icon: 'Party', zoneIds }] }));
+    const put = vi.fn((_body: unknown) => json(200, {}));
+    fakeServer({ 'PUT /api/v1/groups/g': put });
+    const entry = { kind: 'group', id: 'g', name: 'Garden', icon: 'Party', zoneIds: [] } as Entry;
+    render(EntryDialog, { entry, onclose() {} });
+    await userEvent.type(screen.getByLabelText('Name'), ' 2');
+    await press('Save group');
+    await vi.waitFor(() => expect(put).toHaveBeenCalled());
+    expect(put.mock.calls[0]?.[0]).toMatchObject({ name: 'Garden 2', zoneIds });
+  });
+
   it('changes zones, and keeps those that are gone at the moment', async () => {
     const zoneIds = ['a.main', 'a.zone2', 'c.main'];
     house.update(household({ groups: [{ id: 'g', name: 'Cooking', icon: 'Kitchen', zoneIds }] }));
@@ -158,6 +175,48 @@ describe('ZoneSettings', () => {
       { doNotDisturb: true },
     ]);
   });
+
+  it('keeps what the person types while it saves, and a name that was not saved', async () => {
+    let answer = (_: Response) => {};
+    fakeServer({ 'PATCH /api/v1/zones/a.zone2': () => new Promise((resolve) => (answer = resolve)) as never });
+    render(ZoneSettings, { zone: house.zone('a.zone2')! });
+    const name = screen.getByLabelText('Name');
+    await userEvent.type(name, ' 2{Enter}');
+    await userEvent.type(name, ' b');
+    answer(json(200, {}));
+    await new Promise((done) => setTimeout(done, 20));
+    expect(name).toHaveValue('Kitchen 2 b');
+    const sent = fakeServer({});
+    await userEvent.type(name, '{Enter}');
+    await vi.waitFor(() => expect(sent).toHaveBeenCalledOnce());
+    await new Promise((done) => setTimeout(done, 20));
+    expect(name).toHaveValue('Kitchen 2 b');
+    await userEvent.type(name, '{Enter}'); // Another try
+    expect(sent).toHaveBeenCalledTimes(2);
+  });
+});
+
+it('closes no other dialog when a late answer comes', async () => {
+  let answer = () => {};
+  const onsave = () => new Promise<void>((resolve) => (answer = resolve));
+  const onclose = vi.fn();
+  const { unmount } = render(FieldDialog, { title: 'Add receiver', label: 'Address', action: 'Add', onsave, onclose });
+  await userEvent.type(screen.getByLabelText('Address'), '10.0.0.1{Enter}');
+  unmount(); // After Cancel
+  answer();
+  await new Promise((done) => setTimeout(done, 20));
+  expect(onclose).not.toHaveBeenCalled();
+});
+
+it('removes the receiver that the question named, also after Back', async () => {
+  const [a, b] = ['a', 'b'].map(() => vi.fn(() => new Response(null, { status: 204 })));
+  fakeServer({ 'DELETE /api/v1/receivers/a': a!, 'DELETE /api/v1/receivers/b': b! });
+  const { rerender } = render(Receiver, { params: { id: 'a' } });
+  await press('Remove receiver');
+  await rerender({ params: { id: 'b' } });
+  questions.answer('remove');
+  await vi.waitFor(() => expect(a).toHaveBeenCalled());
+  expect(b).not.toHaveBeenCalled();
 });
 
 describe('FolderDialog', () => {

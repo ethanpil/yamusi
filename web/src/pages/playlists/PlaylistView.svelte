@@ -6,6 +6,7 @@
   import type { Playlist, Track } from '$lib/api/types';
   import { count, facts, length } from '$lib/format';
   import { live } from '$lib/live.svelte';
+  import { mounted } from '$lib/mounted';
   import { questions } from '$lib/questions.svelte';
   import { resource } from '$lib/resource.svelte';
   import { router } from '$lib/router.svelte';
@@ -33,6 +34,7 @@
   $effect(() => live.onChanged(topics, () => list.reload()));
 
   let renaming = $state(false);
+  const here = mounted();
 
   const describe = (track: Track) => facts(track.artist, track.album);
 
@@ -69,7 +71,9 @@
   function duplicate() {
     void send(async () => {
       const copy = await call(api.POST('/api/v1/playlists/{id}/duplicate', { params, body: {} }));
-      router.go(`/playlists/${copy.id}`);
+      const open = () => router.go(`/playlists/${copy.id}`);
+      if (here()) open();
+      else toasts.show(`${isolated(copy.name)} created`, { action: { label: 'Open', run: open } });
     });
   }
 
@@ -100,7 +104,7 @@
     const done = await send(() => call(api.DELETE('/api/v1/playlists/{id}', { params })));
     if (!done) return;
     toasts.show(`${isolated(name)} deleted`);
-    router.go('/playlists', { replace: true });
+    if (here()) router.go('/playlists', { replace: true });
   }
 
   function more(playlist: Playlist): MenuItem[] {

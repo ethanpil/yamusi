@@ -1,7 +1,10 @@
 <script lang="ts">
   // Makes a playlist from an M3U file, and tells what it couldn't find.
+  import { isolated } from '$lib/bidi';
   import { api, call } from '$lib/api/client';
   import type { PlaylistImport } from '$lib/api/types';
+  import { count } from '$lib/format';
+  import { mounted } from '$lib/mounted';
   import { router } from '$lib/router.svelte';
   import { toasts } from '$lib/toasts.svelte';
   import Button from '$lib/ui/Button.svelte';
@@ -13,6 +16,7 @@
   let input = $state<HTMLInputElement>();
   let busy = $state(false);
   let report = $state.raw<PlaylistImport | null>(null);
+  const here = mounted();
 
   async function load(file: File) {
     if (file.size > maxBytes) {
@@ -29,13 +33,26 @@
           headers: { 'Content-Type': 'application/octet-stream' },
         }),
       );
-      if (!found.playlist || found.notFoundTotal || found.stationsTotal) report = found;
+      if (!here()) tell(found);
+      else if (!found.playlist || found.notFoundTotal || found.stationsTotal) report = found;
       else open(found);
     } catch (error) {
       toasts.error(error);
     } finally {
       busy = false;
     }
+  }
+
+  /** The person is on another page by now, and stays there. */
+  function tell(found: PlaylistImport) {
+    const { playlist } = found;
+    if (!playlist) {
+      toasts.show('No songs found', { tone: 'error' });
+      return;
+    }
+    const left = found.notFoundTotal + found.stationsTotal;
+    const text = `${isolated(playlist.name)} imported${left ? `, ${count(left, 'entry', 'entries')} left out` : ''}`;
+    toasts.show(text, { action: { label: 'Open', run: () => open(found) } });
   }
 
   function open({ playlist }: PlaylistImport) {

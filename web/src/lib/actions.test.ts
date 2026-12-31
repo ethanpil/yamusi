@@ -1,11 +1,13 @@
 import { render, screen } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fakeServer, json } from '../test/fakes';
+import { FakeEventSource, fakeServer, json } from '../test/fakes';
 import { household, stream } from '../test/house';
 import { actions } from './actions.svelte';
+import type { Track } from './api/types';
 import { chooser } from './chooser.svelte';
 import { house } from './house.svelte';
+import { live } from './live.svelte';
 import { questions } from './questions.svelte';
 import { selection } from './selection.svelte';
 import { toasts } from './toasts.svelte';
@@ -149,6 +151,35 @@ describe('play', () => {
     undoId = 'u';
     await actions.play(album, 'end');
     expect(texts()).toEqual(['Paper Moons plays next', 'Paper Moons is playing in Living room']);
+  });
+});
+
+describe('favorites', () => {
+  it('keeps the heart until the songs loaded again', async () => {
+    FakeEventSource.install();
+    fakeServer({ 'PUT /api/v1/library/tracks/1/favorite': () => new Response(null, { status: 204 }) });
+    live.start();
+    const news = () => FakeEventSource.last.send('changed', { topic: 'favorites' });
+    const song = (favorite: boolean) => ({ id: '1', title: 'First Light', favorite }) as Track;
+    const old = song(false);
+    expect(actions.isFavorite(old)).toBe(false);
+    const saved = actions.favorite(old, true);
+    expect(actions.isFavorite(old)).toBe(true);
+    news(); // It can be here before the answer, and before the list.
+    await saved;
+    expect(actions.isFavorite(old)).toBe(true);
+    expect(actions.isFavorite(song(true))).toBe(true);
+    news(); // Somebody else takes it away.
+    expect(actions.isFavorite(old)).toBe(true);
+    expect(actions.isFavorite(song(false))).toBe(false);
+    live.stop();
+  });
+
+  it('takes the heart back if it was not saved', async () => {
+    fakeServer({});
+    const song = { id: '2', title: 'Tides', favorite: false } as Track;
+    await actions.favorite(song, true);
+    expect(actions.isFavorite(song)).toBe(false);
   });
 });
 

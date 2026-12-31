@@ -1,7 +1,8 @@
-// Opens the forms for schedules and scenes from anywhere. App shows them, so that a menu, the zone list,
-// and the pages all use the same ones.
+// Opens the forms for schedules, scenes, groups, and receivers from anywhere. App shows them, so that a menu, the zone
+// list, and the pages all use the same ones. The zone list goes away when a tablet turns, and its forms must not.
 import { api, call } from './api/client';
 import type { PlayItem, Scene, SceneDraft, Schedule } from './api/types';
+import type { Entry } from './house.svelte';
 import { toasts } from './toasts.svelte';
 
 /** Something that a schedule or a scene can start. */
@@ -32,10 +33,18 @@ export interface SceneForm {
   draft?: SceneDraft;
 }
 
+export interface EntryForm {
+  /** The group or receiver to change. */
+  entry?: Entry;
+  /** The zones that a new group starts with. */
+  zoneIds?: string[];
+}
+
 class Automation {
   /** The open forms, or null. */
   schedule = $state.raw<ScheduleForm | null>(null);
   scene = $state.raw<SceneForm | null>(null);
+  entry = $state.raw<EntryForm | null>(null);
   #capturing = false;
 
   addSchedule(content?: Content): void {

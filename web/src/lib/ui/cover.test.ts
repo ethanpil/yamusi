@@ -26,6 +26,7 @@ async function fail(src: string, answer: () => Promise<Response>) {
 }
 
 async function reconnect() {
+  window.dispatchEvent(new Event('online'));
   FakeEventSource.last.onopen?.();
   await tick();
 }

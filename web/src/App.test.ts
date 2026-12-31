@@ -114,6 +114,27 @@ describe('App', () => {
     expect(await screen.findByLabelText('Password')).toBeVisible();
   });
 
+  it('notices an update of the server', async () => {
+    const info = { passwordSet: false, authenticated: false, version: '0.1.0' };
+    session.version = '';
+    fakeServer({ 'GET /api/v1/session': () => json(200, info) });
+    const { unmount } = render(App);
+    await screen.findByRole('heading', { name: 'Home' });
+    FakeEventSource.last.onopen?.();
+    const again = async () => {
+      window.dispatchEvent(new Event('online'));
+      FakeEventSource.last.onopen?.();
+      await new Promise((done) => setTimeout(done, 20));
+    };
+    await again();
+    expect(session.outdated).toBe(false);
+    info.version = '0.2.0';
+    await again();
+    expect(session.outdated).toBe(true);
+    unmount();
+    session.outdated = false;
+  });
+
   it('forgets messages from before the sign-in', async () => {
     protectedServer();
     render(App);

@@ -3,6 +3,7 @@
   import { isolated } from '$lib/bidi';
   import { tick } from 'svelte';
   import { api, call } from '$lib/api/client';
+  import { mounted } from '$lib/mounted';
   import Button from '$lib/ui/Button.svelte';
   import Dialog from '$lib/ui/Dialog.svelte';
   import Icon from '$lib/ui/Icon.svelte';
@@ -29,6 +30,7 @@
   }
 
   const id = $props.id();
+  const here = mounted();
   let listing = $state.raw<Listing | null>(null);
   let path = $state('');
   let problem = $state('');
@@ -78,7 +80,7 @@
     problem = '';
     try {
       await onsave(listing?.path ?? path.trim());
-      onclose();
+      if (here()) onclose();
     } catch (error) {
       problem = (error as Error).message;
     } finally {

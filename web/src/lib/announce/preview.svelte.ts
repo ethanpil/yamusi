@@ -44,7 +44,8 @@ class Preview {
     if (!audio) return;
     audio.ontimeupdate = audio.onended = null;
     audio.pause();
-    audio.removeAttribute('src'); // Ends the download.
+    audio.removeAttribute('src');
+    audio.load(); // Ends the download.
   }
 }
 

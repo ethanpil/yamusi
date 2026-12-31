@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeServer, json } from '../../test/fakes';
 import { household, stream } from '../../test/house';
 import { house } from '$lib/house.svelte';
+import { questions } from '$lib/questions.svelte';
 import { selection } from '$lib/selection.svelte';
 import { QueueList, queueOf as queueList } from './queueList.svelte';
 import QueueView from './QueueView.svelte';
@@ -160,7 +161,7 @@ describe('QueueView', () => {
   /** Shows the queue "abcd", and returns what changes it. */
   async function show() {
     const name = `view${id++}`;
-    const music = (version: number) => stream(name, ['a.main'], { queue: queueOf(version) });
+    const music = (version: number, id = name) => stream(id, ['a.main'], { queue: queueOf(version) });
     served = { ids: 'abcd', version: 1 };
     fakeServer({
       [`GET /api/v1/streams/${name}/queue`]: () =>
@@ -174,9 +175,9 @@ describe('QueueView', () => {
     });
     const { rerender } = render(QueueView, { stream: music(1) });
     await screen.findByRole('button', { name: 'Move b' });
-    return async (ids: string, version: number) => {
+    return async (ids: string, version: number, id?: string) => {
       served = { ids, version };
-      await rerender({ stream: music(version) });
+      await rerender({ stream: music(version, id) });
     };
   }
 
@@ -227,6 +228,19 @@ describe('QueueView', () => {
     await fireEvent.click(screen.getByRole('menuitem', { name: 'Move down' }));
     await vi.waitFor(() => expect(move).toHaveBeenCalled());
     expect(move.mock.calls[0]?.[0]).toMatchObject({ entryId: 'b', before: 'a' });
+  });
+
+  it('clears only the queue that the question was about', async () => {
+    const asked = vi.fn(() => json(404, { detail: 'This music is over.' }));
+    const other = vi.fn(() => new Response(null, { status: 204 }));
+    const change = await show();
+    const name = `view${id - 1}`;
+    fakeServer({ [`POST /api/v1/streams/${name}/queue/clear`]: asked, 'POST /api/v1/streams/new/queue/clear': other });
+    await fireEvent.click(screen.getByRole('button', { name: 'Clear queue' }));
+    await change('abcd', 1, 'new');
+    questions.answer('clear');
+    await vi.waitFor(() => expect(asked).toHaveBeenCalled());
+    expect(other).not.toHaveBeenCalled();
   });
 
   it('asks the server for a place off the screen, because others may have changed it', async () => {

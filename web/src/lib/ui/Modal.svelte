@@ -18,10 +18,14 @@
   const settleMs = 300;
   let shownAt = 0;
 
-  const modal: Attachment<HTMLDialogElement> = (dialog) => {
-    const before = document.activeElement;
+  function show(dialog: HTMLDialogElement) {
     dialog.showModal();
     shownAt = performance.now();
+  }
+
+  const modal: Attachment<HTMLDialogElement> = (dialog) => {
+    const before = document.activeElement;
+    show(dialog);
     // Removing a dialog doesn't give the focus back, so do it here.
     return () => {
       dialog.close();
@@ -39,7 +43,18 @@
 
   function cancel(event: Event) {
     if (event.target !== event.currentTarget) return; // A file picker inside sends it too.
+    if (!event.cancelable) return; // The browser closes it in any case. See closed.
     event.preventDefault();
+    onclose();
+  }
+
+  /**
+   * After several Back presses in a row, Chrome closes a dialog without asking the page. It opens again before
+   * onclose, so that a question comes above it, and a form that people keep is still there.
+   */
+  function closed({ currentTarget: dialog }: Event & { currentTarget: HTMLDialogElement }) {
+    if (!dialog.isConnected || dialog.open) return;
+    show(dialog);
     onclose();
   }
 
@@ -62,6 +77,7 @@
   aria-label={label}
   onkeydown={keydown}
   oncancel={cancel}
+  onclose={closed}
   onpointerdown={press}
   onclick={click}
   {@attach modal}

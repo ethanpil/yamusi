@@ -3,10 +3,12 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Input } from '$lib/api/types';
 import { questions } from '$lib/questions.svelte';
+import { router } from '$lib/router.svelte';
 import { toasts } from '$lib/toasts.svelte';
 import { fakeServer, json } from '../../test/fakes';
 import { receiver, zone } from '../../test/house';
 import { countryName } from './countries';
+import FindStations from './FindStations.svelte';
 import { StationFinder } from './finder.svelte';
 import StationDialog from './StationDialog.svelte';
 import { tunersOf } from './tuners';
@@ -104,6 +106,21 @@ describe('the search', () => {
       expect(finder.adding).toBe(false);
       finder.leave();
     });
+  });
+
+  it('says "No matches" only for the words in the field', async () => {
+    fakeServer({
+      'GET /api/v1/settings': () => json(200, { radioSearch: true }),
+      'GET /api/v1/stations/search': () => json(200, { items: [], more: false }),
+    });
+    router.go('/radio/search?q=zebra');
+    const { unmount } = render(FindStations);
+    expect(await screen.findByText('No matches')).toBeVisible();
+    router.go('/radio/search?q=z');
+    await vi.waitFor(() => expect(screen.queryByText('No matches')).toBeNull());
+    expect(await screen.findByText('No matches')).toBeVisible();
+    unmount();
+    router.go('/');
   });
 
   it('ignores the answer to an older text', async () => {

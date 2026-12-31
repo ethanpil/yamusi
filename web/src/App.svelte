@@ -14,6 +14,7 @@
   import { selection } from '$lib/selection.svelte';
   import { session } from '$lib/session.svelte';
   import { toasts } from '$lib/toasts.svelte';
+  import { whenIdle } from '$lib/update';
   import QuestionDialog from '$lib/ui/QuestionDialog.svelte';
   import Shell from '$lib/ui/Shell.svelte';
   import ChooserDialog from '$lib/zones/ChooserDialog.svelte';
@@ -55,12 +56,18 @@
   $effect(() => {
     if (session.status !== 'ready') return;
     untrack(() => toasts.clear()); // Such as "Sign in first", from before the sign-in.
-    const stop = [watchNotices(), selection.watch()];
+    // After a gap, the server can be another version.
+    const stop = [watchNotices(), selection.watch(), live.onChanged([], () => void session.refresh())];
     live.start();
     return () => {
       live.stop();
       for (const end of stop) end();
     };
+  });
+
+  // Nobody reloads the page of a wall tablet. Without the server, a reload would end at an error of the browser.
+  $effect(() => {
+    if (session.outdated && live.status === 'open') return whenIdle(() => location.reload());
   });
 </script>
 

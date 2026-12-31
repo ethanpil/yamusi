@@ -14,7 +14,7 @@ import type {
   Track,
 } from '$lib/api/types';
 import type { Content } from '$lib/automation.svelte';
-import { count, facts, length } from '$lib/format';
+import { clockTime, count, facts } from '$lib/format';
 import { house } from '$lib/house.svelte';
 import { iconPath } from '$lib/icons';
 import { Paged } from '$lib/paged.svelte';
@@ -131,7 +131,7 @@ export const sceneRow = ({ id, name, icon, itemName }: Scene): Row => ({
 
 export const announcementRow = ({ id, name = '', duration }: Announcement): Row => ({
   ...thing('announcement', id, name),
-  detail: length(duration),
+  detail: clockTime(duration),
   icon: glyphs.announcement,
 });
 

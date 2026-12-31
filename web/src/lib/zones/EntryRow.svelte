@@ -1,6 +1,6 @@
 <script lang="ts">
   // Everywhere, a group, or all zones of a receiver.
-  import { isolated } from '$lib/bidi';
+  import { direction, isolated, plain } from '$lib/bidi';
   import { house, type Entry } from '$lib/house.svelte';
   import { iconPath } from '$lib/icons';
   import { count } from '$lib/format';
@@ -27,7 +27,7 @@
     entry.kind === 'everywhere'
       ? count(entry.zoneIds.length, 'zone')
       : entry.kind === 'receiver'
-        ? entry.zoneIds.map((id) => isolated(house.zone(id)?.name ?? '')).join(' + ')
+        ? plain(entry.zoneIds.map((id) => isolated(house.zone(id)?.name ?? '')).join(' + '))
         : house.names(entry.zoneIds),
   );
   /** More names than this are a wall of text. */
@@ -64,7 +64,7 @@
       <strong dir={entry.kind === 'receiver' ? undefined : 'auto'}>
         {entry.kind === 'receiver' ? `${isolated(entry.name)}, all zones` : entry.name}
       </strong>
-      <span>{detail}</span>
+      <span dir={direction(detail)}>{detail}</span>
     </span>
   </button>
   {#if on && onedit}

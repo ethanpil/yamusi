@@ -58,6 +58,16 @@ describe('Live', () => {
     expect(handler).toHaveBeenCalledTimes(2);
   });
 
+  it('tells about changes after the first connection failed', () => {
+    const handler = vi.fn();
+    live.onChanged(['library'], handler);
+    live.start();
+    FakeEventSource.last.onerror?.();
+    window.dispatchEvent(new Event('online'));
+    FakeEventSource.last.onopen?.();
+    expect(handler).toHaveBeenCalledOnce();
+  });
+
   it('stops delivering to a removed handler', () => {
     const handler = vi.fn();
     const off = live.on('state', handler);

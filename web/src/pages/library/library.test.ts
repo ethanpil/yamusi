@@ -5,7 +5,9 @@ import type { Track } from '$lib/api/types';
 import { router } from '$lib/router.svelte';
 import { fakeServer, json } from '../../test/fakes';
 import { commonQuality, discs } from './discs';
+import Album from './Album.svelte';
 import { labels, letterAt, letterFor, letterOf } from './letters';
+import LetterRail from './LetterRail.svelte';
 import LibraryEmpty from './LibraryEmpty.svelte';
 import Shelf from './Shelf.svelte';
 import { Sort } from './sorts.svelte';
@@ -41,6 +43,23 @@ describe('letters', () => {
     expect(go(0, 'c')).toBe(2);
     expect(go(0, 'b')).toBeNull();
     expect(go(0, 'Tab')).toBeNull();
+    expect(letterFor([{ letter: 'A', offset: 0 }, { letter: 'ა', offset: 2 }], 0, 'ა')).toBe(1);
+  });
+
+  it('jumps to the same letter again after someone scrolled', async () => {
+    const onjump = vi.fn();
+    const { rerender } = render(LetterRail, { letters, first: 0, onjump });
+    const rail = screen.getByRole('slider', { name: 'Letter' });
+    const jump = async (first: number) => {
+      const jumped = fireEvent.keyDown(rail, { key: 'c' });
+      await Promise.all([jumped, rerender({ first })]);
+      expect(rail).toHaveAttribute('aria-valuetext', 'C');
+    };
+    await jump(8); // The end of the list is too short for its first item.
+    await rerender({ first: 0 });
+    expect(rail).toHaveAttribute('aria-valuetext', '#');
+    await jump(8);
+    expect(onjump).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -61,6 +80,17 @@ describe('albums', () => {
     expect(commonQuality([song('1'), song('2', 1, { format: 'mp3' })])).toBe('');
     expect(commonQuality([])).toBe('');
   });
+});
+
+it('does not call an album gone because of the one before', async () => {
+  fakeServer({
+    'GET /api/v1/library/albums/1': () => json(404, { detail: 'This is gone.' }),
+    'GET /api/v1/library/albums/2': () => new Promise(() => {}) as never,
+  });
+  const { rerender } = render(Album, { params: { id: '1' } });
+  expect(await screen.findByText('This album is gone')).toBeVisible();
+  await rerender({ params: { id: '2' } });
+  expect(screen.queryByText('This album is gone')).toBeNull();
 });
 
 describe('Sort', () => {

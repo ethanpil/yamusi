@@ -104,12 +104,13 @@
   }
 
   async function clear() {
+    const asked = stream; // Something else can play in the zones by the time of the answer.
     const answer = await questions.ask({
       title: 'Clear the queue?',
       body: 'Only the current song stays.',
       options: [{ id: 'clear', label: 'Clear queue' }],
     });
-    if (answer) await actions.clearQueue(stream);
+    if (answer) await actions.clearQueue(asked);
   }
 </script>
 

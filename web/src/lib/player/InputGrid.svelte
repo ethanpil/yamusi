@@ -54,7 +54,7 @@
 
 {#each receivers as { receiver, inputs } (receiver.id)}
   <section aria-label={receiver.name}>
-    <h2 class={{ 'visually-hidden': receivers.length < 2 }}>{receiver.name}</h2>
+    <h2 dir="auto" class={{ 'visually-hidden': receivers.length < 2 }}>{receiver.name}</h2>
     <Tiles label="Inputs">
       {#each inputs as input (input.id)}
         <li>

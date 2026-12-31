@@ -302,8 +302,9 @@ Everything is in `web/src`. Pages only use what `lib` offers:
   an upload that failed can be sent again. Browsers offer the microphone only over HTTPS and on localhost.
 - **`upload`** (`lib/api/upload.ts`) sends large files with their progress, because `fetch` can't, and `api` gives up
   after 90 seconds.
-- **`automation`** opens the forms of schedules and scenes from any page. `Editors` in `App` shows them, as modals, so
-  that nobody takes the zone list beside a page for the zones of the form.
+- **`automation`** opens the forms of schedules, scenes, groups, and receivers from any page. `Editors` in `App` shows them,
+  as modals, so that nobody takes the zone list beside a page for the zones of the form. They stay when a tablet turns,
+  although the zone list moves.
   What opens above a form, such as `ContentPicker`, stands outside of its `<form>`. Otherwise, Enter in a search field sends the form.
 - **`pages/automation`** has what both forms share. `ContentPicker` finds everything that can play. Its words go to
   `GET /search`. Only the presets of receivers are compared in the browser, because the server would have to ask the receivers.
@@ -329,7 +330,10 @@ Everything is in `web/src`. Pages only use what `lib` offers:
 - **Page frame:** every page starts with `PageHeader`, which also names the browser tab. `Loaded`, `EmptyState`,
   and `Waiting` show single things, nothing, and slow answers.
 - **What covers the page**, such as the player, closes when `router.visits` changes. It counts each time that someone goes
-  somewhere, also to the page that is behind it already.
+  somewhere, also to the page that is behind it already. `Editor` asks first if changes would be lost.
+- **After slow requests**, dialogs and pages ask `mounted` before they close something or go to a page. The person can be
+  elsewhere by then.
+- **After an update of the server**, the page reloads as soon as nobody has a form open or types (`lib/update.ts`).
 - **Colors** are the tokens in `app.css`. `.light` makes a light card, such as a question, in both themes.
 
 ## Pictures

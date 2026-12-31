@@ -6,6 +6,7 @@
   import { isolated } from '$lib/bidi';
   import { house } from '$lib/house.svelte';
   import { icons } from '$lib/icons';
+  import { mounted } from '$lib/mounted';
   import { router } from '$lib/router.svelte';
   import { toasts } from '$lib/toasts.svelte';
   import Editor from '$lib/ui/Editor.svelte';
@@ -45,6 +46,7 @@
   /** What the dialog above the form asks for. */
   let choosing = $state<'content' | 'zones' | null>(null);
   let nameField = $state<HTMLInputElement>();
+  const here = mounted();
 
   const input = $derived<SceneInput>({
     name: name.trim(),
@@ -112,11 +114,11 @@
   function check(): typeof problem | null {
     if (!input.name) return { field: 'name', text: 'Enter a name.' };
     if (content?.missing) return { field: 'content', text: 'This was deleted. Choose something else.' };
-    if (!shown.length) return { field: 'zones', text: 'Choose at least one zone.' };
-    if (content && shown.every((zone) => zone.off)) {
+    if (!zones.length) return { field: 'zones', text: 'Choose at least one zone.' };
+    if (content && zones.every((zone) => zone.off)) {
       return { field: 'zones', text: 'Choose a zone to play in.' };
     }
-    if (!content && shown.every((zone) => wayOf(zone) === 'keep')) {
+    if (!content && zones.every((zone) => wayOf(zone) === 'keep')) {
       return { field: 'zones', text: 'Choose a volume, or something to play.' };
     }
     const on = shown.filter((zone) => !zone.off).map((zone) => zone.zoneId);
@@ -135,7 +137,7 @@
       await (id
         ? saveOr(() => call(api.PUT('/api/v1/scenes/{id}', { params: { path: { id } }, body: input })), create)
         : create());
-      onclose();
+      if (here()) onclose();
       if (router.path !== '/scenes') toasts.show('Scene saved');
     } catch (error) {
       const text = (error as Error).message;

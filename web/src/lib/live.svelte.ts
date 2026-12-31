@@ -28,7 +28,8 @@ export class Live {
   /** Not reactive like status, so an effect can call start without depending on it. */
   #running = false;
   #hiddenAt = 0;
-  #openedBefore = false;
+  /** Whether there was a connection, or a try, before this one. */
+  #gap = false;
   #missed = new Set<() => void>();
 
   /** onFailure runs after each failed connection. EventSource can't tell why, such as a 401. */
@@ -94,8 +95,7 @@ export class Live {
     source.onopen = () => {
       this.#failures = 0;
       this.status = 'open';
-      if (this.#openedBefore) for (const handler of this.#missed) handler();
-      this.#openedBefore = true;
+      if (this.#gap) for (const handler of this.#missed) handler();
     };
     source.onerror = () => this.#fail();
     for (const event of this.#handlers.keys()) source.addEventListener(event, this.#dispatch);
@@ -103,6 +103,7 @@ export class Live {
 
   #disconnect(): void {
     clearTimeout(this.#retry);
+    if (this.#source) this.#gap = true;
     this.#source?.close();
     this.#source = null;
   }

@@ -33,7 +33,8 @@ export function letterFor(letters: Letter[], at: number, key: string): number | 
     Home: 0,
     End: last,
   };
-  const goal = goals[key] ?? letters.findIndex(({ letter }) => letter === key.toUpperCase());
+  // The server writes Georgian letters as they are, although they have capitals.
+  const goal = goals[key] ?? letters.findIndex(({ letter }) => letter === key || letter === key.toUpperCase());
   if (goal < 0 && !(key in goals)) return null;
   return Math.max(0, Math.min(goal, last));
 }

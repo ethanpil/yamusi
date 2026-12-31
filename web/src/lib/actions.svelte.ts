@@ -72,7 +72,12 @@ class Actions {
   #undo: { toast: number } | null = null;
   /** The answers to questions about queue changes, by stream. The server says when to ask again. */
   #agreed = new Map<string, string>();
-  #favorites = new SvelteMap<string, boolean>();
+  /** The hearts that people tapped. Each counts for the songs that loaded before the news after it. */
+  #hearts = new SvelteMap<string, { on: boolean; until: number }>();
+  /** How often the server said that favorites changed. */
+  #news = 0;
+  /** The news that each song on the screen had when it loaded. */
+  #loaded = new WeakMap<Track, number>();
   #volume = latest();
   /** The message with the latest button other than Undo. The next one replaces it. */
   #offered = 0;
@@ -80,8 +85,7 @@ class Actions {
   #announcing = new Set<string>();
 
   constructor() {
-    // The lists that load now have the right marks.
-    live.onChanged(['favorites'], () => this.#favorites.clear());
+    live.onChanged(['favorites'], () => this.#news++);
   }
 
   /**
@@ -386,17 +390,22 @@ class Actions {
 
   /** Whether a song is a favorite, also right after a tap while the page still has the old list. */
   isFavorite(track: Track): boolean {
-    return this.#favorites.get(track.id) ?? track.favorite;
+    const loaded = this.#loaded.get(track) ?? this.#news;
+    this.#loaded.set(track, loaded);
+    const heart = this.#hearts.get(track.id);
+    return heart && loaded <= heart.until ? heart.on : track.favorite;
   }
 
   async favorite(track: Track, on: boolean): Promise<boolean> {
-    this.#favorites.set(track.id, on);
+    const heart = { on, until: Infinity };
+    this.#hearts.set(track.id, heart);
     const params = { path: { id: track.id } };
     const path = '/api/v1/library/tracks/{id}/favorite';
     const done = await this.#send(() =>
       call(on ? api.PUT(path, { params }) : api.DELETE(path, { params })),
     );
-    if (!done) this.#favorites.delete(track.id);
+    heart.until = this.#news;
+    if (!done && this.#hearts.get(track.id) === heart) this.#hearts.delete(track.id);
     return done;
   }
 

@@ -1,6 +1,6 @@
 <script lang="ts">
   // The letters beside a long list. Slide along them, or press an arrow or letter key, to jump.
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import type { Letter } from '$lib/api/types';
   import { scroller } from '$lib/ui/VirtualList.svelte';
   import { labels, letterAt, letterFor, letterOf } from './letters';
@@ -47,10 +47,19 @@
     return () => watcher.disconnect();
   });
 
+  /** Whether the list moves because of a jump. */
+  let jumping = false;
+  $effect(() => {
+    void first;
+    if (!jumping) held = null; // Someone scrolled the list, so its place counts again.
+  });
+
   function jump(to: number) {
     if (held === to) return;
     held = to;
+    jumping = true;
     onjump(letters[to]?.offset ?? 0);
+    void tick().then(() => (jumping = false));
   }
 
   function slide(event: PointerEvent) {

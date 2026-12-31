@@ -8,6 +8,8 @@ export class Session {
   /** True when an admin password protects yamusi. */
   passwordSet = $state(false);
   version = $state('');
+  /** The server was updated since this page loaded, so the page is still the old app. */
+  outdated = $state(false);
   /** Why the server refused to say more, or empty if it didn't answer. */
   refusal = $state('');
 
@@ -42,6 +44,7 @@ export class Session {
   async #load(): Promise<void> {
     const info = await call(api.GET('/api/v1/session'));
     this.passwordSet = info.passwordSet;
+    if (this.version && this.version !== info.version) this.outdated = true;
     this.version = info.version;
     this.status = info.passwordSet && !info.authenticated ? 'login' : 'ready';
   }

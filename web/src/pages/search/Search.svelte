@@ -113,6 +113,7 @@
 
   function resultKey(event: KeyboardEvent) {
     if (event.defaultPrevented) return; // A menu used the key.
+    if (event.altKey || event.ctrlKey || event.metaKey) return; // Such as Back.
     const step = steps[event.key];
     if (event.key === 'Escape') {
       event.preventDefault();

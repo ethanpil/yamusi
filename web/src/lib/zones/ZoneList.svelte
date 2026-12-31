@@ -9,7 +9,6 @@
   import SoundSheet from '$lib/sound/SoundSheet.svelte';
   import Button from '$lib/ui/Button.svelte';
   import EmptyState from '$lib/ui/EmptyState.svelte';
-  import EntryDialog from './EntryDialog.svelte';
   import EntryRow from './EntryRow.svelte';
   import { steady } from './steady';
   import ZoneRow from './ZoneRow.svelte';
@@ -42,9 +41,8 @@
           .filter((entry) => entry.zoneIds.length)
       : house.receiverEntries,
   );
-  let editing = $state.raw<{ entry?: Entry; zoneIds?: string[] } | null>(null);
   let sounding = $state('');
-  const edit = (entry: Entry) => (choosing ? undefined : () => (editing = { entry }));
+  const edit = (entry: Entry) => (choosing ? undefined : () => (automation.entry = { entry }));
 </script>
 
 {#if house.loaded && !house.receivers.length}
@@ -87,11 +85,11 @@
     <!-- Always as high, and never gone, so that nothing below moves when someone selects a zone. -->
     <div class="saves">
       {#if canSave}
-        <button type="button" class="save" onclick={() => (editing = { zoneIds: selection.musicIds })}>
+        <button type="button" class="save" onclick={() => (automation.entry = { zoneIds: selection.musicIds })}>
           Save as group
         </button>
       {:else if house.everywhere.zoneIds.length > 1}
-        <button type="button" class="quiet" onclick={() => (editing = {})}>New group</button>
+        <button type="button" class="quiet" onclick={() => (automation.entry = {})}>New group</button>
       {/if}
       <button
         type="button"
@@ -115,9 +113,6 @@
 
 {#if sounding}
   <SoundSheet zoneIds={[sounding]} onclose={() => (sounding = '')} />
-{/if}
-{#if editing}
-  <EntryDialog {...editing} onclose={() => (editing = null)} />
 {/if}
 
 <style>

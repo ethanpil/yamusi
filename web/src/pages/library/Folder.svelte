@@ -21,7 +21,7 @@
       <ol>
         <li><a href="/library/folders">Folders</a></li>
         {#each parents as parent (parent.id)}
-          <li><a href={`/folders/${parent.id}`}>{parent.name}</a></li>
+          <li><a href={`/folders/${parent.id}`} dir="auto">{parent.name}</a></li>
         {/each}
       </ol>
     </nav>

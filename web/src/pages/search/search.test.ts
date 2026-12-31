@@ -243,6 +243,7 @@ describe('the search', () => {
   it('stops an announcement on this device when its row goes away', async () => {
     vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue();
     vi.spyOn(HTMLMediaElement.prototype, 'pause').mockReturnValue();
+    vi.spyOn(HTMLMediaElement.prototype, 'load').mockReturnValue();
     answers.o = found({ announcements: [announcement('Dinner'), announcement('Door')], tracks: [song('One')] });
     await open('/search?q=o&in=announcements');
     const listen = async () => {
@@ -372,6 +373,8 @@ describe('the search', () => {
     await userEvent.keyboard('{Enter}');
     expect(one).toHaveFocus();
     await userEvent.keyboard('{ArrowDown}');
+    expect(screen.getByRole('button', { name: /^Two/ })).toHaveFocus();
+    await userEvent.keyboard('{Alt>}{ArrowLeft}{/Alt}'); // Back in the browser
     expect(screen.getByRole('button', { name: /^Two/ })).toHaveFocus();
     await userEvent.keyboard('{ArrowUp}{ArrowUp}');
     expect(field()).toHaveFocus();

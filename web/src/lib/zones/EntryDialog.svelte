@@ -1,10 +1,12 @@
 <script lang="ts">
   // Changes a group, or the name and icon of a receiver, or saves a new group.
-  import { isolated } from '$lib/bidi';
+  import { direction, isolated } from '$lib/bidi';
   import { api, call } from '$lib/api/client';
   import type { IconName } from '$lib/api/types';
   import { house, type Entry } from '$lib/house.svelte';
+  import { mounted } from '$lib/mounted';
   import { questions } from '$lib/questions.svelte';
+  import { router } from '$lib/router.svelte';
   import { toasts } from '$lib/toasts.svelte';
   import Button from '$lib/ui/Button.svelte';
   import Dialog from '$lib/ui/Dialog.svelte';
@@ -29,13 +31,23 @@
   let problem = $state('');
   let busy = $state(false);
   const id = $props.id();
+  const here = mounted();
+  /** Zones that are gone at the moment stay in the group. */
+  const gone = $derived(
+    house.groups.find((group) => group.id === entry?.id)?.zoneIds.filter((id) => !house.zone(id)) ?? [],
+  );
+
+  const visit = router.visits;
+  $effect(() => {
+    if (router.visits !== visit) onclose(); // Such as with Back.
+  });
 
   async function save(event: SubmitEvent) {
     event.preventDefault();
     problem = ''; // From the last try.
     if (!receiver) {
       if (!name.trim()) problem = 'Enter a name.';
-      else if (!chosen.length) problem = 'Choose at least one zone.';
+      else if (!chosen.length && !gone.length) problem = 'Choose at least one zone.';
       if (problem) return;
     }
     await send(async () => {
@@ -50,9 +62,6 @@
         await call(api.PATCH('/api/v1/receivers/{id}', { params, body: { name: changed, icon } }));
         return;
       }
-      // Zones that are gone at the moment stay in the group.
-      const saved = house.groups.find((group) => group.id === entry.id)?.zoneIds ?? [];
-      const gone = saved.filter((id) => !house.zone(id));
       const body = { name: name.trim(), icon, zoneIds: [...chosen, ...gone] };
       await call(api.PUT('/api/v1/groups/{id}', { params, body }));
     });
@@ -60,13 +69,14 @@
 
   async function remove() {
     if (!entry) return;
+    const { id } = entry; // Back can close the form behind the question.
     const answer = await questions.ask({
       title: `Delete ${isolated(entry.name)}?`,
       body: "This can't be undone.",
       options: [{ id: 'delete', label: 'Delete group' }],
     });
     if (!answer) return;
-    await send(() => call(api.DELETE('/api/v1/groups/{id}', { params: { path: { id: entry.id } } })));
+    await send(() => call(api.DELETE('/api/v1/groups/{id}', { params: { path: { id } } })));
   }
 
   async function send(request: () => Promise<unknown>) {
@@ -74,7 +84,7 @@
     busy = true;
     try {
       await request();
-      onclose();
+      if (here()) onclose();
     } catch (error) {
       toasts.error(error);
       problem = (error as Error).message;
@@ -114,7 +124,7 @@
               bind:group={chosen}
               onchange={() => (problem = '')}
             />
-            {house.name(zoneId)}
+            <span dir={direction(house.name(zoneId))}>{house.name(zoneId)}</span>
           </label>
         {/each}
       </div>

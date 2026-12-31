@@ -2,6 +2,7 @@
 import type { PlayItem, Schedule, SchedulePlan, Weekday } from '$lib/api/types';
 import type { Content, ScheduleForm } from '$lib/automation.svelte';
 import { cut } from '$lib/bidi';
+import { house } from '$lib/house.svelte';
 import { week } from '$lib/times';
 import { hasOrder, hasSongs, misfit } from './kinds';
 
@@ -89,9 +90,12 @@ export const contentOf = ({ item, sceneId, itemName, missing }: Schedule): Conte
 });
 
 /** What the content allows. item is what plays: that of the content, or that of its scene. */
-export function limitsOf({ content, repeat, ends }: Draft, item: PlayItem | undefined) {
+export function limitsOf({ content, repeat: wanted, ends }: Draft, item: PlayItem | undefined) {
   const scene = !!content?.sceneId;
   const songs = !scene && hasSongs(item);
+  const order = !scene && hasOrder(item);
+  /** All of one song is that song. */
+  const repeat: Repeat = wanted === 'all' && !order ? 'one' : wanted;
   /** It's over at once, so it has no end. */
   const brief = !!content && (item?.kind === 'announcement' || !item);
   const endless = !!item && !brief && (!hasSongs(item) || (songs && repeat !== 'off'));
@@ -105,18 +109,19 @@ export function limitsOf({ content, repeat, ends }: Draft, item: PlayItem | unde
     zones: !scene,
     volume: !scene && item?.kind !== 'announcement',
     songs,
-    order: !scene && hasOrder(item),
+    order,
+    repeat,
   };
 }
 
 /** The first problem from the top of the form, or null. */
-export function check(draft: Draft, item: PlayItem | undefined, zoneIds: string[]): Problem | null {
-  const { content, once, weekdays, start, end } = draft;
+export function check(draft: Draft, item: PlayItem | undefined): Problem | null {
+  const { content, zoneIds, once, weekdays, start, end } = draft;
   const { brief, ends, zones } = limitsOf(draft, item);
   if (!content) return { field: 'content', text: 'Choose what to play.' };
   if (content.missing) return { field: 'content', text: 'This was deleted. Choose something else.' };
   if (zones && !zoneIds.length) return { field: 'zones', text: 'Choose at least one zone.' };
-  const wrong = zones && misfit(content, zoneIds);
+  const wrong = zones && misfit(content, house.sort(zoneIds)); // Without those that are gone at the moment.
   if (wrong) return { field: 'zones', text: wrong };
   if (!once && !weekdays.length) return { field: 'day', text: 'Choose at least one day.' };
   if (!start) return { field: 'time', text: 'Choose a start time.' };
@@ -130,7 +135,7 @@ export function planOf(
   item: PlayItem | undefined,
   { enabled, date }: { enabled: boolean; date: string },
 ): SchedulePlan {
-  const { content, repeat } = draft;
+  const { content } = draft;
   const can = limitsOf(draft, item);
   return {
     name: draft.name.trim(),
@@ -152,7 +157,7 @@ export function planOf(
       volume: draft.setsVolume ? draft.volume : undefined,
       fadeIn: draft.fadeIn || undefined,
     }),
-    ...(can.songs && repeat !== 'off' && { repeat }),
+    ...(can.songs && can.repeat !== 'off' && { repeat: can.repeat }),
   };
 }
 

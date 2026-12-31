@@ -81,6 +81,19 @@ describe('Dialog', () => {
     expect(onclose).toHaveBeenCalledTimes(2);
   });
 
+  it('stays until the page closes it, also if the browser closes it', () => {
+    const onclose = vi.fn();
+    render(Dialog, { open: true, title: 'T', onclose, children });
+    const dialog = screen.getByRole<HTMLDialogElement>('dialog');
+    // After several Back presses, a page can't prevent it.
+    dialog.dispatchEvent(new Event('cancel'));
+    expect(onclose).not.toHaveBeenCalled(); // A question would open below the dialog.
+    dialog.open = false;
+    onclose.mockImplementation(() => expect(dialog.open).toBe(true));
+    dialog.dispatchEvent(new Event('close'));
+    expect(onclose).toHaveBeenCalledOnce();
+  });
+
   it('gives the focus back', async () => {
     const opener = document.body.appendChild(document.createElement('button'));
     opener.focus();

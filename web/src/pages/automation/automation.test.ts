@@ -2,10 +2,11 @@ import { readFileSync } from 'node:fs';
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Scene, Schedule } from '$lib/api/types';
+import type { Announcement, Scene, Schedule } from '$lib/api/types';
 import { automation } from '$lib/automation.svelte';
 import { house } from '$lib/house.svelte';
 import { questions } from '$lib/questions.svelte';
+import { router } from '$lib/router.svelte';
 import { selection } from '$lib/selection.svelte';
 import { toasts } from '$lib/toasts.svelte';
 import { fakeServer, json } from '../../test/fakes';
@@ -17,6 +18,7 @@ import ContentPicker from './ContentPicker.svelte';
 import Editors from './Editors.svelte';
 import ZonesDialog from './ZonesDialog.svelte';
 import { misfit, zonesFor } from './kinds';
+import { announcementRow } from './rows';
 import { check, draftOf, limitsOf, placeOf, planOf } from './plan';
 
 const radio: Schedule = {
@@ -54,7 +56,7 @@ beforeEach(() => {
   house.update(household());
   selection.clear();
   toasts.clear();
-  automation.schedule = automation.scene = null;
+  automation.schedule = automation.scene = automation.entry = null;
   while (questions.current) questions.answer(null);
 });
 
@@ -88,13 +90,22 @@ describe('the plan of a schedule', () => {
     expect(limitsOf({ ...draft, content: { item: album, title: '' }, repeat: 'one' }, album).ends).toBe('length');
   });
 
+  it('repeats one song instead of all if there is only one', () => {
+    const draft = draftOf({ content: { item: { kind: 'track', id: '1' }, title: 'First Light' } });
+    for (const [chosen, repeat] of [['all', 'one'], ['one', 'one'], ['off', undefined]] as const) {
+      const plan = planOf({ ...draft, repeat: chosen }, draft.content?.item, { enabled: true, date: '' });
+      expect(plan.repeat).toBe(repeat);
+    }
+  });
+
   it('finds the first problem from the top', () => {
     const draft = draftOf({});
-    expect(check(draft, undefined, [])?.field).toBe('content');
+    expect(check(draft, undefined)?.field).toBe('content');
     const content = { item: { kind: 'album', id: '1' } as const, title: 'Hours' };
-    expect(check({ ...draft, content }, content.item, [])?.field).toBe('zones');
-    expect(check({ ...draft, content }, content.item, ['a.main'])?.field).toBe('day');
-    expect(check({ ...draft, content, once: true }, content.item, ['a.main'])?.field).toBe('name');
+    expect(check({ ...draft, content }, content.item)?.field).toBe('zones');
+    const zoneIds = ['a.main'];
+    expect(check({ ...draft, content, zoneIds }, content.item)?.field).toBe('day');
+    expect(check({ ...draft, content, zoneIds, once: true }, content.item)?.field).toBe('name');
   });
 
   it('knows where each answer of the server belongs', () => {
@@ -149,6 +160,14 @@ it('keeps stations and presets on receivers that cannot send them', () => {
   expect(zonesFor(saved)).toEqual(own);
   load(true, true, false);
   expect(zonesFor(picked)).toBeNull();
+  // Its receiver sends it, so one of its zones must be on.
+  expect(misfit(picked, ['b.main'])).toBe('Harbor FM needs a zone of RX-A6A. Choose one, too.');
+  expect(misfit(picked, ['a.main', 'b.main'])).toBe('');
+});
+
+it('tells short announcements apart', () => {
+  const rows = [4, 50].map((duration) => announcementRow({ ...announcement('Bell'), duration } as Announcement));
+  expect(rows.map((row) => row.detail)).toEqual(['0:04', '0:50']);
 });
 
 it('starts only with zones that it offers', async () => {
@@ -218,6 +237,23 @@ describe('the form of a schedule', () => {
     fakeServer({ ...lists([off]), 'PUT /api/v1/schedules/s1': put });
     expect(await save(off, '2027-01-05')).toMatchObject({ enabled: false });
     vi.useRealTimers();
+  });
+
+  it('changes one whose zones are all gone at the moment', async () => {
+    const put = vi.fn((_: unknown) => json(200, {}));
+    fakeServer({ ...lists([radio]), 'PUT /api/v1/schedules/s1': put, 'PUT /api/v1/scenes/d': put });
+    render(Editors);
+    automation.editSchedule({ ...radio, zoneIds: ['gone.main'] });
+    await screen.findByRole('dialog', { name: 'Edit schedule' });
+    await press('Save schedule');
+    await expect.poll(() => automation.schedule).toBeNull();
+    expect(put.mock.lastCall?.[0]).toMatchObject({ zoneIds: ['gone.main'] });
+    const zones = [{ zoneId: 'gone.main', volume: 20 }];
+    automation.editScene({ ...dinner, zones });
+    await screen.findByRole('dialog', { name: 'Edit scene' });
+    await press('Save scene');
+    await expect.poll(() => automation.scene).toBeNull();
+    expect(put.mock.lastCall?.[0]).toMatchObject({ zones });
   });
 
   it('keeps zones that are gone when people choose others', async () => {
@@ -305,6 +341,35 @@ describe('the form of a schedule', () => {
     dialog.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     questions.answer('discard');
     await expect.poll(() => automation.schedule).toBeNull();
+  });
+});
+
+describe('Back behind a form', () => {
+  it('closes it, but asks first if something would be lost', async () => {
+    fakeServer(lists());
+    render(Editors);
+    const back = () => window.dispatchEvent(new PopStateEvent('popstate'));
+    const stop = router.start();
+    automation.addSchedule();
+    automation.entry = {};
+    await screen.findByRole('dialog', { name: 'New schedule' });
+    back();
+    await expect.poll(() => screen.queryByRole('dialog')).toBeNull();
+    expect(questions.current).toBeNull();
+
+    automation.addSchedule();
+    await screen.findByRole('dialog', { name: 'New schedule' });
+    await press('Friday');
+    for (let presses = 0; presses < 2; presses++) {
+      back();
+      await expect.poll(() => questions.current?.title).toBe('Discard changes?');
+      questions.answer(null);
+    }
+    const leaving = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(leaving);
+    expect(leaving.defaultPrevented).toBe(true);
+    expect(screen.getByRole('button', { name: 'Friday', pressed: true })).toBeVisible();
+    stop();
   });
 });
 

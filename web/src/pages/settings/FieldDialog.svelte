@@ -1,6 +1,7 @@
 <script lang="ts">
   // Asks for one line of text, such as a name.
   import type { HTMLInputAttributes } from 'svelte/elements';
+  import { mounted } from '$lib/mounted';
   import Button from '$lib/ui/Button.svelte';
   import Dialog from '$lib/ui/Dialog.svelte';
   import Field from './Field.svelte';
@@ -22,6 +23,7 @@
 
   let { title, label, value = '', action, required, input, onsave, onclose }: Props = $props();
   const id = $props.id();
+  const here = mounted();
   // svelte-ignore state_referenced_locally (the field starts from it)
   let text = $state(value);
   let problem = $state('');
@@ -40,7 +42,7 @@
     problem = '';
     try {
       await onsave(text.trim());
-      onclose();
+      if (here()) onclose();
     } catch (error) {
       problem = (error as Error).message;
       field?.focus();

@@ -1,5 +1,6 @@
 <script lang="ts">
   // The sound settings of a zone, or of one of several zones.
+  import { isolated } from '$lib/bidi';
   import { house } from '$lib/house.svelte';
   import { actions } from '$lib/actions.svelte';
   import Button from '$lib/ui/Button.svelte';
@@ -44,7 +45,7 @@
     {:else}
       {#if !zone.power}
         <Button variant="primary" onclick={() => actions.power(true, [zone.id])}>
-          Turn on {house.name(zone.id)}
+          Turn on {isolated(house.name(zone.id))}
         </Button>
       {/if}
       <!-- Another zone starts over, so that no change goes to the wrong one. -->

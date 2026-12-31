@@ -9,6 +9,7 @@
   import { house } from '$lib/house.svelte';
   import { resource } from '$lib/resource.svelte';
   import { addDays, clockAt, dayName, offsetOf, shortDay, timeText, week } from '$lib/times';
+  import { mounted } from '$lib/mounted';
   import { router } from '$lib/router.svelte';
   import { toasts } from '$lib/toasts.svelte';
   import Editor from '$lib/ui/Editor.svelte';
@@ -50,6 +51,7 @@
   /** What the dialog above the form asks for. */
   let choosing = $state<'content' | 'zones' | null>(null);
   let nameField = $state<HTMLInputElement>();
+  const here = mounted();
 
   // Scenes say whether they end by themselves, and the list has the server's time zone.
   const scenes = resource(() => call(api.GET('/api/v1/scenes')), ['scenes']);
@@ -108,7 +110,7 @@
   }
 
   async function save() {
-    problem = check(draft, item, zoneIds);
+    problem = check(draft, item);
     if (problem?.field === 'name') await showName();
     if (problem) return;
     busy = true;
@@ -123,7 +125,7 @@
       await (id
         ? saveOr(() => call(api.PUT('/api/v1/schedules/{id}', { params: { path: { id } }, body })), create)
         : create());
-      onclose();
+      if (here()) onclose();
       if (router.path !== '/schedules') toasts.show('Schedule saved');
     } catch (error) {
       const text = (error as Error).message;
@@ -268,7 +270,7 @@
       {/if}
       <Select
         label="Repeat"
-        value={draft.repeat}
+        value={can.repeat}
         options={can.order ? repeats : repeats.filter(({ value }) => value !== 'all')}
         onchange={(repeat) => change({ repeat })}
       />

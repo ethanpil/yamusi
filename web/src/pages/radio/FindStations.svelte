@@ -124,9 +124,9 @@
     <div role="status">
       {#if finder.problem}
         <EmptyState text={finder.problem}><Button onclick={retry}>Try again</Button></EmptyState>
-      {:else if finder.items?.length === 0}
+      {:else if finder.items?.length === 0 && !finder.outdated}
         <EmptyState text="No matches" />
-      {:else if finder.items}
+      {:else if finder.items?.length}
         <p class="visually-hidden">
           {finder.items.length}{finder.more ? '+' : ''} {finder.items.length === 1 ? 'station' : 'stations'}
         </p>

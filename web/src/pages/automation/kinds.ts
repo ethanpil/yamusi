@@ -63,14 +63,15 @@ export function zonesFor(content: Content | null): string[] | null {
   return source.receiver.zones.filter((zone) => zone.music).map((zone) => zone.id);
 }
 
-/** Why it can't play in these zones, or empty. */
+/** Why it can't play in these zones, or empty. The server refuses the same. */
 export function misfit(content: Content | null, zoneIds: string[]): string {
-  const among = zonesFor(content);
   const source = content && sourceOf(content);
-  if (!among || !source?.input) return '';
+  if (!source?.input || !zoneIds.length) return '';
   const { receiver, input } = source;
-  // A zone that can't play music isn't among them, but it has the inputs of its own receiver.
-  if (zoneIds.every((id) => among.includes(id) || house.zone(id)?.receiverId === receiver.id)) return '';
-  const name = content?.item?.kind === 'input' ? input.name : (content?.title ?? '');
-  return `${isolated(name)} only plays on ${isolated(receiver.name)}. Choose other zones.`;
+  // A zone that can't play music isn't among those of zonesFor, but it has the inputs of its own receiver.
+  const own = zoneIds.filter((id) => house.zone(id)?.receiverId === receiver.id).length;
+  if (own === zoneIds.length || (own && input.linkable)) return '';
+  const name = isolated(content?.item?.kind === 'input' ? input.name : (content?.title ?? ''));
+  if (input.linkable) return `${name} needs a zone of ${isolated(receiver.name)}. Choose one, too.`;
+  return `${name} only plays on ${isolated(receiver.name)}. Choose other zones.`;
 }

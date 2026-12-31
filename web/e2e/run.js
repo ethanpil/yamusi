@@ -21,20 +21,20 @@ try {
 }
 
 const yamusi = await startYamusi();
-const station = await startStation();
-// Without a UTF-8 locale, Chromium on Linux can't name downloads in other scripts.
-const env = { ...process.env, LC_ALL: 'C.UTF-8' };
-// A microphone that beeps, and no question for permission.
-const args = ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'];
-const browser = await chromium.launch({ env, args }).catch(async (error) => {
-  station?.stop();
-  await yamusi.stop();
-  throw error;
-});
-const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
-context.setDefaultTimeout(15_000);
+let station, browser, context, page;
 const errors = [];
-let page = await open(context);
+
+async function start() {
+  station = await startStation();
+  // Without a UTF-8 locale, Chromium on Linux can't name downloads in other scripts.
+  const env = { ...process.env, LC_ALL: 'C.UTF-8' };
+  // A microphone that beeps, and no question for permission.
+  const args = ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'];
+  browser = await chromium.launch({ env, args });
+  context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  context.setDefaultTimeout(15_000);
+  page = await open(context);
+}
 
 async function open(from) {
   const opened = await from.newPage();
@@ -729,6 +729,19 @@ const steps = {
     await page.getByText('No schedules yet').waitFor();
   },
 
+  'keeps a form that the browser closes': async () => {
+    await page.getByRole('link', { name: 'Schedules' }).click();
+    await button('New schedule').click();
+    const editor = dialog('New schedule');
+    await editor.getByRole('button', { name: 'Friday' }).click();
+    // As Chrome on Android does after several Back presses, without asking the page.
+    await editor.evaluate((element) => element.close());
+    await dialog('Discard changes?').getByRole('button', { name: 'Cancel' }).click();
+    await editor.getByRole('button', { name: 'Friday', pressed: true }).waitFor();
+    await editor.getByRole('button', { name: 'Cancel' }).click();
+    await editor.waitFor({ state: 'detached' });
+  },
+
   'restores a backup': async () => {
     await page.getByRole('link', { name: 'Settings' }).click();
     await page.getByRole('link', { name: 'Backup' }).click();
@@ -843,6 +856,18 @@ const steps = {
     await button('Zones: Cooking').waitFor();
     await button(/open player/).tap();
     await dialog('Player').getByRole('heading', { name: songs[0] }).waitFor();
+    await page.setViewportSize({ width: 844, height: 390 }); // Held sideways
+    const lowest = dialog('Player').getByRole('button', { name: 'Sleep timer' });
+    await dialog('Player').evaluate((element) => Promise.all(element.getAnimations().map((one) => one.finished)));
+    for (const part of [dialog('Player').locator('.art'), lowest]) {
+      const cut = await part.evaluate((element) => {
+        element.scrollIntoView({ block: 'end' });
+        const [part, room] = [element, element.closest('.body')].map((one) => one.getBoundingClientRect());
+        return Math.max(room.top - part.top, part.bottom - room.bottom);
+      });
+      assert(cut <= 1, `the player cuts off ${cut}px`);
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
     await dialog('Player').getByRole('button', { name: 'Pause Cooking' }).tap();
     await until(async () => !(await hears('Kitchen')), 'the pause');
     await button('Close').tap();
@@ -869,6 +894,7 @@ const steps = {
 
 let failed = false;
 try {
+  await start();
   for (const [name, run] of Object.entries(steps)) {
     await run();
     assert.deepEqual(errors, [], 'the browser reports errors');
@@ -877,11 +903,11 @@ try {
 } catch (error) {
   failed = true;
   const picture = join(tmpdir(), 'yamusi-e2e.png');
-  await page.screenshot({ path: picture }).catch(() => {});
+  await page?.screenshot({ path: picture }).catch(() => {});
   console.error('FAILED', error);
   console.error(`The page: ${picture}\nThe end of the log:\n${yamusi.log().slice(-2000)}`);
 } finally {
-  await browser.close();
+  await browser?.close();
   station?.stop();
   await yamusi.stop();
 }

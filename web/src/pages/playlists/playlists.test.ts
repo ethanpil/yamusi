@@ -7,6 +7,7 @@ import { playlists } from '$lib/playlists.svelte';
 import { router } from '$lib/router.svelte';
 import { toasts } from '$lib/toasts.svelte';
 import { EntryList } from './entries.svelte';
+import ImportButton from './ImportButton.svelte';
 import ImportReport from './ImportReport.svelte';
 import PickerDialog from './PickerDialog.svelte';
 import Playlist from './Playlist.svelte';
@@ -188,6 +189,23 @@ describe('a playlist', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'More for Evening' }));
     expect(screen.getByRole('menuitem', { name: 'Remove missing songs' })).toBeVisible();
   });
+});
+
+it('leaves people on the page that they opened during an import', async () => {
+  let answer = (_: Response) => {};
+  vi.stubGlobal('fetch', () => new Promise((resolve) => (answer = resolve)));
+  const { unmount } = render(ImportButton);
+  // Vitest can't send the files of jsdom.
+  await fireEvent.change(document.querySelector('input')!, { target: { files: [{ name: 'x.m3u', size: 7 }] } });
+  await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Importing…' })).toBeVisible());
+  unmount();
+  const found = { playlist: list('7', 'Evening'), found: 9, notFound: [], notFoundTotal: 2, stations: [], stationsTotal: 1 };
+  answer(json(200, found));
+  await vi.waitFor(() => expect(toasts.items.at(-1)?.text).toBe('Evening imported, 3 entries left out'));
+  expect(router.path).toBe('/');
+  toasts.items.at(-1)?.action?.run();
+  expect(router.path).toBe('/playlists/7');
+  router.go('/', { replace: true });
 });
 
 it('reports what an import left out', () => {

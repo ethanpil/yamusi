@@ -30,11 +30,13 @@
   }
 
   async function rename() {
-    const name = typed?.trim();
+    const sent = typed;
+    const name = sent?.trim();
     if (name !== undefined && name !== zone.name) {
-      if (await save({ name })) toasts.show('Zone renamed');
+      if (!(await save({ name }))) return; // The name stays in the field for another try.
+      toasts.show('Zone renamed');
     }
-    typed = null;
+    if (typed === sent) typed = null; // Otherwise, the person is typing again.
   }
 
   async function slide(change: typeof sliding) {
@@ -48,7 +50,7 @@
     label="Name"
     maxlength={60}
     bind:value={() => typed ?? zone.name, (text) => (typed = text)}
-    onchange={rename}
+    onblur={rename}
     onkeydown={(event) => event.key === 'Enter' && event.currentTarget.blur()}
   />
   {#if zone.features.includes('volume')}

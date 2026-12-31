@@ -143,7 +143,8 @@
             <li>
               <button type="button" onclick={() => selection.set(other.zoneIds.filter((id) => selection.has(id)))}>
                 <strong class="clip" dir="auto">{titleOf(other.now)}</strong>
-                <span>{house.names(other.zoneIds.filter((id) => selection.has(id)))}</span>
+                {const names = $derived(house.names(other.zoneIds.filter((id) => selection.has(id))))}
+                <span dir={direction(names)}>{names}</span>
               </button>
             </li>
           {/each}
@@ -246,6 +247,7 @@
   /* Modal's content fills the dialog, so the messages stay at the bottom. */
   :global(dialog.player-view > .content) {
     height: 100%;
+    padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left);
   }
 
   header {
@@ -463,7 +465,8 @@
     color: var(--on-accent);
   }
 
-  @media (min-width: 800px) {
+  /* A phone held sideways is too low for the cover, which can't scroll here. */
+  @media (min-width: 800px) and (min-height: 560px) {
     :global(dialog.player-view) {
       width: min(960px, 100% - 48px);
       height: min(720px, 100dvh - 48px);

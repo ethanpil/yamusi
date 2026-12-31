@@ -3,6 +3,7 @@ import { actions } from '../actions.svelte';
 import { api, ApiError, call } from '../api/client';
 import type { Announcement } from '../api/types';
 import { upload } from '../api/upload';
+import { cut } from '../bidi';
 import { questions } from '../questions.svelte';
 import { selection } from '../selection.svelte';
 import { toasts } from '../toasts.svelte';
@@ -11,6 +12,8 @@ import { MicrophoneError, Recorder } from './recorder.svelte';
 
 /** As much as the server takes. */
 const maxBytes = 50 * 1024 * 1024;
+/** As long as the server allows. */
+const maxName = 100;
 /** A press that is shorter is a tap. */
 const holdMs = 400;
 /** A longer recording isn't thrown away without a question if someone taps beside the dialog. */
@@ -127,7 +130,7 @@ export class Announcer {
     this.quick = false;
     this.recorded = false;
     this.zoneIds = selection.musicIds;
-    this.suggested = file.name.replace(/\.[^.]*$/, '').slice(0, 100);
+    this.suggested = cut(file.name.replace(/\.[^.]*$/, ''), maxName);
     if (file.size > maxBytes) {
       this.#fail('This file is too large. Choose one up to 50 MB.', false);
       return;
@@ -252,8 +255,8 @@ export class Announcer {
     this.since = toasts.latest;
     const { clip } = this;
     this.clip = null;
-    // Without this, the server deletes it an hour later.
-    if (clip) {
+    // Without this, the server deletes it an hour later. The form for its name can outlive the dialog, such as after Back.
+    if (clip && clip !== this.naming) {
       const params = { path: { id: clip.id } };
       void call(api.DELETE('/api/v1/announcements/{id}', { params })).catch(() => {});
     }

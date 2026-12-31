@@ -27,8 +27,8 @@ export class StationFinder {
   adding = $state(false);
 
   #wanted: Wanted | null = null;
-  /** The items don't belong to what is wanted now, so the next page of it doesn't fit. */
-  #outdated = true;
+  /** The items don't belong to what is wanted now, so the next page of it doesn't fit, and "No matches" can be wrong. */
+  outdated = $state(true);
   /** How many the server went through. It leaves out broken entries, so items can be fewer. */
   #offset = 0;
   #timer: ReturnType<typeof setTimeout> | undefined;
@@ -41,7 +41,7 @@ export class StationFinder {
     if (old && old.q === q && old.country === wanted.country && old.tag === wanted.tag) return;
     const typed = !!old && old.q !== q;
     this.#wanted = { ...wanted, q };
-    this.#outdated = true;
+    this.outdated = true;
     this.leave();
     this.#timer = setTimeout(this.load, typed ? pauseMs : 0);
     this.#patience = setTimeout(() => (this.slow = true), patienceMs);
@@ -58,12 +58,12 @@ export class StationFinder {
     this.#offset = 0;
     await this.#ask((items) => {
       this.items = items;
-      this.#outdated = false;
+      this.outdated = false;
     });
   };
 
   add = async (): Promise<void> => {
-    if (this.adding || this.#outdated || !this.more) return;
+    if (this.adding || this.outdated || !this.more) return;
     await this.#ask((items) => {
       const known = new Set(this.items?.map((station) => station.id));
       this.items = [...(this.items ?? []), ...items.filter((station) => !known.has(station.id))];
