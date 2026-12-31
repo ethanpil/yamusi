@@ -617,15 +617,21 @@ func TestSameButtonTwice(t *testing.T) {
 		o.BuildDelay, o.PowerOnDelay = 300*time.Millisecond, 200*time.Millisecond
 	}}, sim.RXA6A, sim.RXS602)
 	var all sync.WaitGroup
-	for i, song := range []string{"one", "two", "three", "four"} {
-		press := PlayRequest{ZoneIDs: l.ids("a.main", "b.main"), Item: l.album(song)} // Before the wait, as it takes time.
+	arrivals := func() uint64 {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		return l.arrivals
+	}
+	for _, song := range []string{"one", "two", "three", "four"} {
+		press, before := PlayRequest{ZoneIDs: l.ids("a.main", "b.main"), Item: l.album(song)}, arrivals()
 		all.Go(func() {
-			time.Sleep(time.Duration(i) * 50 * time.Millisecond)
 			_, err := l.Play(t.Context(), press)
 			if err != nil && (song == "four" || !errors.Is(err, ErrSuperseded)) {
 				t.Errorf("%s: %v", song, err)
 			}
 		})
+		l.eventually("the press arrives", func() bool { return arrivals() > before }) // A busy computer could swap them.
+		time.Sleep(50 * time.Millisecond)
 	}
 	all.Wait()
 	l.wantHears("four", "a.main", "b.main")
