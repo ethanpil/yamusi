@@ -34,8 +34,11 @@ links them. There is no separate linking step.
 - With nothing selected, choosing music asks where to play it. After "Yes, everywhere", it plays at once.
 - **Zones that aren't selected never change without asking.** The server enforces this for
   every client. See "Conflicts" below.
-- **Undo** is offered for 30 seconds after starting or stopping music. Zones that someone changed since
-  then stay as they are.
+- **Undo** is offered for 30 seconds after starting, moving, or stopping music, and after changes of the queue. Zones that
+  someone changed since then stay as they are. An undo of a queue change never interrupts the song that plays, and yamusi
+  refuses it if someone changed the queue since.
+- **Move** lets the music of the selected zones go on in others, with its queue, position, shuffle, and repeat, playing or
+  paused as before. Selected zones that aren't chosen stop. If no new zone works, the music stays where it was.
 - Each zone shows what it plays and with whom. Selected zones show a volume slider. The
   player bar has a volume for the whole selection that keeps the balance between zones.
 - Each zone has a maximum volume that nothing in yamusi can exceed.
@@ -47,6 +50,7 @@ links them. There is no separate linking step.
 |---|---|
 | Playing network music in a zone whose receiver already plays network music in unselected zones | Play there too, or stop those zones |
 | Playing network music in a zone that can only follow Main (RX-S602 Zone 2) without Main | Add Main, or leave the zone out |
+| Moving music that unselected zones hear, too | Stop there, or keep playing there |
 | Stopping a zone that another zone follows | Stop both |
 | Turning on a zone when silent zones that follow it would start to sound | Turn it on anyway |
 | Resuming a zone whose partners are paused on the same music | Resume together |
@@ -75,13 +79,14 @@ announcements turn off only the zones they turned on.
 - Several read-only music folders, on local disk or a mounted share. Designed for 200,000
   tracks. Yamusi never writes to them.
 - Browse by artist, album, song, genre, and folder (the real directory layout). Search covers
-  the library, playlists, saved stations, inputs, scenes, schedules, and announcements. The field above every
+  all of these, playlists, saved stations, inputs, scenes, schedules, and announcements. The field above every
   page starts with what the page shows, and people can widen it.
 - Local changes are noticed right away. A full check runs hourly, daily (default, overnight),
   weekly, monthly, or only by hand, plus **Scan now**. A check compares file sizes and dates
   and opens only new or changed files.
 - Album art comes from the file, then the folder. Online lookup (MusicBrainz and Cover Art
   Archive) is off until enabled. Results are cached in the data folder.
+- Songs that can't be read are listed in the settings, with the reason and a way to try them again.
 
 ## Playback
 
@@ -90,6 +95,7 @@ announcements turn off only the zones they turned on.
   albums, artists, genres, folders, playlists, and the whole library. Also drag to reorder, shuffle, repeat, and save as playlist.
 - One answer to the question about queue changes is good for more changes, until other zones hear the queue.
 - Original files are sent untouched. FFmpeg converts only what a receiver can't play.
+- The Queue page shows the time left, except while something repeats.
 - The queue and position survive a restart.
 - Radio always goes through yamusi, which handles HTTPS, playlists files, and odd codecs.
 
@@ -99,11 +105,14 @@ announcements turn off only the zones they turned on.
   played**, and **Most played**. M3U import and export.
   - Songs whose files are gone stay in playlists, marked as missing. That includes the songs of a
     removed music folder, which come back if the folder is added again.
+  - Adding songs that a playlist already has asks first: add only the new ones, or all of them. New playlists never ask.
 - Radio Browser search (can be turned off) and stations by URL.
 - Tuner, inputs, and Yamaha's presets, in the same interface as everything else.
 - A sound page per zone shows only what that zone supports. Changing Wi-Fi or IP settings is
   deliberately left out, because a mistake cuts the receiver off.
-- Sleep timer, up to 12 hours. It ends when the zone is turned off.
+- Sleep timer, up to 12 hours. It ends when the zone is turned off. It can let the song finish, for up to 30 more minutes, or
+  end after the current song. Other zones that hear the same music go on. A song that stays paused for 5 minutes doesn't keep
+  zones on.
 
 ## Automation
 

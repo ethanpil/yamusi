@@ -35,6 +35,10 @@ Self-hosted MusicCast server and controller. Go server with an embedded Svelte a
   one must not overwrite the other, or a moved album stays twice and loses its favorites.
 - **Slow files aren't damaged files.** One that takes too long is read again in the next scans, then
   after pauses that double, up to 30 days. TagLib never gets a file on which it is still stuck.
+- **A retry of unreadable songs also reads the top of the music folder** (`folderRequest.again`). It otherwise reads single
+  directories, and the empty directory under a disconnected share would look as if the songs were deleted.
+- **Unreadable songs are saved before `judge` remembers them.** Later scans skip what it remembers, so after a failed write they
+  would never get on the list. Whatever takes one off the list must also forget its reject.
 - **A disk that is unmounted takes its watches along without an event.** So the library compares the
   device and inode of watched music folders every minute. Shares are left out: some look different
   each time they are connected.
@@ -63,6 +67,13 @@ Self-hosted MusicCast server and controller. Go server with an embedded Svelte a
   slow folder replaces what someone tapped after it.
 - **An undo needs copies of all streams**, not only those of the selected zones. Others can move away, and
   without a copy the undo makes their zones silent.
+- **Music that moves leaves its old zones last** (`step.last`), and only if a new zone works. Otherwise, a receiver that doesn't
+  answer would end music that played well. `Player.Move` moves a queue entry, and `Player.Transfer` moves music.
+- **An undo sends moved streams home before their new zones go back** (`goHome`). The other way around ends the stream, and the old
+  zones stay silent.
+- **Whatever brings songs into a queue must signal `unmeasured`**, also an old copy from an undo. Otherwise, a wrong time left stays
+  on the screen.
+- **Copies of a queue share the counter for versions**, and versions go up by one. An undo and the app's drags compare them.
 - **`TestTheRuleOverHTTP` compares with the simulators, not with yamusi's state.** Run it with new
   `YAMUSI_RULE_SEEDS` after changes to `house` or `player`.
 - **Passwords from the environment** have no flag, because other users can read command lines.
@@ -77,6 +88,11 @@ Self-hosted MusicCast server and controller. Go server with an embedded Svelte a
 - **Mark missing files before saving found ones** in a scan, or moved songs get new IDs.
 - **A sleep timer stays saved until its zone is off**, and yamusi tries again for half an hour. So whatever wakes
   a zone for a person must end a timer whose time was up (`stayAwake`), or the zone goes off again.
+- **A sleep timer that waits for a song has its end saved** (`songWait.Ends`), and `sleepGrace` counts from there after a restart. So
+  what `Player.SongEnds` returns must not depend on when it is asked, or zones go off hours later.
+- **Whatever connects zones only for a moment needs `ConnectRequest.Brief`**, or `stayAwake` ends timers that wait for a song.
+- **`stream.telling` keeps "set next" and "clear next" apart.** If one overtakes the other, the receiver plays a song that yamusi
+  doesn't expect.
 - **Schedules use their own loop, not gocron:** a library knows nothing of ends, restarts in the middle, missed starts, or
   zones that people took over.
 - **A schedule never turns off a zone that it didn't wake.** So an input such as HDMI goes on there after the end, because
@@ -161,6 +177,8 @@ Self-hosted MusicCast server and controller. Go server with an embedded Svelte a
 - **Playwright isn't an npm dependency**, because it downloads browsers. `make e2e` uses an installed one.
 - **`make e2e` must not contact Radio Browser**, which volunteers run. It turns the search off before it opens
   "Find stations".
+- **The search shows a folder's parent only if names repeat.** Most folders are called like their album, so `make e2e` needs
+  `exact: true` for album links.
 - **"No matches" shows only if it's true for the words on the screen.** The last answer stays until the next one is here, so that
   nothing flickers, and it can belong to longer words.
 - **Addresses that strangers choose must be public.** That covers station pictures, covers that services and stations

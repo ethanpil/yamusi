@@ -11,6 +11,19 @@ All notable changes to this project are documented in this file. The format is b
 - Menu on albums, artists, and playlists, and for all songs: shuffle, play next, add to queue, or add to playlist (f7563b2).
 - Album, time, place in the queue, and format in the player bar (f7563b2).
 - Template for Unraid (40e258d).
+- Heart in the player bar (2bc2939).
+- Installable app, with a page for when yamusi can't be reached (da7f4c1).
+- List of songs that can't be read, with reasons and "Try again" (6af8725).
+- Search finds genres and folders (cf24875).
+- Question before songs are added to a playlist that already has them (cf24875).
+- Undo for changes of the queue, and the time left in it (57149db).
+- Move music to other zones with its queue and position (d5058e4).
+- Sleep timers can let the song finish, or end after it (a335965).
+
+### Changed
+
+- The menu of albums, artists, and playlists is on the cover, and its dots are upright (2bc2939).
+- API: moving, removing, and clearing in the queue answer 200 with an outcome instead of 204 (57149db).
 
 ## [0.0.1] - 2026-12-31
 

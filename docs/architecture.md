@@ -47,9 +47,12 @@ Dependencies point downward only. `house` never imports `player`. Features never
 - **Scripts without spaces** (Chinese, Japanese, Korean, Thai, and more) are indexed as single characters and searched as phrases.
 - **Hebrew and Arabic prefixes**, such as "the" and "in", are part of the next word. `withoutPrefix` finds them, and the
   index has the rest of the word, too, behind a sign. So the exact word always comes first.
-- **`GET /search` finds everything that has a name.** Songs, albums, and artists have an index. For short lists, such as
+- **`GET /search` finds everything that has a name.** Songs, albums, artists, genres, and folders have an index. For short lists, such as
   playlists, inputs, and scenes, `store.Named` compares each name by the same rules, and a test compares both. To add a kind,
   give `api.SearchServices` a function for it. Nothing in there may contact the internet.
+- **Migrations can call `sort_key()` and `search_text()`**, which `store/migrate.go` registers with SQLite. So a new index over
+  names needs no new scan. Whatever writes the name of a genre or directory must also write its row in `genres_fts` or
+  `directories_fts`. `checkLibrary` in the tests compares them.
 - **Counts of a search end at 1000** (`model.Count`), because counting all matches takes longer than finding the best.
 - **Damaged tags** (Hebrew or Russian marked as Latin-1) are repaired by `charset.Repair`, only if no Western
   reading makes sense. It judges all songs of a directory that share a word, such as a short artist. So `store/library_tags.go`
@@ -125,6 +128,16 @@ A stream is one queue, or one endless thing such as a station, in the zones that
   mistake their end for a problem with the music. It first waits for canceled actions, which turn off zones that they woke.
 - **The queue has its own table.** SQLite rewrites whole rows, and the position is saved every 10 seconds.
   A row with both would cost megabytes each time for a long queue.
+- **An undo of a queue change** (`queueundo.go`) puts the old entries back around the current one. It works only while the queue
+  still has the version that the change left. Undoing one makes the one before it valid again. The entries that all these
+  undos hold together are limited.
+- **The time left** comes from song lengths in the queue's entries. `measure` looks them up in the background, without `mu`, and
+  `queue.later` adds them up only when the songs or the current one changed.
+- **`Transfer` moves a stream** with one plan of `house.Connect` (`Leaves` and `From`). The plan connects the new zones first. Its
+  steps marked `last` silence the old ones, and don't run if no new zone works. An undo calls `goHome` first.
+- **Sleep timers can wait for a song.** The house keeps the timers (`house/sleep.go`), and the player says when songs end
+  (`Player.SongEnds`). If zones go off after the current song, the receiver gets no next one, or has to forget it. The next
+  song waits until these zones are off (`stream.nodding`), and then goes on for the others after a short gap.
 - **Random households test it.** `TestChaos` and its neighbors compare what yamusi shows with what
   simulated zones hear. To look for rare problems, set `YAMUSI_TEST_SEEDS=10`.
 
@@ -150,6 +163,9 @@ knowing models. To add a setting, add a line there. `soundVersion` of a zone tel
 
 - **An entry is a song at a place.** The same song can be in a playlist twice, so changes name entries.
   Positions have wide gaps, so a move writes one row, even with 50,000 songs.
+- **The server decides which songs are repeats**, because an album is sent as one item. `repeats: ask` answers with a conflict of
+  kind `repeated`, whose options are values for `repeats`. It checks and adds in one transaction. Each song counts once, and
+  missing songs count as being in the playlist. Without the field, everything is added.
 - **Automatic playlists are queries** with fixed IDs, in `store/playlists.go`. Only the library's own
   changes are announced for them: `favorites` and `library`.
 - **Songs never disappear from playlists by themselves.** Removing a music folder is the only thing that
@@ -324,6 +340,7 @@ Everything is in `web/src`. Pages only use what `lib` offers:
 - **One search field** (`pages/search`) is above every page. Phones have a page for it. `searching` reads the words and the
   scope from the address, `/search?q=…&in=playlists`, and `scopeOf` takes the first scope from the page. The answer holds
   every scope, so another one needs no request. To add a scope, add it to `scopes.ts` and `Results`.
+- **Long lists in the results open one by one** (`finder.open`), so that more folders don't push away the songs above.
 - **A page with a search of its own takes over the field** with `searching.take`, as Find stations does for Radio Browser.
   No other page may send words there, and people get there only with a button that says "online". A scope that people
   chose wins over the page's search, also after a return to the page.
@@ -334,7 +351,19 @@ Everything is in `web/src`. Pages only use what `lib` offers:
 - **After slow requests**, dialogs and pages ask `mounted` before they close something or go to a page. The person can be
   elsewhere by then.
 - **After an update of the server**, the page reloads as soon as nobody has a form open or types (`lib/update.ts`).
+- **Installed app:** the browser reads `manifest.webmanifest`, and `sw.js` shows `offline.html` when yamusi can't be reached.
+  `install` offers the installation in Settings. Browsers allow both only over HTTPS and on the same computer.
 - **Colors** are the tokens in `app.css`. `.light` makes a light card, such as a question, in both themes.
+
+## Songs that can't be read
+
+- **The table `unreadable_songs` is the list for people.** When a scan reads such a file again is only in memory
+  (`Service.rejects`), so each start of yamusi tries them all once more.
+- **A file leaves the list** when it can be read, when a walk is sure that it is gone, or when it is again as the library knows
+  it. A share that is away changes nothing.
+- **"Try again" is a scan request with `retry`**, so progress, stopping, and shares that are away work as in any scan.
+- **Reasons are words in the database and API** (`model.Unreadable*`). `web/src/pages/settings/unreadable.ts` has the text.
+- **The list isn't in backups**, because a scan makes it again.
 
 ## Pictures
 

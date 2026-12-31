@@ -124,7 +124,11 @@ make web build
 1. Under **Zones**, tap a zone or group. Tap **+** to add more zones. On a phone, tap **Choose zones** first.
 1. Tap play on an album, song, folder, playlist, or station.
 
-If this would change zones that you didn't select, yamusi asks first. **Undo** brings back what played before.
+If this would change zones that you didn't select, yamusi asks first. **Undo** brings back what played before. It also
+takes back changes of the queue.
+
+To move the music to other zones, open the player, tap **Move**, and choose the zones. The song goes on there at the same
+place, with its queue. This works for music that yamusi plays, but not for inputs such as HDMI or for music from another app.
 
 ### Put yamusi on your home screen
 
@@ -309,6 +313,10 @@ the server has several network addresses, set `YAMUSI_MEDIA_URL` to the one that
 **Music from a network share is missing.**
 Mount the share on the server before yamusi starts. Add each share as its own music folder. If one is disconnected, yamusi then
 keeps its songs in your playlists until it's back.
+
+**Some songs are missing.**
+Open **Settings** > **Music folders**. If yamusi couldn't read some files, a row such as "63 songs can't be read" opens the list
+with the reasons. Fix the files or their permissions, then tap **Try again**.
 
 **You forgot the password.**
 Run `docker exec yamusi yamusi reset-password`, or `yamusi reset-password` with the same data directory. If
