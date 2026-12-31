@@ -34,6 +34,8 @@ func (r *runner) link(ctx context.Context, s step) {
 	for _, j := range s.joins {
 		if d, err := r.h.find(j.receiver); err == nil {
 			zones := slices.DeleteFunc(r.fine(d, j.zones), func(key string) bool { return r.takenNow(ctx, d, key) })
+			w := r.h.snapshot() // The look at a zone that follows Main can show that somebody just switched Main.
+			zones = slices.DeleteFunc(zones, func(key string) bool { return r.takenIn(w, d.id+"."+key) })
 			if len(zones) > 0 {
 				clients = append(clients, joining{d, strings.Join(r.addresses([]string{d.id}), ""), zones, j.followers})
 			}
@@ -59,7 +61,7 @@ func (r *runner) link(ctx context.Context, s step) {
 		r.h.log.Info("linking failed, trying again", "leader", leader.id, "error", err)
 	}
 	if err != nil {
-		r.giveUp(ctx, leader, clients, err)
+		r.giveUp(ctx, leader, s.zones[0], clients, err)
 	}
 }
 
@@ -187,15 +189,21 @@ func (h *House) keepLink(d *device, dist *yxc.DistributionInfo) {
 	h.changed()
 }
 
-// giveUp leaves nothing of a group that couldn't be built. Clients that were linked before stay.
-func (r *runner) giveUp(ctx context.Context, leader *device, clients []joining, err error) {
+// giveUp leaves nothing of a group that couldn't be built. Clients that were linked before stay. If somebody took the leader,
+// the clients aren't to blame, and wait for another one.
+func (r *runner) giveUp(ctx context.Context, leader *device, zone string, clients []joining, err error) {
 	r.h.log.Warn("couldn't link receivers", "leader", leader.id, "error", err)
 	r.h.mu.Lock()
 	before := leader.live.dist
 	r.h.mu.Unlock()
 	var leaves []string
+	taken := r.takenNow(ctx, leader, zone)
 	for _, c := range clients {
-		r.giveUpClient(ctx, c, err)
+		if !taken {
+			r.giveUpClient(ctx, c, err)
+		} else if err := r.clearClient(ctx, c.device); err != nil {
+			r.h.log.Warn("couldn't take a receiver out of a group", "receiver", c.id, "error", err)
+		}
 		leaves = append(leaves, c.id)
 	}
 	r.leaderDrops(ctx, leader, r.addresses(leaves), before == nil || before.Role() != yxc.RoleServer)
@@ -219,11 +227,15 @@ func (r *runner) giveUpClient(ctx context.Context, c joining, err error) {
 		_, z := w.zone(c.id + "." + key)
 		switch {
 		case z == nil || !z.on:
+		case z.woken && r.takenNow(ctx, c.device, key):
+			// Somebody wants it on.
 		case z.woken:
+			r.allow(z.id, "")
 			if err := r.h.setPower(ctx, c.device, key, false); err != nil {
 				r.h.log.Warn("couldn't turn a zone off again", "receiver", c.id, "zone", key, "error", err)
 			}
 		case z.input == yxc.InputMCLink && z.home() != "":
+			r.allow(z.id, z.home())
 			if err := r.input(ctx, c.device, key, z.home(), true); err != nil {
 				r.h.log.Warn("couldn't give a zone its input back", "receiver", c.id, "zone", key, "error", err)
 			}

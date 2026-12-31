@@ -51,6 +51,19 @@ type labOptions struct {
 	noWait bool
 	// now replaces the clock.
 	now func() time.Time
+	// onLog is called with each message of the log, in the middle of what yamusi does.
+	onLog func(message string)
+}
+
+// logHook passes the messages of a log on.
+type logHook struct {
+	slog.Handler
+	onLog func(message string)
+}
+
+func (h logHook) Handle(ctx context.Context, r slog.Record) error {
+	h.onLog(r.Message)
+	return h.Handler.Handle(ctx, r)
 }
 
 func newLab(t *testing.T, o labOptions, fixtures ...string) *lab {
@@ -99,6 +112,9 @@ func (l *lab) open(o labOptions) {
 	db, err := store.Open(l.t.Context(), l.path)
 	must(l.t, err)
 	log := slog.New(slog.NewTextHandler(l.t.Output(), &slog.HandlerOptions{Level: slog.LevelDebug}))
+	if o.onLog != nil {
+		log = slog.New(logHook{log.Handler(), o.onLog})
+	}
 	o.options.Store, o.options.Log = db, log
 	if o.options.Finder == nil {
 		o.options.Finder = quietFinder{upnp.NewFinder(log)}

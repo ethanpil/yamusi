@@ -169,6 +169,14 @@ func (r *receiver) inParty(z *zone) bool {
 	return r.party && main != nil && z.canParty(main.input)
 }
 
+// decides returns the zone whose input a zone plays: Main if it follows that, or else itself.
+func (r *receiver) decides(z *zone) *zone {
+	if z.on && (r.inParty(z) || z.input == yxc.InputMainSync) {
+		return r.zone(yxc.ZoneMain)
+	}
+	return z
+}
+
 // follows reports whether a zone is on and set to play what Main or another receiver sends.
 func (r *receiver) follows(z *zone) bool {
 	return z.on && (r.inParty(z) || slices.Contains(hidden, z.input))

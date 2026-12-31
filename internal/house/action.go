@@ -33,6 +33,7 @@ type action struct {
 	silent []string
 	// exact lets it look at the receivers again even if they answered a moment ago.
 	exact bool
+	watch
 }
 
 // awake returns the claimed receivers that answer.
