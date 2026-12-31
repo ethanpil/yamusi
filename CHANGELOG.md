@@ -8,7 +8,7 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
-- Template for Unraid.
+- Template for Unraid (40e258d).
 
 ## [0.0.1] - 2026-12-31
 
