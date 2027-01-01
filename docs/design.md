@@ -72,7 +72,7 @@ Playing to a sleeping zone wakes it. Stopping leaves it on, except when other zo
 same receiver keep playing the same music. They share one network player, so the zone is turned
 off. A zone that yamusi woke is also turned off if it would go back to another input, such as the TV, or if it
 couldn't join the music.
-Each zone has a power button, and one button turns everything off. Schedules and
+Each zone has a power button, and one button turns everything off after a question. Schedules and
 announcements turn off only the zones they turned on.
 
 ## Library

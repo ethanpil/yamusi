@@ -1,8 +1,10 @@
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { readFileSync } from 'node:fs';
+import { tick } from 'svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { household, zone } from '../../test/house';
+import { actions } from '../actions.svelte';
 import { Chooser } from '../chooser.svelte';
 import { house } from '../house.svelte';
 import { icons } from '../icons';
@@ -46,6 +48,19 @@ describe('ZoneList', () => {
     await press(/^Everywhere/);
     expect(questions.current).toBeNull();
     expect(selection.ids).toEqual([]);
+  });
+
+  it('asks before it turns everything off', async () => {
+    const allOff = vi.spyOn(actions, 'allOff').mockResolvedValue(true);
+    render(ZoneList);
+    await press('Turn everything off');
+    expect(questions.current?.title).toBe('Turn everything off?');
+    questions.answer(null);
+    await tick();
+    expect(allOff).not.toHaveBeenCalled();
+    await press('Turn everything off');
+    questions.answer('off');
+    await expect.poll(() => allOff).toHaveBeenCalledOnce();
   });
 
   it('plays everywhere without another tap after "Yes"', async () => {

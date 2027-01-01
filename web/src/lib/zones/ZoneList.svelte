@@ -4,11 +4,14 @@
   import { actions } from '$lib/actions.svelte';
   import { automation } from '$lib/automation.svelte';
   import { house, sameZones, type Entry } from '$lib/house.svelte';
+  import { questions } from '$lib/questions.svelte';
   import { selection as shared, type Selection } from '$lib/selection.svelte';
   import { router } from '$lib/router.svelte';
   import SoundSheet from '$lib/sound/SoundSheet.svelte';
   import Button from '$lib/ui/Button.svelte';
   import EmptyState from '$lib/ui/EmptyState.svelte';
+  import { glyphs } from '$lib/ui/glyphs';
+  import Icon from '$lib/ui/Icon.svelte';
   import EntryRow from './EntryRow.svelte';
   import { steady } from './steady';
   import ZoneRow from './ZoneRow.svelte';
@@ -42,6 +45,16 @@
       : house.receiverEntries,
   );
   let sounding = $state('');
+
+  async function allOff() {
+    const answer = await questions.ask({
+      title: 'Turn everything off?',
+      body: 'The sound stops in every zone.',
+      options: [{ id: 'off', label: 'Turn everything off' }],
+    });
+    if (answer) await actions.allOff();
+  }
+
   const edit = (entry: Entry) => (choosing ? undefined : () => (automation.entry = { entry }));
 </script>
 
@@ -104,10 +117,13 @@
   {#if !choosing && house.zones.length > 0}
     <button
       type="button"
-      class="quiet"
+      class="off"
       disabled={!house.zones.some((zone) => zone.power && house.online(zone.id))}
-      onclick={() => actions.allOff()}>Turn everything off</button
+      onclick={allOff}
     >
+      <Icon d={glyphs.power} size={22} stroke={2.4} />
+      Turn everything off
+    </button>
   {/if}
 </div>
 
@@ -157,16 +173,32 @@
     border: 1.5px solid transparent;
   }
 
-  .saves + .quiet {
-    margin-top: 4px;
+  .off {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    width: 100%;
+    min-height: 52px;
+    margin-top: 16px;
+    border: 2px solid currentColor;
+    border-radius: 26px;
+    background: none;
+    color: var(--danger);
+    font-weight: var(--bold);
   }
 
   @media (hover: hover) {
     .quiet:hover:enabled {
       background: var(--card);
     }
+
+    .off:hover:enabled {
+      background: color-mix(in srgb, currentColor 14%, transparent);
+    }
   }
 
+  .off:disabled,
   .quiet:disabled {
     opacity: 0.5;
   }
