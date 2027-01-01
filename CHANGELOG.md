@@ -6,6 +6,20 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.0.5] - 2027-01-01
+
+### Added
+
+- Color schemes under **Settings**: purple, blue, teal, green, yellow, orange, and gray, beside magenta (0944a3d).
+
+### Changed
+
+- "Turn everything off" stands out, has a power icon, and asks first (dd1bd0f).
+
+### Fixed
+
+- The page didn't reload after an update if someone had just chosen something in the settings (96a312a).
+
 ## [0.0.4] - 2027-01-01
 
 ### Added
