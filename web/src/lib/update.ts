@@ -5,7 +5,7 @@ const lookMs = 2000;
 function busy(): boolean {
   // On a wall tablet, the player and the zones can stay open for days.
   if (document.querySelector('dialog[open]:not(.player-view, .sheet)')) return true;
-  return !!document.activeElement?.matches('input:not([type=range], [type=checkbox]), textarea');
+  return !!document.activeElement?.matches('input:not([type=range], [type=checkbox], [type=radio]), textarea');
 }
 
 /** Runs something once a reload takes nothing from people. Returns a function to stop. */

@@ -13,6 +13,7 @@ it.each([
   ['a field with the focus', '<main><input type="text"></main>', false],
   ['the search above the page', '<header><input type="text"></header><main></main>', false],
   ['a slider with the focus', '<main><input type="range"></main>', true],
+  ['a choice with the focus', '<main><input type="radio"></main>', true],
 ])('knows whether a reload may interrupt %s', (_, page, idle) => {
   const reload = vi.fn();
   document.body.innerHTML = page;
