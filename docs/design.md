@@ -141,7 +141,8 @@ announcements turn off only the zones they turned on.
 ## Access
 
 One household, no per-person accounts. An optional admin password and API tokens for other
-apps. `yamusi reset-password` helps those who forgot it. HTTPS is optional, but browsers need it to record clips.
+apps. `yamusi reset-password` helps those who forgot it. HTTPS is optional, but browsers need
+it to record clips. It works on the same port as HTTP, with a certificate that yamusi makes itself. People can use their own.
 
 ## Limits we accept
 

@@ -1,5 +1,5 @@
 # Copy this file, set the time zone and the music folder, and run "docker compose up -d".
-# The web app is then at http://<this server>:8480.
+# The web app is then at http://<this server>:8480. HTTPS works there as well.
 services:
   yamusi:
     image: ghcr.io/ethanpil/yamusi:latest
@@ -25,9 +25,8 @@ services:
       # Only without host networking: this server's address, and those of your receivers.
       # YAMUSI_MEDIA_URL: http://192.0.2.10:8480
       # YAMUSI_RECEIVERS: 192.0.2.20,192.0.2.21
-      # HTTPS as well. HTTP stays on, because receivers need it. The user above must be able to read
-      # the key.
-      # YAMUSI_HTTPS_ADDR: ":8443"
+      # Your own certificate for HTTPS, instead of the one that yamusi makes. The user above must be
+      # able to read the key.
       # YAMUSI_TLS_CERT: /certs/cert.pem
       # YAMUSI_TLS_KEY: /certs/key.pem
     volumes:

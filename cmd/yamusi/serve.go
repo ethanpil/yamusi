@@ -39,31 +39,36 @@ func serve(ctx context.Context, e env, args []string) (err error) {
 	return runServer(ctx, a, listeners, log)
 }
 
-// listen opens the HTTP address and, if configured, the HTTPS address.
+// listen opens the HTTP address, which answers HTTPS as well, and the HTTPS address if there is one.
 func listen(cfg *config.Config, log *slog.Logger) ([]net.Listener, error) {
-	var certs *config.CertReloader
-	if cfg.HTTPS() {
-		var err error
-		if certs, err = config.NewCertReloader(cfg.TLSCert, cfg.TLSKey, log); err != nil {
+	certFile, keyFile := cfg.TLSCert, cfg.TLSKey
+	if certFile == "" {
+		own, err := config.OwnCert(cfg.DataDir, log)
+		if err != nil {
 			return nil, err
 		}
+		certFile, keyFile = own, own
 	}
+	certs, err := config.NewCertReloader(certFile, keyFile, log)
+	if err != nil {
+		return nil, err
+	}
+	tlsConfig := certs.TLSConfig()
+	tlsConfig.NextProtos = []string{"h2", "http/1.1"}
 	plain, err := net.Listen("tcp", cfg.HTTPAddr) //nolint:noctx // Opening a local port doesn't wait.
 	if err != nil {
 		return nil, fmt.Errorf("open the HTTP address: %w", err)
 	}
-	log.Info("listening", "url", "http://"+plain.Addr().String())
-	if certs == nil {
-		return []net.Listener{plain}, nil
+	log.Info("listening for HTTP and HTTPS", "url", "http://"+plain.Addr().String())
+	if cfg.HTTPSAddr == "" {
+		return []net.Listener{shareWithTLS(plain, tlsConfig)}, nil
 	}
 	secure, err := net.Listen("tcp", cfg.HTTPSAddr) //nolint:noctx // Opening a local port doesn't wait.
 	if err != nil {
 		return nil, errors.Join(fmt.Errorf("open the HTTPS address: %w", err), plain.Close())
 	}
-	log.Info("listening", "url", "https://"+secure.Addr().String())
-	tlsConfig := certs.TLSConfig()
-	tlsConfig.NextProtos = []string{"h2", "http/1.1"}
-	return []net.Listener{plain, tls.NewListener(secure, tlsConfig)}, nil
+	log.Info("listening for HTTPS", "url", "https://"+secure.Addr().String())
+	return []net.Listener{shareWithTLS(plain, tlsConfig), tls.NewListener(secure, tlsConfig)}, nil
 }
 
 // runServer serves on all listeners until ctx ends or one of them fails, then shuts down in order:

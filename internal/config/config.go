@@ -19,12 +19,14 @@ import (
 type Config struct {
 	// DataDir holds the database, caches, and recordings. It is absolute.
 	DataDir string
-	// HTTPAddr always serves plain HTTP, because receivers fetch media without HTTPS.
+	// HTTPAddr always serves plain HTTP, because receivers fetch media without HTTPS. It answers
+	// HTTPS as well.
 	HTTPAddr string
-	// HTTPSAddr is empty when HTTPS is off. When set, TLSCert and TLSKey are set too.
+	// HTTPSAddr is another address, only for HTTPS. It can be empty.
 	HTTPSAddr string
-	TLSCert   string
-	TLSKey    string
+	// TLSCert and TLSKey are set together. Without them, yamusi makes its own certificate.
+	TLSCert string
+	TLSKey  string
 	// MediaURL is the base address receivers fetch media from, without a trailing slash. When it
 	// is empty, the server uses the local address that routes to each receiver.
 	MediaURL string
@@ -76,9 +78,6 @@ func (s Secret) GoString() string { return fmt.Sprintf("%q", s.String()) }
 // MarshalText hides the secret from encoders and structured logs.
 func (s Secret) MarshalText() ([]byte, error) { return []byte(s.String()), nil }
 
-// HTTPS reports whether HTTPS is configured.
-func (c *Config) HTTPS() bool { return c.HTTPSAddr != "" }
-
 // NewLogger returns a logger that writes to w with the configured level and format.
 func (c *Config) NewLogger(w io.Writer) *slog.Logger {
 	opts := &slog.HandlerOptions{Level: c.LogLevel}
@@ -125,22 +124,13 @@ func Load(fs *flag.FlagSet, args []string, lookupEnv func(string) (string, bool)
 // checkTogether finds options that are fine alone but not in combination.
 func (c *Config) checkTogether() []error {
 	var problems []error
-	hasCert, hasKey := c.TLSCert != "", c.TLSKey != ""
-	if hasCert != hasKey {
+	if (c.TLSCert != "") != (c.TLSKey != "") {
 		problems = append(problems, errors.New(
 			"HTTPS needs both a certificate and a key: set YAMUSI_TLS_CERT and YAMUSI_TLS_KEY together"))
 	}
-	if c.HTTPS() && !hasCert && !hasKey {
-		problems = append(problems, errors.New(
-			"YAMUSI_HTTPS_ADDR is set without a certificate: also set YAMUSI_TLS_CERT and YAMUSI_TLS_KEY"))
-	}
-	if hasCert && hasKey && !c.HTTPS() {
-		problems = append(problems, errors.New(
-			`a certificate is set, but HTTPS is off: also set YAMUSI_HTTPS_ADDR, such as ":8443"`))
-	}
-	if c.HTTPS() && c.HTTPSAddr == c.HTTPAddr && !strings.HasSuffix(c.HTTPAddr, ":0") {
+	if c.HTTPSAddr != "" && c.HTTPSAddr == c.HTTPAddr && !strings.HasSuffix(c.HTTPAddr, ":0") {
 		problems = append(problems, fmt.Errorf(
-			"HTTP and HTTPS can't share the address %q: give YAMUSI_HTTPS_ADDR another port", c.HTTPAddr))
+			"the address %q already answers HTTPS: leave YAMUSI_HTTPS_ADDR empty, or give it another port", c.HTTPAddr))
 	}
 	return problems
 }

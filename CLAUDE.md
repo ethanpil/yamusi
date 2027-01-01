@@ -77,6 +77,11 @@ Self-hosted MusicCast server and controller. Go server with an embedded Svelte a
 - **`TestTheRuleOverHTTP` compares with the simulators, not with yamusi's state.** Run it with new
   `YAMUSI_RULE_SEEDS` after changes to `house` or `player`.
 - **Passwords from the environment** have no flag, because other users can read command lines.
+- **HTTP and HTTPS share a port** (`sharedListener`). The first byte tells them apart, and waits outside of `Accept`, so that a silent
+  connection holds up nobody. Don't redirect to HTTPS or send HSTS: receivers need HTTP, and with HSTS, browsers let nobody
+  get past the warning about yamusi's own certificate.
+- **Yamusi's own certificate stays the same after a restart** (`config.OwnCert`), or browsers ask again. It isn't a CA, and its serial
+  number is random, or Firefox shows an error that nobody can get past.
 - **Host names without a password:** another website can point its own name at yamusi (DNS
   rebinding), and the browser then treats it as the same site. So `/api` answers only to IP
   addresses, local names, and `YAMUSI_ALLOWED_HOSTS` until a password is set. `/health` and

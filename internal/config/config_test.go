@@ -150,17 +150,17 @@ func TestHTTPSCombinations(t *testing.T) {
 		want string
 	}{
 		{"complete", map[string]string{addr: ":8443", cert: "c", key: "k"}, ""},
-		{"no files", map[string]string{addr: ":8443"}, "without a certificate"},
+		{"own certificate", map[string]string{addr: ":8443"}, ""},
 		{"no key", map[string]string{addr: ":8443", cert: "c"}, "both"},
 		{"no cert", map[string]string{key: "k"}, "both"},
-		{"no address", map[string]string{cert: "c", key: "k"}, "HTTPS is off"},
-		{"same port", map[string]string{addr: ":8480", cert: "c", key: "k"}, "can't share"},
+		{"no other address", map[string]string{cert: "c", key: "k"}, ""},
+		{"same port", map[string]string{addr: ":8480", cert: "c", key: "k"}, "already answers HTTPS"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			c, err := load(t, nil, tt.env)
 			if tt.want == "" {
-				if err != nil || !c.HTTPS() {
+				if err != nil {
 					t.Fatalf("got %v, %v", c, err)
 				}
 				return

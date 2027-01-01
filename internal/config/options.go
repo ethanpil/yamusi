@@ -59,7 +59,7 @@ var options = []option{
 		},
 	},
 	{
-		Option: Option{"https-addr", "YAMUSI_HTTPS_ADDR", "", "Address for HTTPS, as [host]:port. Needs a certificate and a key"},
+		Option: Option{"https-addr", "YAMUSI_HTTPS_ADDR", "", "Another address, only for HTTPS, as [host]:port"},
 		set: func(c *Config, v string) error {
 			c.HTTPSAddr = v
 			if v == "" {
@@ -69,7 +69,7 @@ var options = []option{
 		},
 	},
 	{
-		Option: Option{"tls-cert", "YAMUSI_TLS_CERT", "", "PEM certificate file for HTTPS. A renewed file is picked up without a restart"},
+		Option: Option{"tls-cert", "YAMUSI_TLS_CERT", "", "PEM certificate file for HTTPS. A renewed file is picked up without a restart. Yamusi makes its own if empty"},
 		set:    func(c *Config, v string) error { c.TLSCert = v; return nil },
 	},
 	{

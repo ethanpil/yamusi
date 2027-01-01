@@ -87,8 +87,8 @@ The template [unraid/yamusi.xml](unraid/yamusi.xml) fills in Unraid's form for y
 1. Optional: Enter an admin password. You can also set one later in yamusi.
 1. Click **Apply**, and then open `http://SERVER_IP:8480`.
 
-Yamusi runs as user 99 and group 100, which own Unraid's shares. Schedules use the time zone of your Unraid server. For HTTPS
-and other settings, turn on **Advanced View**.
+Yamusi runs as user 99 and group 100, which own Unraid's shares. Schedules use the time zone of your Unraid server. For your own
+HTTPS certificate and other settings, turn on **Advanced View**.
 
 ### Install a program
 
@@ -135,7 +135,7 @@ place, with its queue. This works for music that yamusi plays, but not for input
 Yamusi then opens like an app, without the browser around it.
 
 - **iPhone and iPad:** In Safari, open the **Share** menu, and tap **Add to Home Screen**. This also works over plain HTTP.
-- **Android and computers:** Open yamusi over [HTTPS](#make-an-announcement), then tap **Settings** > **Install app**. Your
+- **Android and computers:** Open yamusi over [HTTPS](#use-https), then tap **Settings** > **Install app**. Your
   device must trust the certificate. Over plain HTTP, the browser only makes a shortcut.
 
 The app still needs your home network. Away from home, it tells you so.
@@ -156,11 +156,16 @@ volume slowly.
 
 Select zones. Then hold **Announce** and talk, and let go to send. The music goes on afterward.
 
-Browsers allow recording only over HTTPS, or on the computer that runs yamusi. You can upload audio files without it. To
-turn on HTTPS, set these variables:
+Browsers allow recording only over HTTPS, or on the computer that runs yamusi. You can upload audio files without it.
+
+### Use HTTPS
+
+Open `https://ADDRESS:8480`. The port is the same as for HTTP. Yamusi makes its own certificate, which browsers don't know, so
+they warn you the first time. Continue to the page, for example with **Advanced** > **Proceed** in Chrome.
+
+To use your own certificate without a warning, set these variables:
 
 ```sh
-YAMUSI_HTTPS_ADDR=:8443
 YAMUSI_TLS_CERT=/certs/cert.pem
 YAMUSI_TLS_KEY=/certs/key.pem
 ```
@@ -241,9 +246,9 @@ configuration file. You can change everything else in the web app.
 | `-discovery` | `YAMUSI_DISCOVERY` | `true` | Search the network for receivers. |
 | — | `YAMUSI_ADMIN_PASSWORD` | — | Admin password for the first start. Change it in **Settings** afterward. There is no flag, because other users of the computer could see it. |
 | `-admin-password-file` | `YAMUSI_ADMIN_PASSWORD_FILE` | — | File that holds the admin password, such as a Docker secret. Use instead of YAMUSI_ADMIN_PASSWORD. |
-| `-http-addr` | `YAMUSI_HTTP_ADDR` | `:8480` | Address for the web app, the API, and media, as [host]:port. |
-| `-https-addr` | `YAMUSI_HTTPS_ADDR` | — | Address for HTTPS, as [host]:port. Needs a certificate and a key. |
-| `-tls-cert` | `YAMUSI_TLS_CERT` | — | PEM certificate file for HTTPS. A renewed file is picked up without a restart. |
+| `-http-addr` | `YAMUSI_HTTP_ADDR` | `:8480` | Address for the web app, the API, and media, as [host]:port. It answers HTTP and HTTPS. |
+| `-https-addr` | `YAMUSI_HTTPS_ADDR` | — | Another address, only for HTTPS, as [host]:port. |
+| `-tls-cert` | `YAMUSI_TLS_CERT` | — | PEM certificate file for HTTPS. A renewed file is picked up without a restart. Yamusi makes its own if empty. |
 | `-tls-key` | `YAMUSI_TLS_KEY` | — | PEM private key file for HTTPS. |
 | `-media-url` | `YAMUSI_MEDIA_URL` | — | Base URL receivers fetch media from, such as http://192.0.2.10:8480. Found automatically if empty. |
 | `-event-port` | `YAMUSI_EVENT_PORT` | `41100` | UDP port for receiver events. |
