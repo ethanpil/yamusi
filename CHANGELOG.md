@@ -6,6 +6,16 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.0.3] - 2027-01-01
+
+### Changed
+
+- The queue button in the player bar is bigger, has an outline, and shows its name if there is room (8c68e50).
+
+### Fixed
+
+- The selected zones were forgotten after 10 minutes without use although music played there, and after a reload (f5ac3b3).
+
 ## [0.0.2] - 2026-12-31
 
 ### Added
