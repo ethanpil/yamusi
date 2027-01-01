@@ -157,7 +157,7 @@ Self-hosted MusicCast server and controller. Go server with an embedded Svelte a
 - **Paths in backups are `store.DiskPath`**, because JSON turns names that aren't UTF-8 into U+FFFD.
 - **Tokens must be declared again where `color-scheme` changes.** The build turns `light-dark()` into
   variables that are worked out where they are declared, so `color-scheme: light` alone does nothing.
-  Use the `.light` class. `npm run dev` doesn't show the problem.
+  Use the `.light` class. `npm run dev` doesn't show the problem. The same goes for `data-scheme`, so `schemes.css` names both.
 - **Chrome closes a modal without asking** after several Back presses on Android. So `Modal` opens it again before `onclose`, or
   the app thinks that a form is open that nobody sees.
 - **A heart counts until the song loads again** (`Actions.isFavorite`), and not until the news about it, which comes first.

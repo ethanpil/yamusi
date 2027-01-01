@@ -88,6 +88,7 @@
   .on {
     background: var(--accent);
     color: var(--on-accent);
+    box-shadow: var(--chosen);
     --focus: var(--on-accent);
   }
 

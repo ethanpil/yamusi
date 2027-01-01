@@ -2,7 +2,7 @@
 // else goes to the server as without this, so nobody ever sees an old version of the app.
 //
 // Change the name of the cache when one of the files changes.
-const cacheName = 'offline-1';
+const cacheName = 'offline-2';
 const page = '/offline.html';
 // The app itself asks for some of these files without the "?offline", and gets them from the server.
 const files = ['/offline.css?offline', '/icon.svg?offline', '/theme.js?offline'];

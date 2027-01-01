@@ -48,6 +48,7 @@
   .on {
     color: var(--on-accent);
     background: var(--accent);
+    box-shadow: var(--chosen);
   }
 
   input {

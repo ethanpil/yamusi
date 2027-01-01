@@ -152,7 +152,7 @@
   }
 
   .at {
-    color: var(--accent);
+    color: var(--accent-text);
     font-size: 14px;
     font-weight: var(--heavy);
   }

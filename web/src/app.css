@@ -1,34 +1,51 @@
 /* Design tokens and element defaults. Components use the tokens, never raw colors. */
 
-/* Dark comes from the approved mockup. Light keeps its hues. */
+/* Dark comes from the approved mockup. Light keeps its hues. Other schemes are in schemes.css, and replace
+   what is in this block. */
 :root,
-.light {
+.light,
+[data-scheme='magenta'] {
+  --ink: #2a1119; /* The darkest color, and the lightest. Text, and what is behind it the other way around */
+  --pale: #f8eff3;
+  --deep: #8c2443; /* The accent for light text, and for dark text */
+  --soft: #ff9db0;
   --bg: light-dark(#f8f0f3, #1d151b); /* Page, navigation, dialogs */
   --panel: light-dark(#ffffff, #251a22); /* Main column */
   --card: light-dark(#eee1e7, #2b2028); /* Rows and fields */
   --raised: light-dark(#dfcbd4, #4a3843); /* Current page, idle player bar, quiet buttons */
   --line: light-dark(#8f7180, #846b79); /* Borders */
-  --text: light-dark(#2a1119, #f8eff3);
   --muted: light-dark(#64495a, #d9c6d0);
-  --accent: light-dark(#a32c50, #ff9db0); /* Selected things, and links */
-  --on-accent: light-dark(#ffffff, #2a1119);
+  --accent: light-dark(#a32c50, var(--soft)); /* Selected things */
+  --on-accent: light-dark(#ffffff, var(--ink));
+  --accent-text: var(--accent); /* Links, icons, and thin lines on the page */
+  --played: light-dark(var(--soft), var(--deep)); /* How far the song is, on the accent */
   --accent-rail: light-dark(rgb(255 255 255 / 0.4), #f8eff3); /* The rest of a slider on the accent */
-  --played: light-dark(#ff9db0, #8c2443); /* How far the song is, on the accent */
-  --invert: light-dark(#2a1119, #f8eff3); /* Messages */
-  --on-invert: light-dark(#f8eff3, #2a1119);
-  --invert-accent: light-dark(#ff9db0, #8c2443);
+}
+
+/* What follows from the scheme. It is worked out where it is declared, so samples of schemes need it, too. */
+:root,
+.light,
+[data-scheme] {
+  --text: light-dark(var(--ink), var(--pale));
+  --invert: light-dark(var(--ink), var(--pale)); /* Messages */
+  --on-invert: light-dark(var(--pale), var(--ink));
+  --invert-accent: light-dark(var(--soft), var(--deep));
   --danger: light-dark(#b3201f, #ffb4a9);
-  --backdrop: light-dark(rgb(42 17 25 / 0.5), rgb(15 9 13 / 0.75));
+  --backdrop: light-dark(color-mix(in srgb, var(--ink) 50%, transparent), rgb(15 9 13 / 0.75));
   --primary: var(--invert); /* The main button */
   --on-primary: var(--on-invert);
-  --strong: light-dark(#8c2443, #ff9db0); /* The main button in dialogs */
-  --on-strong: light-dark(#ffffff, #2a1119);
-  --picked: #ff9db0; /* The chosen one on a light card */
-  --on-picked: #2a1119;
-  --knob: light-dark(#ffffff, #f8eff3); /* Round play buttons */
+  --strong: light-dark(var(--deep), var(--soft)); /* The main button in dialogs */
+  --on-strong: light-dark(#ffffff, var(--ink));
+  --picked: var(--soft); /* The chosen one on a light card */
+  --on-picked: var(--ink);
+  --knob: light-dark(#ffffff, var(--pale)); /* Round play buttons */
   --on-knob: #1d151b;
   --focus: var(--text);
+  /* Around chosen things without another sign. It shows only if --accent is too pale, as in yellow. */
+  --chosen: inset 0 0 0 2px var(--accent-text);
+}
 
+:root {
   --radius-s: 8px;
   --radius: 14px;
   --radius-l: 18px;
@@ -38,15 +55,13 @@
   --size-title: 36px;
   --bold: 700;
   --heavy: 800;
-}
 
-:root {
   /* theme.js and theme.svelte.ts set data-theme to override the OS. */
   color-scheme: light dark;
   font: 16px/1.4 'Figtree Variable', system-ui, sans-serif;
   color: var(--text);
   background: var(--bg);
-  accent-color: var(--accent);
+  accent-color: var(--accent-text);
   -webkit-text-size-adjust: 100%;
 }
 
@@ -112,7 +127,7 @@ button:disabled {
 }
 
 a {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 :focus-visible {

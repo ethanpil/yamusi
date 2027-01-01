@@ -1,5 +1,6 @@
 import '@fontsource-variable/figtree/wght.css';
 import './app.css';
+import './schemes.css';
 import { mount } from 'svelte';
 import App from './App.svelte';
 import { install } from './lib/install.svelte';

@@ -89,7 +89,7 @@
     border-radius: 4px;
     overflow: hidden;
     background: var(--raised);
-    accent-color: var(--accent);
+    accent-color: var(--accent-text);
   }
 
   progress::-webkit-progress-bar {
@@ -97,11 +97,11 @@
   }
 
   progress::-webkit-progress-value {
-    background: var(--accent);
+    background: var(--accent-text);
   }
 
   progress::-moz-progress-bar {
-    background: var(--accent);
+    background: var(--accent-text);
   }
 
   .problem {

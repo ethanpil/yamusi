@@ -15,6 +15,7 @@
   import PageHeader from '$lib/ui/PageHeader.svelte';
   import { drawings } from './glyphs';
   import Row from './Row.svelte';
+  import SchemePicker from './SchemePicker.svelte';
   import Section from './Section.svelte';
   import Segments from '$lib/ui/Segments.svelte';
   import Switch from '$lib/ui/Switch.svelte';
@@ -112,6 +113,10 @@
 
 <Section title="Appearance">
   <Segments label="Appearance" value={theme.choice} options={themes} onchange={(choice) => theme.set(choice)} />
+</Section>
+
+<Section title="Color scheme">
+  <SchemePicker />
 </Section>
 
 {#if install.possible}

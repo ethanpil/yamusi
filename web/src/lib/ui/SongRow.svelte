@@ -181,7 +181,7 @@
 
   .now strong,
   .now .number {
-    color: var(--accent);
+    color: var(--accent-text);
   }
 
   .time {

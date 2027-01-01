@@ -126,7 +126,7 @@
     width: 35%;
     height: 100%;
     border-radius: 2px;
-    background: var(--accent);
+    background: var(--accent-text);
     animation: slide 1.2s ease-in-out infinite alternate;
   }
 

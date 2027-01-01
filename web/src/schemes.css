@@ -1,0 +1,139 @@
+/* The color schemes that people can choose in Settings, beside the one in app.css. Each has the lightness
+   steps of that one in another hue, so that the contrast stays the same. schemes.test.ts checks it. An
+   element with data-scheme shows that scheme, also as a sample on a page in another one.
+
+   A new one also needs its name in lib/theme.svelte.ts, its bar in public/theme.js, and its page in
+   public/offline.css. */
+
+[data-scheme='purple'],
+[data-scheme='purple'] .light {
+  --ink: #1e1528;
+  --pale: #f3f0f7;
+  --deep: #5c239b;
+  --soft: #c9acff;
+  --bg: light-dark(#f4f0f9, #1a1520);
+  --panel: light-dark(#ffffff, #211b28);
+  --card: light-dark(#e9e3f3, #282230);
+  --raised: light-dark(#d8cde7, #443b50);
+  --line: light-dark(#827493, #796d89);
+  --muted: light-dark(#594c69, #d0c8db);
+  --accent: light-dark(#7435bd, var(--soft));
+  --on-accent: light-dark(#ffffff, var(--ink));
+  --accent-text: var(--accent);
+  --played: light-dark(var(--soft), var(--deep));
+  --accent-rail: light-dark(rgb(255 255 255 / 0.4), color-mix(in srgb, var(--ink) 30%, transparent));
+}
+
+[data-scheme='blue'],
+[data-scheme='blue'] .light {
+  --ink: #0f1a2b;
+  --pale: #eef2f9;
+  --deep: #024599;
+  --soft: #95c0ff;
+  --bg: light-dark(#edf3fb, #121822);
+  --panel: light-dark(#ffffff, #161e2b);
+  --card: light-dark(#dde7f6, #1d2632);
+  --raised: light-dark(#c4d4ec, #334054);
+  --line: light-dark(#697c99, #64758e);
+  --muted: light-dark(#41536e, #c1cddf);
+  --accent: light-dark(#145ec1, var(--soft));
+  --on-accent: light-dark(#ffffff, var(--ink));
+  --accent-text: var(--accent);
+  --played: light-dark(var(--soft), var(--deep));
+  --accent-rail: light-dark(rgb(255 255 255 / 0.4), color-mix(in srgb, var(--ink) 30%, transparent));
+}
+
+[data-scheme='teal'],
+[data-scheme='teal'] .light {
+  --ink: #021f20;
+  --pale: #ebf4f4;
+  --deep: #005050;
+  --soft: #65d9d9;
+  --bg: light-dark(#eaf5f5, #0d1b1b);
+  --panel: light-dark(#ffffff, #0f2223);
+  --card: light-dark(#d7ebec, #17292a);
+  --raised: light-dark(#b9dadb, #294547);
+  --line: light-dark(#5a8486, #577b7d);
+  --muted: light-dark(#325a5d, #bad1d3);
+  --accent: light-dark(#006c6c, var(--soft));
+  --on-accent: light-dark(#ffffff, var(--ink));
+  --accent-text: var(--accent);
+  --played: light-dark(var(--soft), var(--deep));
+  --accent-rail: light-dark(rgb(255 255 255 / 0.4), color-mix(in srgb, var(--ink) 30%, transparent));
+}
+
+[data-scheme='green'],
+[data-scheme='green'] .light {
+  --ink: #0e1f11;
+  --pale: #eef4ef;
+  --deep: #045424;
+  --soft: #75df8f;
+  --bg: light-dark(#edf5ee, #111a13);
+  --panel: light-dark(#ffffff, #162118);
+  --card: light-dark(#ddeadf, #1d291f);
+  --raised: light-dark(#c3d9c7, #334536);
+  --line: light-dark(#68836d, #637b67);
+  --muted: light-dark(#405a45, #c1d1c4);
+  --accent: light-dark(#067132, var(--soft));
+  --on-accent: light-dark(#ffffff, var(--ink));
+  --accent-text: var(--accent);
+  --played: light-dark(var(--soft), var(--deep));
+  --accent-rail: light-dark(rgb(255 255 255 / 0.4), color-mix(in srgb, var(--ink) 30%, transparent));
+}
+
+[data-scheme='yellow'],
+[data-scheme='yellow'] .light {
+  --ink: #221900;
+  --pale: #f5f2e7;
+  --deep: #5c4800;
+  --soft: #fece34;
+  --bg: light-dark(#f7f2e4, #1d1706);
+  --panel: light-dark(#ffffff, #251d05);
+  --card: light-dark(#eee6cd, #2c250c);
+  --raised: light-dark(#e0d2a9, #4b3f19);
+  --line: light-dark(#8b7a44, #827345);
+  --muted: light-dark(#625119, #d6ccae);
+  --accent: var(--soft); /* Yellow in both themes, because a darker one is brown. */
+  --on-accent: var(--ink);
+  --accent-text: light-dark(#7a6001, var(--soft));
+  --played: var(--deep);
+  --accent-rail: color-mix(in srgb, var(--ink) 30%, transparent);
+}
+
+[data-scheme='orange'],
+[data-scheme='orange'] .light {
+  --ink: #2a1401;
+  --pale: #f8f0e9;
+  --deep: #7f3800;
+  --soft: #ffaa79;
+  --bg: light-dark(#fbf0e8, #21150a);
+  --panel: light-dark(#ffffff, #291a0d);
+  --card: light-dark(#f5e2d3, #312114);
+  --raised: light-dark(#eaccb3, #523a24);
+  --line: light-dark(#977353, #8c6c52);
+  --muted: light-dark(#6c4a2c, #dec8b5);
+  --accent: light-dark(#a54b00, var(--soft));
+  --on-accent: light-dark(#ffffff, var(--ink));
+  --accent-text: var(--accent);
+  --played: light-dark(var(--soft), var(--deep));
+  --accent-rail: light-dark(rgb(255 255 255 / 0.4), color-mix(in srgb, var(--ink) 30%, transparent));
+}
+
+[data-scheme='gray'],
+[data-scheme='gray'] .light {
+  --ink: #1a1a1a;
+  --pale: #f2f2f2;
+  --deep: #1f1f1f;
+  --soft: #dedede;
+  --bg: light-dark(#f2f2f2, #111111);
+  --panel: light-dark(#ffffff, #171717);
+  --card: light-dark(#e6e6e6, #1e1e1e);
+  --raised: light-dark(#d2d2d2, #383838);
+  --line: light-dark(#7b7b7b, #737373);
+  --muted: light-dark(#525252, #cccccc);
+  --accent: light-dark(#333333, var(--soft));
+  --on-accent: light-dark(#ffffff, var(--ink));
+  --accent-text: var(--accent);
+  --played: light-dark(var(--soft), var(--deep));
+  --accent-rail: light-dark(rgb(255 255 255 / 0.4), color-mix(in srgb, var(--ink) 30%, transparent));
+}

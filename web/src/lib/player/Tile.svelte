@@ -71,6 +71,7 @@
   .on:hover {
     background: var(--accent);
     color: var(--on-accent);
+    box-shadow: var(--chosen);
   }
 
   .on .detail {

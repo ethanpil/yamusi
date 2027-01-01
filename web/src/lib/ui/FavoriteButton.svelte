@@ -26,7 +26,7 @@
   }
 
   .on {
-    color: var(--heart, var(--accent));
+    color: var(--heart, var(--accent-text));
   }
 
   .on :global(svg) {

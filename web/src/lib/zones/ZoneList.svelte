@@ -166,7 +166,7 @@
   }
 
   .save {
-    border: 1.5px dashed var(--accent);
+    border: 1.5px dashed var(--accent-text);
   }
 
   .quiet {

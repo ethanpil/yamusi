@@ -1,9 +1,62 @@
-/* For offline.html, which has nothing of the app. The colors are those of app.css. */
+/* For offline.html, which has nothing of the app. The colors are those of app.css and schemes.css. */
 :root {
   color-scheme: light dark;
   font: 16px/1.4 system-ui, sans-serif;
-  color: light-dark(#2a1119, #f8eff3);
-  background: light-dark(#f8f0f3, #1d151b);
+  color: light-dark(var(--ink), var(--pale));
+  background: light-dark(var(--day), var(--night));
+  --ink: #2a1119;
+  --pale: #f8eff3;
+  --day: #f8f0f3;
+  --night: #1d151b;
+}
+
+:root[data-scheme='purple'] {
+  --ink: #1e1528;
+  --pale: #f3f0f7;
+  --day: #f4f0f9;
+  --night: #1a1520;
+}
+
+:root[data-scheme='blue'] {
+  --ink: #0f1a2b;
+  --pale: #eef2f9;
+  --day: #edf3fb;
+  --night: #121822;
+}
+
+:root[data-scheme='teal'] {
+  --ink: #021f20;
+  --pale: #ebf4f4;
+  --day: #eaf5f5;
+  --night: #0d1b1b;
+}
+
+:root[data-scheme='green'] {
+  --ink: #0e1f11;
+  --pale: #eef4ef;
+  --day: #edf5ee;
+  --night: #111a13;
+}
+
+:root[data-scheme='yellow'] {
+  --ink: #221900;
+  --pale: #f5f2e7;
+  --day: #f7f2e4;
+  --night: #1d1706;
+}
+
+:root[data-scheme='orange'] {
+  --ink: #2a1401;
+  --pale: #f8f0e9;
+  --day: #fbf0e8;
+  --night: #21150a;
+}
+
+:root[data-scheme='gray'] {
+  --ink: #1a1a1a;
+  --pale: #f2f2f2;
+  --day: #f2f2f2;
+  --night: #111111;
 }
 
 :root[data-theme='dark'] {
@@ -39,8 +92,8 @@ a {
   display: inline-block;
   padding: 12px 24px;
   border-radius: 24px;
-  color: light-dark(#f8eff3, #2a1119);
-  background: light-dark(#2a1119, #f8eff3);
+  color: light-dark(var(--pale), var(--ink));
+  background: light-dark(var(--ink), var(--pale));
   font-weight: 700;
   text-decoration: none;
 }

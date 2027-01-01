@@ -29,6 +29,7 @@ links them. There is no separate linking step.
 - Tapping **Everywhere** first asks "Play to every zone on all devices?"
 - Groups, receivers, and Everywhere have one icon each. Zones have none. Whole rows are
   tappable. Icons come from a built-in set of 24. One highlight color means "selected".
+  People choose it as part of a color scheme, for their browser only. Magenta is the usual one.
 - Nothing is selected when the app opens. The selection clears after 10 minutes without use. Music that
   plays in a selected zone counts as use. It belongs to one browser tab, where it lasts through a reload,
   and is never sent to the server as shared state.

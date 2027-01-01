@@ -128,7 +128,7 @@
   }
 
   .news {
-    color: var(--accent);
+    color: var(--accent-text);
     font-weight: var(--bold);
   }
 

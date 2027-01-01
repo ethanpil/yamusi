@@ -477,6 +477,7 @@
   .tool.on {
     background: var(--accent);
     color: var(--on-accent);
+    box-shadow: var(--chosen);
   }
 
   /* A phone held sideways is too low for the cover, which can't scroll here. */

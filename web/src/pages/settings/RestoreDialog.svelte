@@ -31,7 +31,7 @@
   progress {
     width: 100%;
     margin: 10px 0 12px;
-    accent-color: var(--accent);
+    accent-color: var(--accent-text);
   }
 
   ul {

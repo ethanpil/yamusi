@@ -165,7 +165,7 @@
   .meter span {
     width: 5px;
     border-radius: 3px;
-    background: var(--accent);
+    background: var(--accent-text);
   }
 
   .time {
@@ -183,7 +183,7 @@
 
   progress {
     width: 100%;
-    accent-color: var(--accent);
+    accent-color: var(--accent-text);
   }
 
   .listen {

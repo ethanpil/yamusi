@@ -45,7 +45,7 @@
 
   button :global(svg) {
     flex: none;
-    color: var(--accent);
+    color: var(--accent-text);
   }
 
   strong {

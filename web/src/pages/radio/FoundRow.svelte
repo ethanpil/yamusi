@@ -78,7 +78,7 @@
 
   .now strong,
   .now button > :global(svg) {
-    color: var(--accent);
+    color: var(--accent-text);
   }
 
   .lead {

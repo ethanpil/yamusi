@@ -329,6 +329,7 @@
   .days [aria-pressed='true'] {
     background: var(--accent);
     color: var(--on-accent);
+    box-shadow: var(--chosen);
   }
 
   @media (hover: hover) {

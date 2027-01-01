@@ -169,7 +169,7 @@
     cursor: pointer;
     appearance: none;
     touch-action: pan-y;
-    --fill: var(--slider, var(--accent));
+    --fill: var(--slider, var(--accent-text));
     /* Where the middle of the handle is. */
     --at: calc(9px + var(--part) * (100% - 18px));
     --bar: linear-gradient(

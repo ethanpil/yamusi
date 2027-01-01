@@ -56,4 +56,14 @@ describe('theme', () => {
     expect(document.documentElement).not.toHaveAttribute('data-theme');
     expect(localStorage.getItem('yamusi-theme')).toBeNull();
   });
+
+  it('remembers the color scheme beside it, and goes back', () => {
+    theme.set('dark');
+    theme.setScheme('blue');
+    expect(document.documentElement.dataset).toMatchObject({ theme: 'dark', scheme: 'blue' });
+    expect(localStorage.getItem('yamusi-scheme')).toBe('blue');
+    theme.setScheme('magenta');
+    expect(document.documentElement).not.toHaveAttribute('data-scheme');
+    expect(localStorage.getItem('yamusi-scheme')).toBeNull();
+  });
 });

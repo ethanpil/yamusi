@@ -354,6 +354,7 @@ Everything is in `web/src`. Pages only use what `lib` offers:
 - **Installed app:** the browser reads `manifest.webmanifest`, and `sw.js` shows `offline.html` when yamusi can't be reached.
   `install` offers the installation in Settings. Browsers allow both only over HTTPS and on the same computer.
 - **Colors** are the tokens in `app.css`. `.light` makes a light card, such as a question, in both themes.
+  `schemes.css` has the other color schemes, and says what a new one needs. `data-scheme` picks one, also for a single element.
 
 ## Songs that can't be read
 
