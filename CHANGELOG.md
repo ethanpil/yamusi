@@ -6,6 +6,16 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.0.4] - 2027-01-01
+
+### Added
+
+- HTTPS without any settings, on the same port as HTTP, with a certificate that yamusi makes itself (f06b352).
+
+### Changed
+
+- `YAMUSI_HTTPS_ADDR` is optional, and only adds another port for HTTPS (f06b352).
+
 ## [0.0.3] - 2027-01-01
 
 ### Changed
