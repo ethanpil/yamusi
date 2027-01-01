@@ -20,6 +20,8 @@ export class House {
   #state = $state.raw<State>(nothing);
   /** False until the first state arrives. */
   loaded = $state(false);
+  /** Whether the state is from now. False before the first one, and while there is no connection. */
+  fresh = $state(false);
 
   receivers = $derived(this.#state.receivers);
   groups = $derived(this.#state.groups);
@@ -71,6 +73,7 @@ export class House {
   update(state: State): void {
     this.#state = state;
     this.loaded = true;
+    this.fresh = true;
   }
 
   zone(id: string): Zone | undefined {
@@ -175,3 +178,4 @@ function repeated(names: string[]): Set<string> {
 
 export const house = new House();
 live.on<State>('state', (state) => house.update(state));
+live.onLost(() => (house.fresh = false));

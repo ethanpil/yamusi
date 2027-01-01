@@ -453,7 +453,7 @@ const steps = {
     assert(Math.abs(title.left - artist.left) < 2, 'the lines start at the same side');
     assert(artist.right < from.left, 'the artist comes before the album');
 
-    await entry('Cooking').click(); // A reload forgets the zones.
+    assert.equal(await pressed('Cooking'), 'true', 'a reload keeps the zones');
     await row.click();
     await until(async () => (await hears('Kitchen'))?.now.title === station7, 'the Hebrew song');
     await page.getByText('is playing in Cooking').waitFor();
@@ -567,7 +567,7 @@ const steps = {
     const asked = online.length;
     await where.click();
     await page.getByRole('menuitemradio', { name: 'Library' }).click();
-    await button('Clear').click();
+    await page.getByTitle('Clear', { exact: true }).click(); // Not the one for the zones.
     await page.getByRole('heading', { name: 'Radio', level: 1 }).waitFor();
     assert.equal(await where.textContent(), 'Library');
     await field.fill('evening');
@@ -945,7 +945,7 @@ const steps = {
 
   'moves music to another zone, and back': async () => {
     const before = await hears('Kitchen');
-    await entry('Cooking').click();
+    if ((await pressed('Cooking')) !== 'true') await entry('Cooking').click();
     await button(/open player/).click();
     await dialog('Player').getByRole('button', { name: 'Move', exact: true }).click();
     const where = page.getByRole('dialog', { name: /^Move .* to…$/ });

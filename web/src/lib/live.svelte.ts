@@ -31,6 +31,7 @@ export class Live {
   /** Whether there was a connection, or a try, before this one. */
   #gap = false;
   #missed = new Set<() => void>();
+  #lost = new Set<() => void>();
 
   /** onFailure runs after each failed connection. EventSource can't tell why, such as a 401. */
   constructor(url: string, onFailure: () => void) {
@@ -65,6 +66,11 @@ export class Live {
       off();
       this.#missed.delete(missed);
     };
+  }
+
+  /** Runs the handler when the connection ends, also on purpose. What the server said may be old from then on. */
+  onLost(handler: () => void): void {
+    this.#lost.add(handler);
   }
 
   start(): void {
@@ -103,9 +109,11 @@ export class Live {
 
   #disconnect(): void {
     clearTimeout(this.#retry);
-    if (this.#source) this.#gap = true;
-    this.#source?.close();
+    if (!this.#source) return;
+    this.#gap = true;
+    this.#source.close();
     this.#source = null;
+    for (const handler of this.#lost) handler();
   }
 
   #fail(): void {

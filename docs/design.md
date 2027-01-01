@@ -29,8 +29,9 @@ links them. There is no separate linking step.
 - Tapping **Everywhere** first asks "Play to every zone on all devices?"
 - Groups, receivers, and Everywhere have one icon each. Zones have none. Whole rows are
   tappable. Icons come from a built-in set of 24. One highlight color means "selected".
-- Nothing is selected when the app opens. The selection clears after 10 minutes without use.
-  It belongs to one browser tab and is never sent to the server as shared state.
+- Nothing is selected when the app opens. The selection clears after 10 minutes without use. Music that
+  plays in a selected zone counts as use. It belongs to one browser tab, where it lasts through a reload,
+  and is never sent to the server as shared state.
 - With nothing selected, choosing music asks where to play it. After "Yes, everywhere", it plays at once.
 - **Zones that aren't selected never change without asking.** The server enforces this for
   every client. See "Conflicts" below.

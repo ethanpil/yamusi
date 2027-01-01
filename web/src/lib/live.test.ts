@@ -68,6 +68,17 @@ describe('Live', () => {
     expect(handler).toHaveBeenCalledOnce();
   });
 
+  it('tells once when a connection ends', () => {
+    const handler = vi.fn();
+    live.onLost(handler);
+    live.start();
+    FakeEventSource.last.onopen?.();
+    expect(handler).not.toHaveBeenCalled();
+    FakeEventSource.last.onerror?.();
+    live.stop();
+    expect(handler).toHaveBeenCalledOnce();
+  });
+
   it('stops delivering to a removed handler', () => {
     const handler = vi.fn();
     const off = live.on('state', handler);

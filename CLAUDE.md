@@ -213,6 +213,8 @@ Self-hosted MusicCast server and controller. Go server with an embedded Svelte a
 - **A schedule keeps its place in the list when it is turned off or skipped once.** `order.ts` works out when it would start,
   so the switch doesn't move away under a finger.
 - **A copy of a schedule opens as a form and isn't saved yet**, because it would overlap with the original.
+- **The selection waits for a fresh state before it expires** (`House.fresh`). After a sleep, the last state may still say that
+  music plays, so only the next one can tell whether to clear the zones or keep them.
 - **Starting a scene or schedule leaves the selection alone**, or the next tap would play in zones nobody selected.
 - **While receivers are tested, `house` refuses all requests and freezes its state** (`Lend`). A fresh state would delete sleep
   timers and what zones go back to. New code that talks to receivers must go through `request` or `push`, or call `enter` right

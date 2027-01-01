@@ -1,5 +1,6 @@
+import { flushSync } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { household } from '../test/house';
+import { household, stream } from '../test/house';
 import { House } from './house.svelte';
 import { Selection } from './selection.svelte';
 
@@ -11,6 +12,7 @@ const everywhere = ['a.main', 'a.zone2', 'a.zone3', 'b.main', 'b.zone2'];
 const cooking = ['a.main', 'a.zone2'];
 
 beforeEach(() => {
+  sessionStorage.clear();
   house = new House();
   house.update(household());
   selection = new Selection(house);
@@ -197,6 +199,7 @@ describe('timeout', () => {
 
   beforeEach(() => {
     vi.useFakeTimers();
+    house.update(household({ streams: [] }));
     selection = new Selection(house);
     stop = selection.watch();
     selection.pick(['a.main']);
@@ -224,7 +227,7 @@ describe('timeout', () => {
   it('does not count a moving mouse or news from the server', () => {
     vi.advanceTimersByTime(9 * minute);
     window.dispatchEvent(new Event('pointermove'));
-    house.update(household());
+    house.update(household({ streams: [] }));
     vi.advanceTimersByTime(1.5 * minute);
     expect(selection.ids).toEqual([]);
   });
@@ -248,4 +251,97 @@ describe('timeout', () => {
     vi.advanceTimersByTime(9 * minute);
     expect(selection.ids).toEqual(['b.main']);
   });
+
+  const plays = (state: 'playing' | 'paused', zoneId = 'a.main') =>
+    house.update(household({ streams: [stream('s1', [zoneId], { state })] }));
+
+  it('waits while music plays in a selected zone, and starts when it ends', () => {
+    plays('playing');
+    vi.advanceTimersByTime(60 * minute);
+    expect(selection.ids).toEqual(['a.main']);
+    plays('paused');
+    vi.advanceTimersByTime(9 * minute);
+    expect(selection.ids).toEqual(['a.main']);
+    vi.advanceTimersByTime(1.5 * minute);
+    expect(selection.ids).toEqual([]);
+  });
+
+  it('does not wait for music elsewhere', () => {
+    plays('playing', 'b.main');
+    vi.advanceTimersByTime(10.5 * minute);
+    expect(selection.ids).toEqual([]);
+  });
+
+  it.each([
+    ['keeps it', 'playing', ['a.main']],
+    ['clears it', 'paused', []],
+  ] as const)('%s after a sleep if the next state says %s', (_, state, ids) => {
+    plays('playing');
+    flushSync();
+    house.fresh = false; // The connection ends while the page is hidden.
+    vi.setSystemTime(Date.now() + 60 * minute);
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(selection.ids).toEqual(['a.main']);
+    plays(state);
+    flushSync();
+    expect(selection.ids).toEqual(ids);
+  });
+});
+
+describe('a reload', () => {
+  let stop = () => {};
+
+  /** Leaves the page, and opens it again after a while. */
+  function reload(minutes = 0) {
+    window.dispatchEvent(new Event('pagehide'));
+    stop();
+    vi.setSystemTime(Date.now() + minutes * minute);
+    house = new House();
+    selection = new Selection(house);
+    stop = selection.watch();
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    stop = selection.watch();
+    selection.pick(cooking);
+  });
+
+  afterEach(() => {
+    stop();
+    vi.useRealTimers();
+  });
+
+  it('keeps the selection', () => {
+    reload();
+    expect(selection.ids).toEqual([]); // Nobody knows the zones yet.
+    house.update(household());
+    expect(selection.title).toBe('Cooking');
+  });
+
+  it.each([
+    ['clears', [], []],
+    ['keeps', [stream('s1', ['a.main'])], cooking],
+  ])('%s an old selection, depending on the music', (_, streams, ids) => {
+    reload(30);
+    house.update(household({ streams }));
+    flushSync();
+    expect(selection.ids).toEqual(ids);
+  });
+
+  it('does not bring back what someone cleared', () => {
+    selection.clear();
+    reload();
+    house.update(household());
+    expect(selection.ids).toEqual([]);
+  });
+
+  it.each(['nonsense', 'null', '{"picked":"a.main","usedAt":1}', '{"picked":[1],"usedAt":1}'])(
+    'ignores %s in the storage',
+    (text) => {
+      sessionStorage.setItem('selected', text);
+      selection = new Selection(house);
+      expect(selection.ids).toEqual([]);
+    },
+  );
 });
